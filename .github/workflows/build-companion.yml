@@ -1,0 +1,63 @@
+name: Build companion exe
+
+on:
+  workflow_dispatch:
+    inputs:
+      goarch:
+        description: Windows 目标架构
+        required: true
+        default: amd64
+        type: choice
+        options:
+          - amd64
+          - arm64
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: windows-${{ inputs.goarch }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wallpaper_mypage/companion
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: wallpaper_mypage/companion/go.mod
+
+      - name: Build companion
+        env:
+          GOOS: windows
+          GOARCH: ${{ inputs.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p ../../dist/companion
+          go build -trimpath -ldflags '-s -w -H=windowsgui' -o ../../dist/companion/wallpaper_mypage-companion.exe .
+          ls -lh ../../dist/companion/wallpaper_mypage-companion.exe
+          echo "COMPANION_SIZE=$(stat -c%s ../../dist/companion/wallpaper_mypage-companion.exe)" >> "$GITHUB_ENV"
+
+      - name: Job summary
+        run: |
+          {
+            echo '## Companion exe'
+            echo ''
+            echo '- 目标：`windows/${{ inputs.goarch }}`'
+            echo '- 构建参数：`-trimpath -ldflags "-s -w -H=windowsgui"`，`CGO_ENABLED=0`'
+            echo '- 产物：`wallpaper_mypage-companion.exe`（仅 workflow artifact，不发布 Release）'
+            echo "- 体积：${COMPANION_SIZE:-unknown} bytes"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallpaper_mypage-companion-windows-${{ inputs.goarch }}
+          path: dist/companion/wallpaper_mypage-companion.exe
+          if-no-files-found: error
+          retention-days: 14

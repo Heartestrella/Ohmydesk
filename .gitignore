@@ -1,0 +1,25 @@
+# 二进制
+*.exe
+
+# 运行时数据（自定义 CSS 等）
+/data/
+
+# 本地配置（可选：想保留自己的配置就注释掉）
+# /config.yaml
+
+# 编辑器 / 系统
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Node（Cloudflare Worker 部署依赖）
+/node_modules/
+
+# Cloudflare local state
+.wrangler/
+plugins/__pycache__/
+
+# Wallpaper Engine 构建产物
+/build/
+/dist/

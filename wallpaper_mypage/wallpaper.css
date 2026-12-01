@@ -1,0 +1,1150 @@
+/* Wallpaper Engine 专用覆盖：隐藏浏览器式外壳，保留主页本体 */
+:root {
+  --we-card-pct: 78%;
+  --we-accent: #f5f5f5;
+  --we-media-primary: #f5f5f5;
+  --we-safe-bottom: 0px;
+}
+
+html.we-wallpaper,
+html.we-wallpaper body {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  background: var(--color-background);
+}
+
+html.we-wallpaper body {
+  position: relative;
+  isolation: isolate;
+}
+
+html.we-wallpaper body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--we-accent) 10%, transparent), transparent 44%),
+    radial-gradient(ellipse at 88% 100%, color-mix(in srgb, var(--we-media-primary) 9%, transparent), transparent 46%),
+    linear-gradient(160deg, transparent 0%, rgba(0, 0, 0, 0.22) 100%);
+}
+
+html.we-wallpaper .app {
+  height: calc(100dvh - var(--we-safe-bottom));
+  min-height: calc(100dvh - var(--we-safe-bottom));
+}
+
+/* 壁纸不需要标题栏、状态栏，但保留可收缩侧栏与设置浮窗 */
+html.we-wallpaper .titlebar,
+html.we-wallpaper .statusbar {
+  display: none !important;
+}
+
+html.we-wallpaper .rail {
+  display: flex !important;
+  position: sticky;
+  top: 0;
+  height: 100%;
+  background: color-mix(in srgb, var(--color-sidebar) 34%, transparent);
+  border-right-color: color-mix(in srgb, var(--color-border) 52%, transparent);
+  backdrop-filter: blur(24px) saturate(1.14);
+  -webkit-backdrop-filter: blur(24px) saturate(1.14);
+}
+
+html.we-wallpaper .workspace {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+html.we-wallpaper .main {
+  height: 100%;
+  max-width: none;
+  padding: 20px 28px 150px;
+  overflow: auto;
+}
+
+html.we-wallpaper .page-strip {
+  margin-bottom: 6px;
+}
+
+html.we-wallpaper .hero {
+  margin-bottom: 18px;
+}
+
+html.we-wallpaper .grid {
+  padding-bottom: 12px;
+}
+
+html.we-wallpaper .page-bg {
+  background: var(--color-background);
+}
+
+html.we-wallpaper .editor.settings-window {
+  top: 18px;
+  right: 18px;
+  height: min(760px, calc(100dvh - 36px - var(--we-safe-bottom)));
+  max-height: calc(100dvh - 36px - var(--we-safe-bottom));
+  background: color-mix(in srgb, var(--color-popover) 88%, transparent);
+  border-color: color-mix(in srgb, var(--color-border-hover) 68%, transparent);
+}
+
+
+html.we-wallpaper .grid .card {
+  background-color: color-mix(in srgb, var(--color-card) var(--ui-card-pct, var(--we-card-pct, 78%)), transparent);
+  border-color: color-mix(in srgb, var(--color-border) 76%, transparent);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+}
+
+/* ---------------------------------------------------------
+   CEF 稳定性与性能：壁纸模式禁用大面积 blur / 合成动画。
+   设置窗在部分 Wallpaper Engine CEF 版本里，blur + tab 显示切换
+   会触发 STATUS_ILLEGAL_INSTRUCTION；滚动容器也会被合成层卡住。
+   --------------------------------------------------------- */
+html.we-wallpaper .rail,
+html.we-wallpaper .grid .card,
+html.we-wallpaper .editor.settings-window,
+html.we-wallpaper .we-dock,
+html.we-wallpaper .we-status,
+html.we-wallpaper .we-nowplaying,
+html.we-wallpaper .player-dock,
+html.we-wallpaper .pd-bar,
+html.we-wallpaper .pd-lyrics,
+html.we-wallpaper .page-add-quick,
+html.we-wallpaper body.has-bg .rail,
+html.we-wallpaper .pd-lyrics-bg,
+html.we-wallpaper .toast,
+html.we-wallpaper .modal-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+html.we-wallpaper .editor.settings-window {
+  background: var(--color-popover);
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+  animation: none !important;
+}
+
+html.we-wallpaper .editor.settings-window.open {
+  transform: none;
+  animation: none !important;
+  transition: opacity 120ms ease, visibility 0s;
+}
+
+html.we-wallpaper .editor.settings-window .editor-head,
+html.we-wallpaper .editor.settings-window .tabs,
+html.we-wallpaper .editor.settings-window .editor-body,
+html.we-wallpaper .editor.settings-window .tab-pane.active,
+html.we-wallpaper .grid .card,
+html.we-wallpaper .w-row {
+  animation: none !important;
+}
+
+/* 壁纸是常驻背景，不需要入场动画、脉冲和 hover 过渡；
+   这也能绕开 CEF 在合成动画期间对设置面板的崩溃。 */
+html.we-wallpaper *,
+html.we-wallpaper *::before,
+html.we-wallpaper *::after {
+  animation-delay: 0s !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+html.we-wallpaper .editor.settings-window .editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding-bottom: 24px;
+}
+
+/* 设置窗关闭时，active tab 的 visibility/pointer-events 会覆盖父级的
+   visibility:hidden，形成一个透明但可点击的浮层，正好压住右上角搜索框。
+   这是“点搜索框变成点设置控件”的来源，也放大了 CEF 崩溃概率。 */
+html.we-wallpaper .editor.settings-window:not(.open) {
+  pointer-events: none !important;
+}
+
+html.we-wallpaper .editor.settings-window:not(.open) .editor-body,
+html.we-wallpaper .editor.settings-window:not(.open) .tab-pane,
+html.we-wallpaper .editor.settings-window:not(.open) .tab-pane.active {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* 气温趋势：卡片内封顶，不再被 large 卡宽度拉成巨图。 */
+html.we-wallpaper .chart-svg,
+html.we-wallpaper .card .chart-svg {
+  width: 100%;
+  height: clamp(140px, 18vh, 210px);
+  max-height: 210px;
+}
+
+/* ---------------------------------------------------------
+   壁纸模式的安全表单代理。
+   CEF 146 在部分 Windows 驱动/桌面合成组合下，平铺在固定浮窗里的
+   原生 input/select/textarea 会触发 STATUS_ILLEGAL_INSTRUCTION。
+   保留原生控件做数据源（隐藏），用 div/button/contenteditable 代理交互。
+   --------------------------------------------------------- */
+html.we-wallpaper #editor .wp-native-control,
+html.we-wallpaper .modal:not(.gh-confirm) .wp-native-control,
+html.we-wallpaper #searchForm .wp-native-control {
+  display: none !important;
+}
+
+/* 搜索框也走代理：它是桌面最先点的原生输入框之一。 */
+html.we-wallpaper #searchForm .wp-safe-text {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  line-height: 30px;
+  white-space: pre;
+}
+
+html.we-wallpaper #searchForm .wp-safe-text:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+html.we-wallpaper #searchForm .wp-safe-select {
+  flex: none;
+  width: auto;
+}
+
+html.we-wallpaper #searchForm .wp-safe-select-button {
+  width: auto;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+}
+
+html.we-wallpaper #searchForm .wp-safe-select-button::after {
+  content: "⌄";
+  margin-left: 2px;
+  font-size: 9px;
+}
+
+html.we-wallpaper #searchForm .wp-safe-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: auto;
+  z-index: 90;
+  width: max-content;
+  min-width: 108px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+html.we-wallpaper .wp-safe-text,
+html.we-wallpaper .wp-safe-select-button,
+html.we-wallpaper .wp-safe-color,
+html.we-wallpaper .wp-safe-check,
+html.we-wallpaper .wp-safe-range {
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+html.we-wallpaper .wp-safe-text {
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 9px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--color-input);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-foreground);
+  font-size: var(--text-ui-sm);
+  line-height: 18px;
+  outline: 0;
+  white-space: pre;
+  word-break: break-all;
+  cursor: text;
+}
+
+html.we-wallpaper .wp-safe-text.is-multiline {
+  min-height: 92px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-ui-xs);
+  line-height: 1.5;
+}
+
+html.we-wallpaper .wp-safe-text:empty::before,
+html.we-wallpaper .wp-safe-text.is-empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-foreground-subtlest);
+  pointer-events: none;
+}
+
+html.we-wallpaper .wp-safe-text:focus,
+html.we-wallpaper .wp-safe-select-button:focus,
+html.we-wallpaper .wp-safe-color:focus,
+html.we-wallpaper .wp-safe-range:focus {
+  border-color: var(--color-border-hover);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+html.we-wallpaper .wp-safe-text.is-disabled,
+html.we-wallpaper .wp-safe-select-button:disabled,
+html.we-wallpaper .wp-safe-color:disabled,
+html.we-wallpaper .wp-safe-check:disabled,
+html.we-wallpaper .wp-safe-range.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+html.we-wallpaper .wp-safe-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+html.we-wallpaper .wp-safe-select-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  background: var(--color-input);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-foreground);
+  font-size: var(--text-ui-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+html.we-wallpaper .wp-safe-select-button::after {
+  content: "⌄";
+  color: var(--color-foreground-subtle);
+  font-size: 11px;
+}
+
+html.we-wallpaper .wp-safe-select-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+html.we-wallpaper .wp-safe-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 4px;
+  background: var(--color-popover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-popover);
+}
+
+html.we-wallpaper .wp-safe-menu[hidden] { display: none; }
+
+html.we-wallpaper .wp-safe-menu button {
+  min-height: 28px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+html.we-wallpaper .wp-safe-menu button:hover,
+html.we-wallpaper .wp-safe-menu button[aria-selected="true"] {
+  background: var(--color-hover);
+  color: var(--color-foreground);
+}
+
+html.we-wallpaper .wp-safe-select.is-compact { width: 72px; flex: none; }
+html.we-wallpaper .wp-safe-select.is-compact .wp-safe-select-button {
+  width: 72px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-ui-xs);
+}
+
+html.we-wallpaper .wp-safe-check {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-border);
+  cursor: pointer;
+}
+
+html.we-wallpaper .wp-safe-check::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-background);
+  transition: transform 120ms ease;
+}
+
+html.we-wallpaper .wp-safe-check[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+html.we-wallpaper .wp-safe-check[aria-checked="true"]::after {
+  transform: translateX(14px);
+  background: var(--color-primary-foreground);
+}
+
+html.we-wallpaper .wp-safe-range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 22px;
+  padding: 0 2px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+html.we-wallpaper .wp-safe-range-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+html.we-wallpaper .wp-safe-range-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+
+html.we-wallpaper .wp-safe-range-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-background);
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+html.we-wallpaper .wp-safe-color-wrap {
+  position: relative;
+  flex: none;
+  width: 32px;
+}
+
+html.we-wallpaper .wp-safe-color {
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+html.we-wallpaper .wp-safe-palette {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 80;
+  display: grid;
+  grid-template-columns: repeat(4, 20px);
+  gap: 4px;
+  padding: 6px;
+  background: var(--color-popover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+
+html.we-wallpaper .wp-safe-palette[hidden] { display: none; }
+html.we-wallpaper .wp-safe-palette button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+html.we-wallpaper .accent-row .wp-safe-text { flex: 1; min-width: 0; }
+
+html.we-wallpaper .page-edit-row > .wp-safe-text {
+  height: 28px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+}
+
+html.we-wallpaper .page-edit-row > .wp-safe-text[data-native-class~="page-icon-input"] {
+  width: 30px;
+  flex: none;
+  padding: 4px;
+  text-align: center;
+  font-family: var(--font-mono);
+}
+
+html.we-wallpaper .page-edit-row > .wp-safe-text[data-native-class~="page-name-input"] {
+  flex: 1;
+  min-width: 0;
+}
+
+
+html.we-wallpaper.we-hide-hero .hero { display: none; }
+html.we-wallpaper.we-hide-widgets .grid { display: none; }
+html.we-wallpaper.we-hide-status .we-status { display: none; }
+
+/* hidden 属性优先于组件的 display:flex */
+.we-nowplaying[hidden],
+.we-dock[hidden],
+.we-audio[hidden] {
+  display: none !important;
+}
+
+/* 状态条 */
+.we-status {
+  position: fixed;
+  top: auto;
+  right: 22px;
+  bottom: calc(18px + var(--we-safe-bottom));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-panel) var(--ui-card-pct, 78%), transparent);
+  color: var(--color-foreground-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.we-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--we-accent);
+  box-shadow: 0 0 10px var(--we-accent);
+}
+.we-browser-preview .we-status { opacity: 0.55; }
+
+/* 系统媒体信息：长条双行歌词预览 */
+.we-nowplaying {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + var(--we-safe-bottom));
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(820px, calc(100vw - 48px));
+  min-height: 96px;
+  padding: 10px 14px 10px 10px;
+  transform: translateX(-50%);
+  border: 1px solid color-mix(in srgb, var(--we-media-primary) 20%, var(--color-border));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-panel) var(--ui-card-pct, 78%), transparent);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(22px) saturate(1.14);
+  -webkit-backdrop-filter: blur(22px) saturate(1.14);
+  transition:
+    opacity .65s cubic-bezier(.4, 0, .2, 1),
+    transform .8s cubic-bezier(.16, 1, .3, 1),
+    width .8s cubic-bezier(.16, 1, .3, 1),
+    min-height .8s cubic-bezier(.16, 1, .3, 1),
+    padding .8s cubic-bezier(.16, 1, .3, 1),
+    border-radius .8s cubic-bezier(.16, 1, .3, 1),
+    background .45s ease,
+    box-shadow .45s ease;
+}
+.we-np-art {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--we-media-primary) 14%, transparent) inset;
+}
+.we-np-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.we-np-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--we-media-primary) 74%, var(--color-foreground));
+  font-family: var(--font-mono);
+  font-size: 21px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--we-media-primary) 16%, transparent), transparent);
+}
+.we-np-cover:not([hidden]) + .we-np-placeholder { display: none; }
+.we-np-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.we-np-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.we-np-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.we-np-artist {
+  min-width: 0;
+  max-width: 34%;
+  overflow: hidden;
+  color: var(--color-foreground-subtle);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.we-np-clock {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.we-np-sep { margin: 0 3px; opacity: 0.45; }
+.we-np-lyrics {
+  min-width: 0;
+  margin-top: 3px;
+  padding-right: 2px;
+}
+.we-np-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.we-np-current {
+  min-height: 22px;
+  color: var(--color-foreground);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.28;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.28);
+}
+.we-np-next {
+  min-height: 17px;
+  color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+.we-np-current.is-line-in {
+  animation: we-np-line-in 240ms cubic-bezier(0.22, 0.72, 0.24, 1) both;
+}
+.we-np-progress {
+  height: 2px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+.we-np-progress > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--we-media-primary);
+  transition: width 220ms linear;
+}
+.we-np-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+.we-np-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--we-media-primary) 14%, var(--color-border));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-surface) 58%, transparent);
+  color: var(--color-foreground-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.we-np-btn:hover {
+  border-color: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border));
+  background: color-mix(in srgb, var(--we-media-primary) 12%, var(--color-surface));
+  color: var(--color-foreground);
+}
+.we-np-btn:active { transform: scale(0.94); }
+.we-nowplaying.is-paused .we-np-art { filter: saturate(0.72) brightness(0.86); }
+.we-nowplaying.is-paused .we-np-current { opacity: 0.8; }
+.we-np-line.is-line-in {
+  animation: we-np-line-in 360ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* 歌词独立：待机隐藏时仍保留媒体条；环境歌词展开时也强制可见 */
+body.idle-hidden.lyrics-independent .we-nowplaying,
+body.idle-hidden.lyrics-ambient .we-nowplaying {
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* 环境歌词：桌面无操作后从底部向上展开 */
+body.lyrics-ambient .we-nowplaying {
+  width: min(1040px, calc(100vw - 10vw));
+  min-height: 174px;
+  padding: 22px 28px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--color-panel) 66%, transparent);
+  box-shadow: 0 30px 96px rgba(0, 0, 0, 0.42);
+  animation: we-lyrics-rise .85s cubic-bezier(.16, 1, .3, 1) both;
+}
+body.lyrics-ambient .we-np-art {
+  width: 86px;
+  height: 86px;
+  border-radius: 18px;
+}
+body.lyrics-ambient .we-np-title { font-size: 16px; }
+body.lyrics-ambient .we-np-artist { max-width: 40%; font-size: 12px; }
+body.lyrics-ambient .we-np-clock,
+body.lyrics-ambient .we-np-controls,
+body.lyrics-ambient .we-np-progress { display: none; }
+body.lyrics-ambient .we-np-head { margin-bottom: 4px; }
+body.lyrics-ambient .we-np-current {
+  min-height: 40px;
+  font-size: 30px;
+  line-height: 1.22;
+  letter-spacing: 0.02em;
+}
+body.lyrics-ambient .we-np-next {
+  min-height: 24px;
+  font-size: 15px;
+  opacity: 0.66;
+}
+
+@keyframes we-lyrics-rise {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(42px) scale(.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes we-np-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 壁纸全局关闭了动画；歌词展开和逐句切换单独恢复，
+   只走 transform / opacity，避免 CEF 合成层压力。 */
+html.we-wallpaper .we-nowplaying {
+  transition:
+    opacity .65s cubic-bezier(.4, 0, .2, 1),
+    transform .8s cubic-bezier(.16, 1, .3, 1),
+    width .8s cubic-bezier(.16, 1, .3, 1),
+    min-height .8s cubic-bezier(.16, 1, .3, 1),
+    padding .8s cubic-bezier(.16, 1, .3, 1),
+    border-radius .8s cubic-bezier(.16, 1, .3, 1),
+    background .45s ease,
+    box-shadow .45s ease !important;
+}
+html.we-wallpaper body.lyrics-ambient .we-nowplaying {
+  animation-duration: .85s !important;
+}
+html.we-wallpaper .we-np-line.is-line-in {
+  animation-duration: 360ms !important;
+}
+
+/* 长条出现时，Dock / 状态条上移，避免互相压住 */
+html.we-wallpaper body.we-has-media .we-dock,
+html.we-wallpaper body.we-has-media .we-status {
+  bottom: calc(126px + var(--we-safe-bottom));
+}
+html.we-wallpaper body.we-has-media .main {
+  padding-bottom: 250px;
+}
+
+/* 音频可视化 */
+.we-audio {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  width: 100%;
+  height: 140px;
+  pointer-events: none;
+  opacity: 0.62;
+  mask-image: linear-gradient(to top, black 12%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, black 12%, transparent 100%);
+}
+
+/* 桌面快捷方式 Dock */
+.we-dock {
+  position: fixed;
+  bottom: calc(18px + var(--we-safe-bottom));
+  left: 22px;
+  z-index: 26;
+  width: min(520px, calc(100vw - 380px));
+  min-width: 260px;
+  padding: 9px 11px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-panel) var(--ui-card-pct, 78%), transparent);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+}
+.we-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.we-dock-refresh {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-size: 12px;
+  line-height: 1;
+}
+.we-dock-refresh:hover { background: var(--color-surface-hover); }
+.we-dock-list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.we-dock-list::-webkit-scrollbar { display: none; }
+.we-shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 54px;
+  flex: none;
+  padding: 6px 3px 5px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  transition: background 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.we-shortcut:hover,
+.we-shortcut:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-foreground);
+  outline: none;
+  transform: translateY(-1px);
+}
+.we-shortcut-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.we-shortcut-icon img { width: 100%; height: 100%; object-fit: contain; }
+.we-shortcut-name {
+  width: 100%;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.we-dock-note {
+  margin-top: 5px;
+  color: var(--color-foreground-subtlest);
+  font-size: 9px;
+}
+.we-dock.is-launching .we-shortcut { opacity: 0.72; }
+
+/* 暂停时冻结 CSS 动画；媒体/音频循环也会停 */
+html.we-paused *,
+html.we-paused *::before,
+html.we-paused *::after {
+  animation-play-state: paused !important;
+}
+html.we-paused .we-audio { opacity: 0.16; }
+
+@media (max-width: 760px) {
+  html.we-wallpaper .main { padding: 18px 16px 154px; }
+  .we-dock { right: 14px; bottom: calc(12px + var(--we-safe-bottom)); left: 14px; width: auto; min-width: 0; }
+  .we-status { top: 12px; right: 14px; bottom: auto; }
+}
+
+/* 壁纸模式下，Toast / 播放条也要避开任务栏 */
+html.we-wallpaper .toast-wrap {
+  bottom: calc(40px + var(--we-safe-bottom));
+}
+html.we-wallpaper .player-dock {
+  bottom: calc(38px + var(--we-safe-bottom));
+}
+@media (max-width: 960px) {
+  html.we-wallpaper .player-dock {
+    bottom: calc(44px + var(--we-safe-bottom));
+  }
+}
+
+/* 壁纸模式：侧栏占位后，Dock 不再压住导航 */
+html.we-wallpaper .we-dock {
+  left: 248px;
+  width: min(520px, calc(100vw - 620px));
+}
+html[data-rail="collapsed"].we-wallpaper .we-dock {
+  left: 92px;
+  width: min(520px, calc(100vw - 470px));
+}
+body.editing .we-status,
+body.editing .we-nowplaying,
+body.editing .we-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  html.we-wallpaper .we-dock { left: 14px; width: auto; }
+  html[data-rail="collapsed"].we-wallpaper .we-dock { left: 14px; width: auto; }
+  html.we-wallpaper .rail { position: static; height: auto; }
+}
+
+
+/* 长条歌词的响应式布局：窄屏时让出侧栏；手机全宽 */
+@media (max-width: 1180px) {
+  .we-nowplaying {
+    left: auto;
+    right: 18px;
+    width: min(820px, calc(100vw - 286px));
+    transform: none;
+  }
+}
+@media (max-width: 960px) {
+  .we-nowplaying {
+    left: 14px;
+    right: 14px;
+    bottom: calc(12px + var(--we-safe-bottom));
+    width: auto;
+    min-height: 88px;
+    padding: 9px 12px 9px 9px;
+    gap: 10px;
+    transform: none;
+  }
+  .we-np-art { width: 50px; height: 50px; border-radius: 11px; }
+  .we-np-current { font-size: 16px; }
+  html.we-wallpaper body.we-has-media .we-dock { bottom: calc(112px + var(--we-safe-bottom)); }
+  html.we-wallpaper body.we-has-media .main { padding-bottom: 230px; }
+}
+
+@media (max-width: 760px) {
+  /* 手机端状态条固定在右上；覆盖 body.we-has-media 的底部上移规则 */
+  html.we-wallpaper body.we-has-media .we-status {
+    top: 12px;
+    bottom: auto;
+  }
+}
+
+/* 有播放条时，空 Dock（例如 companion 未启动）不再额外占位 */
+html.we-wallpaper body.we-has-media .we-dock.we-dock-empty {
+  display: none;
+}
+
+html.we-wallpaper .css-block .wp-safe-text.is-multiline {
+  min-height: 150px;
+}
+
+
+/* 壁纸模式屏幕键盘：WE 的物理键盘只在本地 URL + 隐藏桌面图标时实验性可用 */
+html.we-wallpaper .wp-keyboard-fab {
+  position: fixed;
+  right: 22px;
+  bottom: calc(84px + var(--we-safe-bottom));
+  z-index: 120;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-popover);
+  color: var(--color-foreground);
+  font: 600 11px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+html.we-wallpaper .wp-keyboard-fab:hover {
+  border-color: var(--color-border-hover);
+}
+html.we-wallpaper.we-keyboard-open .wp-keyboard-fab { display: none; }
+
+html.we-wallpaper .wp-keyboard {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + var(--we-safe-bottom));
+  z-index: 130;
+  display: flex;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-popover);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+}
+html.we-wallpaper .wp-keyboard[hidden] { display: none; }
+html.we-wallpaper .wp-kb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--color-foreground-subtle);
+  font-size: 10px;
+}
+html.we-wallpaper .wp-kb-head strong {
+  color: var(--color-foreground);
+  font-size: 11px;
+}
+html.we-wallpaper .wp-kb-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.we-wallpaper .wp-kb-close {
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+html.we-wallpaper .wp-kb-row {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+html.we-wallpaper .wp-kb-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  font: 600 12px/1 var(--font-mono);
+  cursor: pointer;
+  user-select: none;
+}
+html.we-wallpaper .wp-kb-key:hover { border-color: var(--color-border-hover); background: var(--color-input); }
+html.we-wallpaper .wp-kb-key:active { transform: scale(0.96); }
+html.we-wallpaper .wp-kb-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+html.we-wallpaper .wp-kb-key.wp-kb-quick {
+  flex: 1 1 auto;
+  min-width: 58px;
+  height: 26px;
+  color: var(--color-foreground-subtle);
+  font-size: 10px;
+}
+html.we-wallpaper .wp-kb-actions {
+  display: flex;
+  gap: 4px;
+}
+html.we-wallpaper .wp-kb-actions .wp-kb-key { height: 30px; font-size: 10px; }
+html.we-wallpaper .wp-kb-actions .wp-kb-space { flex: 2; }

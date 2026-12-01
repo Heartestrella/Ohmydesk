@@ -1,0 +1,11 @@
+{
+  "version": "6.1.0",
+  "license": "Apache-2.0",
+  "dist": {
+    "fileCount": 1347
+  },
+  "dependencies": {
+    "zrender": "6.0.0",
+    "tslib": "2.8.1"
+  }
+}

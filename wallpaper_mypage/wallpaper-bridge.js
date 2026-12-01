@@ -1,0 +1,1064 @@
+/*
+ * wallpaper_mypage · Wallpaper Engine bridge
+ *
+ * 这个文件只在构建出的壁纸项目里加载 它做四件事：
+ * 1. 把 Wallpaper Engine 的用户属性/通用属性映射到页面；
+ * 2. 提供系统媒体信息、音频可视化和暂停/帧率适配；
+ * 3. 提供一个可选的桌面快捷方式 Dock；
+ * 4. 在没有 Wallpaper Engine 的普通浏览器里也能安全降级 
+ */
+(() => {
+  'use strict';
+
+  const root = document.documentElement;
+  const body = document.body;
+  root.classList.add('we-wallpaper');
+
+  const uiIcon = (name) =>
+    `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
+
+  const DEFAULTS = {
+    showclock: true,
+    showwidgets: true,
+    accentcolor: '0.96 0.96 0.96',
+    cardopacity: 0.78,
+    visualizer: true,
+    nowplaying: true,
+    lyricsindependent: true,
+    lyricsambient: true,
+    lyricsambientseconds: 10,
+    shortcuts: true,
+    shortcutsurl: 'http://127.0.0.1:17321',
+    shortcutstoken: '',
+    shortcutlimit: 12,
+    showstatus: true,
+    theme: 'dark',
+    backgroundtype: 'theme',
+    backgroundurl: '',
+    backgroundfile: '',
+    backgroundopacity: 0.72,
+    backgroundblur: 0,
+    backgrounddim: 0.28,
+  };
+
+  const CONFIG_KEY = 'wallpaper_mypage-config-v1';
+  const LEGACY_CONFIG_KEY = 'go-homepage-static-config-v1';
+  const DEFAULT_LYRICS_VIEW = {
+    independent: true,
+    ambient: true,
+    ambientSeconds: 10,
+  };
+
+  const state = {
+    props: { ...DEFAULTS },
+    fps: 0,
+    paused: false,
+    audio: new Array(128).fill(0),
+    audioAt: 0,
+    media: {
+      enabled: true,
+      title: '',
+      artist: '',
+      album: '',
+      thumbnail: '',
+      state: -1,
+      position: 0,
+      positionAt: 0,
+      duration: 0,
+      primaryColor: '',
+    },
+    lyrics: {
+      key: '',
+      lines: [],
+      status: 'idle',
+      requestSeq: 0,
+      timer: 0,
+      controller: null,
+      source: '',
+    },
+    lyricsView: { ...DEFAULT_LYRICS_VIEW },
+    ambientTimer: 0,
+    ambientSignature: '',
+    shortcuts: [],
+    shortcutsError: '',
+    shortcutsLoading: false,
+    mediaControlsBound: false,
+    dockTimer: 0,
+    audioRaf: 0,
+    lastAudioFrame: 0,
+    audioReady: false,
+    mediaReady: false,
+  };
+
+  // Wallpaper Engine 要求监听器尽早挂到 window 上 不能等 onload 
+  window.wallpaperPropertyListener = {
+    applyUserProperties(properties) {
+      if (!properties) return;
+      Object.keys(properties).forEach((key) => {
+        if (properties[key] && Object.prototype.hasOwnProperty.call(properties[key], 'value')) {
+          state.props[key] = properties[key].value;
+        }
+      });
+      applyProperties();
+      applyLyricsView(readLyricsView());
+    },
+    applyGeneralProperties(properties) {
+      if (properties && Number.isFinite(Number(properties.fps))) {
+        state.fps = Math.max(0, Number(properties.fps));
+      }
+      emitHost();
+    },
+    setPaused(isPaused) {
+      state.paused = Boolean(isPaused);
+      root.classList.toggle('we-paused', state.paused);
+      window.dispatchEvent(new CustomEvent('gh-wallpaper-pause', { detail: { paused: state.paused } }));
+      if (!state.paused) startAudioLoop();
+      emitHost();
+    },
+  };
+
+  function isOn(value) {
+    return value !== false && value !== 'false' && value !== 0 && value !== '0';
+  }
+
+  function cssColorFromWe(value) {
+    const parts = String(value || '').trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
+    const rgb = parts.map((n) => Math.max(0, Math.min(255, Math.round(n * 255))));
+    return `rgb(${rgb.join(', ')})`;
+  }
+
+  // 把 Wallpaper Engine 的运行时数据交给页面；页面据此渲染“关于”和运行状态组件 
+  function emitHost() {
+    const detail = {
+      isWallpaper: isWallpaperEngine(),
+      props: { ...state.props },
+      fps: state.fps,
+      paused: state.paused,
+      media: { ...state.media },
+      audio: state.audio.slice(0, 128),
+      at: Date.now(),
+    };
+    window.__ghWallpaperHost = detail;
+    window.dispatchEvent(new CustomEvent('gh-wallpaper-host', { detail }));
+    return detail;
+  }
+
+  function applyProperties() {
+    const p = state.props;
+
+    const theme = String(p.theme || 'dark');
+    if (theme === 'dark' || theme === 'light') root.dataset.theme = theme;
+
+    root.classList.toggle('we-hide-hero', !isOn(p.showclock));
+    root.classList.toggle('we-hide-widgets', !isOn(p.showwidgets));
+    root.classList.toggle('we-hide-status', !isOn(p.showstatus));
+
+    const accent = cssColorFromWe(p.accentcolor);
+    if (accent) {
+      root.style.setProperty('--we-accent', accent);
+      root.style.setProperty('--accent', accent);
+    }
+    const opacity = Number(p.cardopacity);
+    if (Number.isFinite(opacity)) {
+      root.style.setProperty('--we-card-pct', `${Math.round(Math.max(0.2, Math.min(1, opacity)) * 100)}%`);
+    }
+
+    const visualizer = document.getElementById('we-audio');
+    if (visualizer) visualizer.hidden = !isOn(p.visualizer);
+    if (isOn(p.visualizer) && !state.paused) startAudioLoop();
+    const now = document.getElementById('we-nowplaying');
+    if (now) now.hidden = !isOn(p.nowplaying) || !state.media.title;
+    body.classList.toggle('we-has-media', isOn(p.nowplaying) && state.media.enabled && Boolean(state.media.title));
+    const dock = document.getElementById('we-dock');
+    if (dock) dock.hidden = !isOn(p.shortcuts);
+
+    if (isOn(p.shortcuts)) {
+      scheduleShortcuts(0);
+    } else {
+      window.clearTimeout(state.dockTimer);
+    }
+
+    emitHost();
+  }
+
+  function isWallpaperEngine() {
+    return typeof window.wallpaperRegisterAudioListener === 'function'
+      || typeof window.wallpaperRegisterMediaPropertiesListener === 'function'
+      || /Wallpaper Engine/i.test(navigator.userAgent || '');
+  }
+
+  // ---------------------------------------------------------
+  // 系统媒体信息：标题 / 艺术家 / 封面 / 播放进度
+  // ---------------------------------------------------------
+  function setupMedia() {
+    if (state.mediaReady) return;
+    state.mediaReady = true;
+    if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
+      window.wallpaperRegisterMediaPropertiesListener((event) => {
+        const nextTitle = event.title || '';
+        if (nextTitle !== state.media.title) {
+          state.media.position = 0;
+          state.media.positionAt = performance.now();
+          state.media.duration = 0;
+        }
+        state.media.title = nextTitle;
+        state.media.artist = event.artist || event.subTitle || '';
+        state.media.album = event.albumTitle || '';
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
+      window.wallpaperRegisterMediaThumbnailListener((event) => {
+        state.media.thumbnail = event.thumbnail || '';
+        state.media.primaryColor = event.primaryColor || '';
+        const cover = document.getElementById('we-cover');
+        if (cover && state.media.thumbnail) cover.src = state.media.thumbnail;
+        if (state.media.primaryColor) {
+          root.style.setProperty('--we-media-primary', state.media.primaryColor);
+        }
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaPlaybackListener === 'function') {
+      window.wallpaperRegisterMediaPlaybackListener((event) => {
+        const nextState = Number(event.state);
+        const playback = playbackConstants();
+        const frozenPosition = getPlaybackPosition();
+        state.media.state = nextState;
+        if (nextState === playback.stopped) {
+          state.media.position = 0;
+          state.media.positionAt = performance.now();
+          state.media.duration = 0;
+        } else if (nextState === playback.paused) {
+          // 暂停时把当前位置冻结在暂停时刻 恢复播放后继续插值 
+          state.media.position = frozenPosition;
+          state.media.positionAt = performance.now();
+        } else if (nextState === playback.playing) {
+          // 有些播放器不推送 Timeline；从当前冻结位置重新开始插值 
+          state.media.position = frozenPosition;
+          state.media.positionAt = performance.now();
+        }
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaTimelineListener === 'function') {
+      window.wallpaperRegisterMediaTimelineListener((event) => {
+        state.media.position = Number(event.position) || 0;
+        state.media.positionAt = performance.now();
+        state.media.duration = Number(event.duration) || 0;
+        renderNowPlaying();
+      });
+    }
+    if (typeof window.wallpaperRegisterMediaStatusListener === 'function') {
+      window.wallpaperRegisterMediaStatusListener((event) => {
+        state.media.enabled = event.enabled !== false;
+        renderNowPlaying();
+      });
+    }
+  }
+
+  const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
+  const LYRICS_CACHE_LIMIT = 24;
+  const lyricsCache = new Map();
+  const LRC_CREDIT_LABELS = /^(?:作词|作曲|编曲|制作人|监制|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长)\s*[:：]/i;
+
+  function clampValue(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function normalizeLyricText(value) {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s\-_/\\·•,，.。!！?？:：;；'"“”‘’()（）\[\]【】<>《》]/g, '');
+  }
+
+  function formatClock(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  function playbackConstants() {
+    const api = window.wallpaperMediaIntegration || {};
+    return {
+      playing: Number(api.PLAYBACK_PLAYING ?? 0),
+      paused: Number(api.PLAYBACK_PAUSED ?? 1),
+      stopped: Number(api.PLAYBACK_STOPPED ?? 2),
+    };
+  }
+
+  function getPlaybackPosition() {
+    const m = state.media;
+    const playback = playbackConstants();
+    const duration = Number(m.duration) || 0;
+    let position = Number(m.position) || 0;
+    // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值 避免没有 Timeline 的实现停住 
+    if ((m.state === playback.playing || m.state === -1) && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
+      position += (performance.now() - m.positionAt) / 1000;
+    }
+    return duration > 0 ? clampValue(position, 0, duration) : Math.max(0, position);
+  }
+
+  function findLyricIndex(lines, position) {
+    let index = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].time <= position + 0.06) index = i;
+      else break;
+    }
+    return index;
+  }
+
+  function setLyricLine(el, text, animate = true) {
+    if (!el) return;
+    const value = String(text || '').trim();
+    el.hidden = !value;
+    if (el.textContent === value) return;
+    el.textContent = value;
+    if (value && animate) {
+      el.classList.remove('is-line-in');
+      void el.offsetWidth;
+      el.classList.add('is-line-in');
+    }
+  }
+
+  // ---------------------------------------------------------
+  // 歌词独立显示 + 待机环境歌词
+  // ---------------------------------------------------------
+  function normalizeLyricsView(raw) {
+    const v = raw && typeof raw === 'object' ? raw : {};
+    const seconds = Math.round(Number(v.ambientSeconds));
+    return {
+      independent: v.independent !== false && v.independent !== 'false',
+      ambient: v.ambient !== false && v.ambient !== 'false',
+      ambientSeconds: Number.isFinite(seconds) ? Math.min(120, Math.max(3, seconds)) : 10,
+    };
+  }
+
+  function readLyricsView() {
+    try {
+      const cfg = JSON.parse(localStorage.getItem(CONFIG_KEY) || localStorage.getItem(LEGACY_CONFIG_KEY) || '{}');
+      const saved = cfg && cfg.lyrics;
+      if (saved && typeof saved === 'object') return normalizeLyricsView(saved);
+    } catch (_) { /* localStorage 不可用时退回 WE 属性 */ }
+    return normalizeLyricsView({
+      independent: state.props.lyricsindependent,
+      ambient: state.props.lyricsambient,
+      ambientSeconds: state.props.lyricsambientseconds,
+    });
+  }
+
+  function clearAmbientTimer() {
+    if (state.ambientTimer) {
+      window.clearTimeout(state.ambientTimer);
+      state.ambientTimer = 0;
+    }
+  }
+
+  function ambientAvailable() {
+    const m = state.media;
+    return state.lyricsView.ambient
+      && isOn(state.props.nowplaying)
+      && m.enabled
+      && Boolean(m.title)
+      && !document.hidden;
+  }
+
+  function scheduleAmbient() {
+    clearAmbientTimer();
+    body.classList.remove('lyrics-ambient');
+    if (!ambientAvailable()) return;
+    state.ambientTimer = window.setTimeout(() => {
+      state.ambientTimer = 0;
+      if (!ambientAvailable()) return;
+      body.classList.add('lyrics-ambient');
+    }, state.lyricsView.ambientSeconds * 1000);
+  }
+
+  function noteAmbientActivity() {
+    clearAmbientTimer();
+    body.classList.remove('lyrics-ambient');
+    scheduleAmbient();
+  }
+
+  function applyLyricsView(raw) {
+    state.lyricsView = normalizeLyricsView(raw);
+    const independent = state.lyricsView.independent;
+    body.classList.toggle('lyrics-independent', independent);
+    body.classList.toggle('lyrics-ambient-enabled', state.lyricsView.ambient);
+    scheduleAmbient();
+  }
+
+  // ---------------------------------------------------------
+  // 媒体控制：Web 壁纸不能直接调 SMTC 转给本地 companion 发送媒体键
+  // ---------------------------------------------------------
+  function companionURL(pathname) {
+    const raw = String(state.props.shortcutsurl || '').trim();
+    if (!raw) return null;
+    let u;
+    try { u = new URL(raw, location.href); } catch (_) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
+    const token = String(state.props.shortcutstoken || '').trim() || u.searchParams.get('token') || '';
+    u.pathname = pathname;
+    u.search = '';
+    u.hash = '';
+    if (token) u.searchParams.set('token', token);
+    return u;
+  }
+
+  function mediaControl(action) {
+    const u = companionURL('/media');
+    if (!u) return;
+    fetch(u.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    }).catch(() => { /* companion 未启动时静默 */ });
+  }
+
+  function bindMediaControls() {
+    if (state.mediaControlsBound) return;
+    state.mediaControlsBound = true;
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest?.('[data-we-media]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      mediaControl(btn.dataset.weMedia);
+    });
+  }
+
+  function renderNowPlaying() {
+    const el = document.getElementById('we-nowplaying');
+    if (!el) return;
+    const m = state.media;
+    const visible = isOn(state.props.nowplaying) && m.enabled && Boolean(m.title);
+    el.hidden = !visible;
+    body.classList.toggle('we-has-media', visible);
+    const ambientSignature = `${visible}|${m.title}|${m.state}|${isOn(state.props.nowplaying)}`;
+    if (ambientSignature !== state.ambientSignature) {
+      state.ambientSignature = ambientSignature;
+      scheduleAmbient();
+    }
+    const title = el.querySelector('.we-np-title');
+    const artist = el.querySelector('.we-np-artist');
+    const cover = el.querySelector('.we-np-cover');
+    const fill = el.querySelector('.we-np-progress > i');
+    if (title) {
+      title.textContent = m.title || '正在播放';
+      title.title = m.title || '';
+    }
+    if (artist) artist.textContent = m.artist || m.album || '系统媒体';
+    if (cover) {
+      if (m.thumbnail) {
+        cover.src = m.thumbnail;
+        cover.hidden = false;
+      } else {
+        cover.removeAttribute('src');
+        cover.hidden = true;
+      }
+    }
+    if (fill) {
+      const position = getPlaybackPosition();
+      const pct = m.duration > 0 ? Math.max(0, Math.min(100, (position / m.duration) * 100)) : 0;
+      fill.style.width = `${pct}%`;
+    }
+    if (visible) ensureLyricsForMedia();
+    renderLyricsPreview();
+    const toggle = el.querySelector('[data-we-media="toggle"]');
+    if (toggle) {
+      const playing = m.state === playbackConstants().playing || m.state === -1;
+      toggle.innerHTML = uiIcon(playing ? 'pause' : 'play');
+      toggle.title = playing ? '暂停' : '播放';
+      toggle.setAttribute('aria-label', playing ? '暂停' : '播放');
+    }
+    el.classList.toggle('is-paused', m.state === playbackConstants().paused || state.paused);
+    emitHost();
+  }
+
+  // ---------------------------------------------------------
+  // 系统媒体歌词：LRCLIB 同步歌词 → 长条双行预览
+  // ---------------------------------------------------------
+  function ensureLyricsForMedia() {
+    const m = state.media;
+    const title = String(m.title || '').trim();
+    const artist = String(m.artist || '').trim();
+    if (!title) return;
+    const key = `${title}\u0000${artist}`;
+    if (state.lyrics.key === key) return;
+
+    const seq = state.lyrics.requestSeq + 1;
+    state.lyrics.requestSeq = seq;
+    window.clearTimeout(state.lyrics.timer);
+    if (state.lyrics.controller) {
+      try { state.lyrics.controller.abort(); } catch (_) { /* ignore */ }
+    }
+    state.lyrics.controller = null;
+    state.lyrics.key = key;
+    state.lyrics.lines = [];
+    state.lyrics.status = 'loading';
+    state.lyrics.source = '';
+
+    const cached = lyricsCache.get(lyricsCacheKey(title, artist));
+    if (cached) {
+      state.lyrics.lines = cached.lines.slice();
+      state.lyrics.status = cached.status;
+      state.lyrics.source = cached.source;
+      return;
+    }
+
+    // 等元数据稳定一点再请求 避免标题/歌手分两次到达时发出两条请求 
+    state.lyrics.timer = window.setTimeout(() => {
+      loadLyrics(seq, title, artist, Number(m.duration) || 0);
+    }, 420);
+    renderLyricsPreview();
+  }
+
+  async function loadLyrics(seq, title, artist, duration) {
+    if (seq !== state.lyrics.requestSeq) return;
+    state.lyrics.status = 'loading';
+    renderLyricsPreview();
+
+    const controller = new AbortController();
+    state.lyrics.controller = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const hit = await findLyrics(title, artist, duration, controller.signal);
+      if (seq !== state.lyrics.requestSeq) return;
+      if (!hit) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'none';
+        cacheLyrics(title, artist, 'none', []);
+        renderLyricsPreview();
+        return;
+      }
+      const parsed = parseSyncedLyrics(hit.syncedLyrics);
+      if (seq !== state.lyrics.requestSeq) return;
+      if (parsed.instrumental) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'instrumental';
+        cacheLyrics(title, artist, 'instrumental', []);
+      } else if (!parsed.lines.length) {
+        state.lyrics.lines = [];
+        state.lyrics.status = 'none';
+        cacheLyrics(title, artist, 'none', []);
+      } else {
+        state.lyrics.lines = parsed.lines;
+        state.lyrics.source = 'LRCLIB';
+        state.lyrics.status = 'ready';
+        cacheLyrics(title, artist, 'ready', parsed.lines);
+      }
+      renderLyricsPreview();
+    } catch (err) {
+      if (seq !== state.lyrics.requestSeq) return;
+      state.lyrics.lines = [];
+      state.lyrics.status = 'error';
+      renderLyricsPreview();
+    } finally {
+      window.clearTimeout(timeout);
+      if (state.lyrics.controller === controller) state.lyrics.controller = null;
+    }
+  }
+
+  async function findLyrics(title, artist, duration, signal) {
+    const queries = [];
+    const seen = new Set();
+    const addQuery = (queryTitle, queryArtist) => {
+      const cleanTitle = String(queryTitle || '').trim();
+      const cleanArtist = String(queryArtist || '').trim();
+      if (!cleanTitle) return;
+      const key = `${cleanTitle.toLowerCase()}\u0000${cleanArtist.toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      queries.push({ title: cleanTitle, artist: cleanArtist });
+    };
+
+    addQuery(title, artist);
+    if (artist) addQuery(title, '');
+    const stripped = String(title || '').replace(/\s*[\(\[（【].*?[\)\]）】]\s*/g, ' ').trim();
+    if (stripped && stripped !== title) {
+      addQuery(stripped, artist);
+      if (artist) addQuery(stripped, '');
+    }
+
+    let best = null;
+    let bestScore = -Infinity;
+    let hadResponse = false;
+    let lastError = null;
+    for (const query of queries) {
+      const url = new URL(LRCLIB_SEARCH_URL);
+      url.searchParams.set('track_name', query.title);
+      if (query.artist) url.searchParams.set('artist_name', query.artist);
+      let results;
+      try {
+        results = await fetchLyricsJson(url.toString(), signal);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        lastError = err;
+        continue;
+      }
+      hadResponse = true;
+      if (!Array.isArray(results)) continue;
+      for (const item of results) {
+        if (!item || !item.syncedLyrics) continue;
+        const score = scoreLyricCandidate(item, title, artist, duration);
+        if (score > bestScore) {
+          best = item;
+          bestScore = score;
+        }
+      }
+      if (best && bestScore >= 165) break;
+    }
+    if (!best && !hadResponse && lastError) throw lastError;
+    return bestScore > 30 ? best : null;
+  }
+
+  function scoreLyricCandidate(candidate, title, artist, duration) {
+    const targetTitle = normalizeLyricText(title);
+    const candidateTitle = normalizeLyricText(candidate.trackName || candidate.name);
+    if (!targetTitle || !candidateTitle) return -Infinity;
+
+    let score = 0;
+    if (candidateTitle === targetTitle) score += 120;
+    else if (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) score += 45;
+    else score -= 60;
+
+    if (artist) {
+      const targetArtist = normalizeLyricText(artist);
+      const candidateArtist = normalizeLyricText(candidate.artistName);
+      if (candidateArtist && candidateArtist === targetArtist) score += 80;
+      else if (candidateArtist && (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))) score += 30;
+      else score -= 15;
+    }
+
+    if (duration > 0 && Number(candidate.duration) > 0) {
+      const diff = Math.abs(Number(candidate.duration) - duration);
+      if (diff <= 2) score += 50;
+      else if (diff <= 6) score += 20;
+      else if (diff > 20) score -= 20;
+    }
+    if (candidate.instrumental) score -= 30;
+    if (candidate.syncedLyrics) score += 10;
+    return score;
+  }
+
+  async function fetchLyricsJson(url, signal) {
+    const res = await fetch(url, { mode: 'cors', cache: 'no-store', signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function lyricsCacheKey(title, artist) {
+    return `${normalizeLyricText(title)}\u0000${normalizeLyricText(artist)}`;
+  }
+
+  function cacheLyrics(title, artist, status, lines) {
+    const key = lyricsCacheKey(title, artist);
+    if (!key) return;
+    lyricsCache.set(key, { status, lines: lines.slice(), source: status === 'ready' ? 'LRCLIB' : '' });
+    while (lyricsCache.size > LYRICS_CACHE_LIMIT) {
+      const oldest = lyricsCache.keys().next().value;
+      if (oldest === undefined) break;
+      lyricsCache.delete(oldest);
+    }
+  }
+
+  function parseSyncedLyrics(raw) {
+    const source = String(raw || '').replace(/\r/g, '');
+    const offsetMatch = source.match(/\[offset:([+-]?\d+)\]/i);
+    const offset = offsetMatch ? Number(offsetMatch[1]) / 1000 : 0;
+    const entries = [];
+
+    for (const line of source.split('\n')) {
+      const stamps = [...line.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+      if (!stamps.length) continue;
+      const text = line.replace(/\[[^\]]*\]/g, '').trim();
+      if (!text || LRC_CREDIT_LABELS.test(text)) continue;
+      for (const stamp of stamps) {
+        const fraction = stamp[3] ? Number(`0.${stamp[3].padEnd(3, '0').slice(0, 3)}`) : 0;
+        const time = Number(stamp[1]) * 60 + Number(stamp[2]) + fraction + offset;
+        entries.push({ time: Math.max(0, time), text });
+      }
+    }
+
+    if (/纯音乐|instrumental/i.test(source) && !entries.length) {
+      return { lines: [], instrumental: true };
+    }
+    if (!entries.length) return { lines: [], instrumental: false };
+
+    entries.sort((a, b) => a.time - b.time || a.text.localeCompare(b.text));
+    const seen = new Set();
+    const lines = [];
+    for (const entry of entries) {
+      if (/纯音乐/i.test(entry.text)) return { lines: [], instrumental: true };
+      const key = `${entry.time.toFixed(2)}\u0000${entry.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(entry);
+    }
+    return { lines, instrumental: false };
+  }
+
+  function renderLyricsPreview() {
+    const el = document.getElementById('we-nowplaying');
+    if (!el) return;
+    const currentEl = el.querySelector('.we-np-current');
+    const nextEl = el.querySelector('.we-np-next');
+    const elapsedEl = el.querySelector('.we-np-elapsed');
+    const durationEl = el.querySelector('.we-np-duration');
+    const fill = el.querySelector('.we-np-progress > i');
+    if (!currentEl || !nextEl) return;
+
+    const m = state.media;
+    const lyrics = state.lyrics;
+    let current = '';
+    let next = '';
+
+    if (lyrics.status === 'ready' && lyrics.lines.length) {
+      const index = findLyricIndex(lyrics.lines, getPlaybackPosition());
+      if (index < 0) {
+        current = '前奏';
+        next = lyrics.lines[0]?.text || '';
+      } else {
+        current = lyrics.lines[index]?.text || '';
+        next = lyrics.lines[index + 1]?.text || '';
+      }
+    } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
+      current = '正在匹配歌词…';
+      next = m.artist ? `${m.artist} · LRCLIB` : 'LRCLIB';
+    } else if (lyrics.status === 'instrumental') {
+      current = '纯音乐 请欣赏';
+      next = '';
+    } else if (lyrics.status === 'error') {
+      current = '歌词加载失败';
+      next = '请检查网络后重试';
+    } else if (m.title) {
+      current = '暂无同步歌词';
+      next = 'LRCLIB 未找到逐行歌词';
+    }
+
+    setLyricLine(currentEl, current);
+    setLyricLine(nextEl, next, true);
+    const position = getPlaybackPosition();
+    if (elapsedEl) elapsedEl.textContent = formatClock(position);
+    if (durationEl) durationEl.textContent = m.duration ? formatClock(m.duration) : '--:--';
+    if (fill && m.duration > 0) {
+      fill.style.width = `${clampValue((position / m.duration) * 100, 0, 100)}%`;
+    }
+  }
+
+  // ---------------------------------------------------------
+  // 音频可视化：128 个频段 左 0-63 右 64-127
+  // ---------------------------------------------------------
+  function setupAudio() {
+    if (!state.audioReady) {
+      state.audioReady = true;
+      if (typeof window.wallpaperRegisterAudioListener === 'function') {
+        window.wallpaperRegisterAudioListener((audioArray) => {
+          if (!Array.isArray(audioArray)) return;
+          state.audio = audioArray;
+          state.audioAt = performance.now();
+        });
+      }
+    }
+    const canvas = document.getElementById('we-audio');
+    if (!canvas) return;
+    const resize = () => {
+      const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(140 * dpr);
+      canvas.style.width = '100%';
+      canvas.style.height = '140px';
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    window.addEventListener('resize', resize, { passive: true });
+    resize();
+    startAudioLoop();
+  }
+
+  function startAudioLoop() {
+    if (state.audioRaf) return;
+    if (state.paused || !isOn(state.props.visualizer)) return;
+    const tick = (now) => {
+      if (state.paused || !isOn(state.props.visualizer)) {
+        state.audioRaf = 0;
+        return;
+      }
+      state.audioRaf = requestAnimationFrame(tick);
+      // Wallpaper Engine 在音乐停止后不一定会补发全零数组；超过 1.2 秒
+      // 没有新的音频帧 就把最后一帧视为过期 避免永远按 15fps 画柱 
+      const audioFresh = state.audioAt > 0 && now - state.audioAt < 1200;
+      const hasSignal = audioFresh && state.audio.some((value) => Number(value) > 0.002);
+      // 系统媒体静音/没有播放时按 2fps 清理即可 避免空转 15fps 画 64 根柱子 
+      const targetFps = hasSignal ? Math.min(30, Math.max(8, Number(state.fps) || 15)) : 2;
+      const minFrame = 1000 / targetFps;
+      if (now - state.lastAudioFrame < minFrame) return;
+      state.lastAudioFrame = now;
+      drawAudio(hasSignal);
+    };
+    state.audioRaf = requestAnimationFrame(tick);
+  }
+
+  function drawAudio(hasSignal) {
+    const canvas = document.getElementById('we-audio');
+    if (!canvas || canvas.hidden) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = window.innerWidth;
+    const h = 140;
+    ctx.clearRect(0, 0, w, h);
+    if (!hasSignal) return;
+    const accent = getComputedStyle(root).getPropertyValue('--we-accent').trim() || '#f5f5f5';
+    const bars = 64;
+    const gap = Math.max(1, w / bars * 0.22);
+    const barW = Math.max(1, w / bars - gap);
+    const half = bars / 2;
+    // 每帧只建一个渐变 而不是在 64 根柱子的循环里建 64 个 
+    const gradient = ctx.createLinearGradient(0, h, 0, 0);
+    gradient.addColorStop(0, accent);
+    gradient.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.fillStyle = gradient;
+    for (let i = 0; i < bars; i += 1) {
+      const left = i < half;
+      const srcIndex = left ? i : 64 + (i - half);
+      const level = Math.max(0, Math.min(1, Number(state.audio[srcIndex]) || 0));
+      const bh = Math.max(2, level * h * 0.78);
+      const x = i * (barW + gap) + gap / 2;
+      const y = h - bh;
+      ctx.globalAlpha = left ? 0.55 : 0.35;
+      ctx.fillRect(x, y, barW, bh);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------
+  // 桌面快捷方式 Dock（本地伴生服务）
+  // ---------------------------------------------------------
+  function shortcutsBase() {
+    const raw = String(state.props.shortcutsurl || '').trim();
+    if (!raw) return null;
+    try {
+      const u = new URL(raw);
+      if (!/^https?:$/.test(u.protocol)) return null;
+      if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
+      return u;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function shortcutsEndpoint(pathname) {
+    const base = shortcutsBase();
+    if (!base) return null;
+    const u = new URL(base.toString());
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}${pathname}`;
+    const token = String(state.props.shortcutstoken || '').trim() || u.searchParams.get('token') || '';
+    if (token) u.searchParams.set('token', token);
+    return u.toString();
+  }
+
+  function scheduleShortcuts(delay = 60000) {
+    window.clearTimeout(state.dockTimer);
+    if (!isOn(state.props.shortcuts)) return;
+    state.dockTimer = window.setTimeout(loadShortcuts, delay);
+  }
+
+  async function loadShortcuts() {
+    const dock = document.getElementById('we-dock');
+    if (!dock || state.shortcutsLoading) return;
+    const url = shortcutsEndpoint('/shortcuts');
+    if (!url) {
+      state.shortcutsError = '地址不是本机 HTTP 服务';
+      renderDock();
+      return;
+    }
+    state.shortcutsLoading = true;
+    try {
+      const res = await fetch(url, { cache: 'no-store', mode: 'cors' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.shortcuts = Array.isArray(data.items) ? data.items : [];
+      state.shortcutsError = data.error || '';
+      renderDock();
+    } catch (err) {
+      state.shortcuts = [];
+      state.shortcutsError = '快捷方式助手未启动';
+      renderDock();
+    } finally {
+      state.shortcutsLoading = false;
+      scheduleShortcuts(60000);
+    }
+  }
+
+  function renderDock() {
+    const dock = document.getElementById('we-dock');
+    if (!dock) return;
+    dock.hidden = !isOn(state.props.shortcuts);
+    const list = dock.querySelector('.we-dock-list');
+    const note = dock.querySelector('.we-dock-note');
+    if (!list || !note) return;
+    const limit = Math.max(1, Math.min(24, Number(state.props.shortcutlimit) || 12));
+    const items = state.shortcuts.slice(0, limit);
+    list.textContent = '';
+    items.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'we-shortcut';
+      btn.dataset.id = item.id;
+      btn.title = [item.name, item.target || item.url || item.path].filter(Boolean).join('\n');
+
+      const icon = document.createElement('span');
+      icon.className = 'we-shortcut-icon';
+      if (item.icon && /^data:image\//.test(item.icon)) {
+        const img = document.createElement('img');
+        img.src = item.icon;
+        img.alt = '';
+        icon.appendChild(img);
+      } else {
+        icon.textContent = (item.name || '?').slice(0, 1).toUpperCase();
+      }
+
+      const label = document.createElement('span');
+      label.className = 'we-shortcut-name';
+      label.textContent = item.name || '快捷方式';
+      btn.append(icon, label);
+      btn.addEventListener('click', () => launchShortcut(item.id));
+      list.appendChild(btn);
+    });
+    note.textContent = state.shortcutsError
+      ? state.shortcutsError
+      : items.length
+        ? `${items.length} 个桌面快捷方式`
+        : '没有找到快捷方式';
+    note.hidden = Boolean(items.length && !state.shortcutsError);
+    dock.classList.toggle('we-dock-empty', !items.length);
+  }
+
+  async function launchShortcut(id) {
+    const url = shortcutsEndpoint('/launch');
+    if (!url) return;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const dock = document.getElementById('we-dock');
+      if (dock) {
+        dock.classList.add('is-launching');
+        window.setTimeout(() => dock.classList.remove('is-launching'), 360);
+      }
+    } catch (_) {
+      state.shortcutsError = '启动失败 检查助手是否运行';
+      renderDock();
+    }
+  }
+
+  // ---------------------------------------------------------
+  // DOM / 启动
+  // ---------------------------------------------------------
+  function buildUi() {
+    if (!document.getElementById('we-status')) {
+      const status = document.createElement('div');
+      status.id = 'we-status';
+      status.className = 'we-status';
+      status.innerHTML = '<i></i><span>wallpaper_mypage · wallpaper</span>';
+      document.body.appendChild(status);
+    }
+
+    if (!document.getElementById('we-audio')) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'we-audio';
+      canvas.className = 'we-audio';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+    }
+
+    if (!document.getElementById('we-nowplaying')) {
+      const np = document.createElement('div');
+      np.id = 'we-nowplaying';
+      np.className = 'we-nowplaying';
+      np.hidden = true;
+      np.innerHTML = `
+        <div class="we-np-art">
+          <img class="we-np-cover" id="we-cover" alt="" hidden>
+          <span class="we-np-placeholder" aria-hidden="true">${uiIcon('music')}</span>
+        </div>
+        <div class="we-np-body">
+          <div class="we-np-head">
+            <span class="we-np-title"></span>
+            <span class="we-np-artist"></span>
+            <span class="we-np-clock"><span class="we-np-elapsed">0:00</span><span class="we-np-sep">/</span><span class="we-np-duration">--:--</span></span>
+          </div>
+          <div class="we-np-lyrics" aria-live="polite">
+            <div class="we-np-line we-np-current"></div>
+            <div class="we-np-line we-np-next"></div>
+          </div>
+          <div class="we-np-progress"><i></i></div>
+        </div>
+        <div class="we-np-controls">
+          <button type="button" class="we-np-btn" data-we-media="prev" title="上一首" aria-label="上一首">${uiIcon('prev')}</button>
+          <button type="button" class="we-np-btn" data-we-media="toggle" title="播放 暂停" aria-label="播放或暂停">${uiIcon('play')}</button>
+          <button type="button" class="we-np-btn" data-we-media="next" title="下一首" aria-label="下一首">${uiIcon('next')}</button>
+        </div>`;
+      document.body.appendChild(np);
+    }
+
+    if (!document.getElementById('we-dock')) {
+      const dock = document.createElement('aside');
+      dock.id = 'we-dock';
+      dock.className = 'we-dock';
+      dock.hidden = true;
+      dock.innerHTML = `
+        <div class="we-dock-head">
+          <span>桌面</span>
+          <button type="button" class="we-dock-refresh" title="刷新快捷方式">${uiIcon('refresh')}</button>
+        </div>
+        <div class="we-dock-list"></div>
+        <div class="we-dock-note"></div>`;
+      dock.querySelector('.we-dock-refresh')?.addEventListener('click', () => loadShortcuts());
+      document.body.appendChild(dock);
+    }
+  }
+
+  function init() {
+    buildUi();
+    bindMediaControls();
+    setupMedia();
+    setupAudio();
+    applyProperties();
+    applyLyricsView(readLyricsView());
+    ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((name) => {
+      window.addEventListener(name, noteAmbientActivity, { passive: true, capture: true });
+    });
+    document.addEventListener('visibilitychange', scheduleAmbient);
+    window.addEventListener('gh:lyrics-config', (event) => applyLyricsView(event.detail));
+    renderNowPlaying();
+    renderDock();
+    emitHost();
+    window.setInterval(renderLyricsPreview, 250);
+    window.setInterval(emitHost, 2000);
+    // 普通浏览器不会触发 applyUserProperties 给一个可调试的默认值 
+    if (!isWallpaperEngine()) {
+      root.classList.add('we-browser-preview');
+      loadShortcuts();
+    }
+  }
+
+  // Wallpaper Engine 的媒体事件可能在 DOMContentLoaded 前就到达 
+  // 必须在脚本执行时立即注册监听器；UI 稍后由 init() 接管渲染 
+  setupMedia();
+  setupAudio();
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
+})();

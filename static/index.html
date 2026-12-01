@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-rail="expanded">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Mypage（UI）</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/style.css?v=20261201g">
+  <link id="customCss" rel="stylesheet" href="data:text/css,,">
+</head>
+<body>
+<svg class="ui-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5"/><path d="M13 17h6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h.01M11 14h6"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 5v14l-9-7z"/><path d="M5 5v14"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5v14l9-7z"/><path d="M19 5v14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 4L20 15"/><path d="M20 20v-5h-5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17h.01"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.5-1.8A4 4 0 0 0 7 19z"/></symbol>
+  <symbol id="i-cloud-sun" viewBox="0 0 24 24"><path d="M12 2v2M5.5 5.5l1.4 1.4M2 12h2"/><circle cx="9" cy="12" r="3"/><path d="M18 20a4 4 0 0 0 .5-8 5 5 0 0 0-9.6-1.5A3.5 3.5 0 0 0 10 20z"/></symbol>
+  <symbol id="i-cloud-rain" viewBox="0 0 24 24"><path d="M17.5 15a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.5-1.8A4 4 0 0 0 7 15z"/><path d="m8 18-1 3M12 18l-1 3M16 18l-1 3"/></symbol>
+  <symbol id="i-cloud-snow" viewBox="0 0 24 24"><path d="M17.5 15a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.5-1.8A4 4 0 0 0 7 15z"/><path d="M8 19h.01M12 20h.01M16 19h.01"/></symbol>
+  <symbol id="i-cloud-fog" viewBox="0 0 24 24"><path d="M17.5 14a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.5-1.8A4 4 0 0 0 7 14z"/><path d="M4 18h16M6 21h12"/></symbol>
+  <symbol id="i-cloud-lightning" viewBox="0 0 24 24"><path d="M17.5 14a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.5-1.8A4 4 0 0 0 7 14z"/><path d="m12 15-2 4h3l-1 3 4-5h-3l1-2z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 5l-2 14"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 10v4M11 10v4M15 10v4M19 10v4M7 4v3M12 4v3M17 4v3"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="i-rss" viewBox="0 0 24 24"><path d="M5 19h.01M4 11a9 9 0 0 1 9 9M4 5a15 15 0 0 1 15 15"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-storage" viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M7 10h3M7 14h.01M17 14h.01"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-currency" viewBox="0 0 24 24"><path d="M17 7a6 6 0 0 0-9 0M7 17a6 6 0 0 0 9 0M6 10h9M9 14h9"/></symbol>
+  <symbol id="i-bitcoin" viewBox="0 0 24 24"><path d="M10 4v16M13 4v16M7 8h7a3 3 0 0 1 0 6H7M7 14h8a3 3 0 0 1 0 6H7"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M9 7H5v6h5v4H5M19 7h-4v6h5v4h-5"/></symbol>
+  <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2M15 22v-3.9a3.4 3.4 0 0 0-1-2.6c3.3-.4 6.8-1.7 6.8-7.5A5.8 5.8 0 0 0 19.3 4 5.4 5.4 0 0 0 19.1.5S17.9.1 15 1.8a13.4 13.4 0 0 0-6 0C6.1.1 4.9.5 4.9.5A5.4 5.4 0 0 0 4.7 4a5.8 5.8 0 0 0-1.5 4A5.9 5.9 0 0 0 10 15.5a3.4 3.4 0 0 0-1 2.6V22"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+</svg>
+<div class="page-bg" id="pageBg" data-mode="theme" hidden aria-hidden="true">
+  <div class="page-bg-media" id="pageBgMedia"></div>
+  <video class="page-bg-video" id="pageBgVideo" muted loop playsinline preload="metadata" hidden></video>
+  <div class="page-bg-scrim"></div>
+</div>
+
+<div class="app">
+  <header class="titlebar">
+    <div class="tb-left">
+      <button id="sidebarToggle" class="tb-btn icon" title="收起侧栏" aria-label="收起侧栏" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button>
+      <span class="tb-logo" aria-hidden="true"><svg class="ui-icon"><use href="#i-terminal"></use></svg></span>
+      <span class="tb-name" id="tbName">Mypage（UI）</span>
+      <span class="tb-crumb" id="tbCrumb">~/pages/主页</span>
+    </div>
+    <div class="tb-right">
+      <span class="chip chip-ok" id="onlineChip"><i class="dot ok"></i><span id="hostChip">本地</span></span>
+      <button id="themeBtn" class="tb-btn icon" title="切换主题" aria-label="切换主题"><svg class="ui-icon" aria-hidden="true"><use href="#i-theme"></use></svg></button>
+      <button id="editBtn" class="tb-btn" title="打开设置">设置</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail" id="rail" aria-label="主页面导航">
+      <div class="rail-head">
+        <span class="tb-logo" aria-hidden="true"><svg class="ui-icon"><use href="#i-terminal"></use></svg></span>
+        <span class="rail-brand-text">Mypage（UI）</span>
+        <button id="railCollapse" class="rail-collapse" type="button" title="收起侧栏" aria-label="收起侧栏"><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
+      </div>
+
+      <div class="rail-section rail-pages-section">
+        <div class="rail-label">主页面</div>
+        <div class="rail-pages" id="railPages"></div>
+        <button class="rail-add" id="addPageBtn" type="button" title="新建主页面">
+          <span class="rail-ico" aria-hidden="true"><svg class="ui-icon"><use href="#i-plus"></use></svg></span><span class="rail-text">新建页面</span>
+        </button>
+      </div>
+
+      <div class="rail-bottom">
+        <button class="rail-item" id="sidebarSettings" type="button" title="打开设置">
+          <span class="rail-ico" aria-hidden="true"><svg class="ui-icon"><use href="#i-settings"></use></svg></span><span class="rail-text">设置</span>
+        </button>
+        <div class="rail-mini">
+          <span class="mono" id="railClock">--:--</span>
+          <span class="rail-mini-sep">·</span>
+          <span id="railHost">Wallpaper API</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="page-strip">
+        <div class="page-strip-title">
+          <span class="page-kicker">MAIN PAGE</span>
+          <h1 id="pageTitle">主页</h1>
+          <span id="pageMeta" class="page-meta">0 个组件</span>
+        </div>
+        <button class="page-add-quick" id="pageAddQuick" type="button" title="新建主页面"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg> 新页面</button>
+      </div>
+
+      <section class="hero">
+        <div class="clock">
+          <div class="clock-time">
+            <span id="clockTime">--:--</span><span class="clock-sec" id="clockSec">--</span>
+          </div>
+          <div class="clock-meta">
+            <span id="clockDate"></span>
+            <span class="clock-sep">/</span>
+            <span id="clockGreeting"></span>
+          </div>
+        </div>
+
+        <form class="search" id="searchForm" autocomplete="off" role="search">
+          <span class="search-prefix" aria-hidden="true"><svg class="ui-icon"><use href="#i-search"></use></svg></span>
+          <input id="searchInput" type="text" placeholder="搜索或输入网址" aria-label="搜索">
+          <span class="kbd">/</span>
+          <select id="searchEngine" class="search-engine" aria-label="搜索引擎"></select>
+          <button class="search-go" type="submit">搜索</button>
+        </form>
+      </section>
+
+      <section class="grid" id="grid"></section>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <div class="sb-left">
+      <span class="sb-item"><i class="dot ok"></i><span id="sbWidgets">0 个组件</span></span>
+      <span class="sb-sep">|</span>
+      <span id="sbRefresh">浏览器直连 · JS 插件</span>
+    </div>
+    <div class="sb-right">
+      <span class="mono" id="sbUpdated">—</span>
+      <span class="sb-sep">|</span>
+      <span class="mono" id="sbVersion">v-static</span>
+    </div>
+  </footer>
+</div>
+
+<!-- 设置：右上角浮动窗口 -->
+<aside class="editor settings-window" id="editor" aria-hidden="true" aria-label="页面设置">
+  <div class="editor-head">
+    <div class="settings-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="editor-title">
+      <h2>设置</h2>
+      <p>页面、组件、背景与运行时信息</p>
+    </div>
+    <button class="tb-btn icon" id="editorClose" aria-label="关闭设置"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="pages" role="tab">页面</button>
+    <button class="tab" data-tab="widgets" role="tab">组件</button>
+    <button class="tab" data-tab="plugins" role="tab">插件</button>
+    <button class="tab" data-tab="style" role="tab">外观</button>
+    <button class="tab" data-tab="background" role="tab">背景</button>
+    <button class="tab" data-tab="about" role="tab">关于</button>
+  </div>
+
+  <div class="editor-body">
+    <div class="tab-pane active" data-pane="pages">
+      <div class="pane-tip">每个主页面有独立的组件布局；点击侧栏切换 设置里改名或删除 </div>
+      <div class="page-editor-list" id="pageEditorList"></div>
+      <button class="btn block" id="addPageBtn2" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg> 新建主页面</button>
+      <div class="css-block">
+        <div class="css-head"><span>侧栏</span><span class="hint">收缩状态会保存</span></div>
+        <label class="field switch-field">
+          <span>收起侧栏 <em class="hint">收起后只显示图标 主区会自动让出宽度</em></span>
+          <input id="cfgRailCollapsed" type="checkbox">
+        </label>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="widgets">
+      <div class="pane-tip">首页拖标题栏移动、拖边角缩放 · 右键编辑 / 删除 / 添加 · 列表拖动排序</div>
+      <div class="w-list" id="widgetList"></div>
+      <button class="btn block" id="addWidgetBtn"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg> 添加组件</button>
+    </div>
+
+    <div class="tab-pane" data-pane="plugins">
+      <div class="pane-tip">JS 插件 · ES module · Web Worker 优先</div>
+      <div id="pluginCatalog"></div>
+      <div class="css-block">
+        <div class="css-head">
+          <span>自定义插件</span>
+          <button class="btn tiny" id="addJsPluginBtn" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg> 新建</button>
+        </div>
+        <p class="css-hint">把插件文件放进 <code>static/plugins/</code> 再在组件编辑器里填相对地址 例如 <code>./plugins/sine.js</code> </p>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="style">
+      <label class="field">
+        <span>页面标题</span>
+        <input id="cfgTitle" type="text" placeholder="我的主页">
+      </label>
+      <label class="field">
+        <span>副标题</span>
+        <input id="cfgSubtitle" type="text" placeholder="欢迎回来">
+      </label>
+      <label class="field">
+        <span>主题</span>
+        <select id="cfgTheme">
+          <option value="auto">跟随系统</option>
+          <option value="dark">深色</option>
+          <option value="light">浅色</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>字体</span>
+        <select id="cfgFont">
+          <option value="sans">系统无衬线</option>
+          <option value="serif">宋体 / 衬线</option>
+          <option value="kai">楷体 / 文楷</option>
+          <option value="mono">等宽 / 代码</option>
+          <option value="rounded">圆体</option>
+          <option value="custom">自定义</option>
+        </select>
+      </label>
+      <label class="field" id="fontCustomField" hidden>
+        <span>自定义字体栈 <em class="hint">font-family 逗号分隔</em></span>
+        <input id="cfgFontCustom" type="text" spellcheck="false" placeholder="&quot;LXGW WenKai&quot;, &quot;Noto Serif SC&quot;, serif">
+      </label>
+      <label class="field">
+        <span>基础字号 <em id="fontSizeVal">14</em></span>
+        <input id="cfgFontSize" type="range" min="12" max="18" step="1" value="14">
+      </label>
+      <div class="font-preview" aria-live="polite">
+        <div class="font-preview-main">永和九年 岁在癸丑</div>
+        <div class="font-preview-sub">AaBbCc 0123456789 · 当前字体预览</div>
+      </div>
+      <div class="font-actions">
+        <button class="btn tiny ghost" id="cfgFontReset" type="button">恢复默认字体</button>
+      </div>
+      <label class="field">
+        <span>强调色 <em class="hint">留空 = 主题品牌色</em></span>
+        <div class="accent-row">
+          <input id="cfgAccent" type="color" value="#f5f5f5" aria-label="选择强调色">
+          <input id="cfgAccentText" type="text" value="" spellcheck="false" placeholder="跟随主题">
+          <button class="btn tiny" id="cfgAccentReset" type="button">重置</button>
+        </div>
+      </label>
+      <div class="field skin-field">
+        <span>界面主题 <em class="hint">换一套配色和圆角 跟随深色 / 浅色模式</em></span>
+        <div class="skin-grid" id="skinGrid"></div>
+      </div>
+      <label class="field">
+        <span>界面动效 <em class="hint">关掉后不再有切换/拉起动画</em></span>
+        <select id="cfgMotion">
+          <option value="full">完整</option>
+          <option value="subtle">轻微（只淡入）</option>
+          <option value="off">关闭</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>每行列数 <em id="colsVal">4</em></span>
+        <input id="cfgColumns" type="range" min="2" max="8" step="1" value="4">
+      </label>
+      <label class="field switch-field">
+        <span>自由桌面布局 <em class="hint">关闭格子吸附 可任意摆放和重叠</em></span>
+        <input id="cfgFreeLayout" type="checkbox">
+      </label>
+      <div class="css-block">
+        <div class="css-head"><span>待机隐藏</span><span class="hint">只留背景</span></div>
+        <label class="field switch-field">
+          <span>无操作后隐藏组件 <em class="hint">壁纸和普通浏览器都生效</em></span>
+          <input id="cfgIdleFade" type="checkbox" checked>
+        </label>
+        <label class="field">
+          <span>隐藏等待时间 <em id="idleSecondsVal">60 秒</em></span>
+          <input id="cfgIdleSeconds" type="range" min="5" max="3600" step="5" value="60">
+        </label>
+        <p class="css-hint">隐藏后只保留背景图片或视频；单击任意位置淡入恢复 打开设置或弹窗时不会触发 </p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head"><span>歌词组件</span><span class="hint">壁纸与播放器</span></div>
+        <label class="field switch-field">
+          <span>歌词独立显示 <em class="hint">不随其他组件一起淡出</em></span>
+          <input id="cfgLyricsIndependent" type="checkbox" checked>
+        </label>
+        <label class="field switch-field">
+          <span>待机后展开歌词 <em class="hint">从底部向上展开</em></span>
+          <input id="cfgLyricsAmbient" type="checkbox" checked>
+        </label>
+        <label class="field">
+          <span>展开等待时间 <em id="lyricsAmbientSecondsVal">10 秒</em></span>
+          <input id="cfgLyricsAmbientSeconds" type="range" min="3" max="120" step="1" value="10">
+        </label>
+        <p class="css-hint">桌面无操作后 歌词和歌曲信息会从底部向上展开 鼠标移动或按键后恢复 只在有系统媒体播放时生效</p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head"><span>任务栏安全区</span><span class="hint">壁纸模式</span></div>
+        <label class="field">
+          <span>底部留白 <em id="taskbarInsetVal">自动</em></span>
+          <input id="cfgTaskbarInset" type="range" min="0" max="120" step="1" value="0">
+        </label>
+        <p class="css-hint">0 = 自动读取 Windows 任务栏高度；侧栏、Dock、状态条和设置窗会停在任务栏上方 自动值不合适时可手动拖动 </p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head"><span>桌面图标 / 交互</span><span class="hint">Wallpaper Engine</span></div>
+        <p class="css-hint">隐藏桌面图标不在这个设置页里：右键系统托盘的 Wallpaper Engine 图标 选择「隐藏桌面图标」；或运行 <code>wallpaper64.exe -control hideIcons</code> 需要热键时 给这个命令建一个快捷方式 在快捷方式属性里设置快捷键即可 </p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head">
+          <span>配置备份</span>
+          <div class="css-actions">
+            <button class="btn tiny ghost" id="cfgImportBtn" type="button">导入</button>
+            <button class="btn tiny" id="cfgExportBtn" type="button">导出</button>
+            <input id="cfgImportFile" type="file" accept="application/json,.json" hidden>
+          </div>
+        </div>
+        <p class="css-hint">配置保存在当前浏览器；导出 JSON 可备份或换设备导入 </p>
+      </div>
+
+      <div class="css-block">
+        <div class="css-head">
+          <span>自定义 CSS</span>
+          <div class="css-actions">
+            <button class="btn tiny ghost" id="cssApplyBtn" type="button">预览</button>
+            <button class="btn tiny" id="cssSaveBtn" type="button">保存</button>
+          </div>
+        </div>
+        <textarea id="cssInput" spellcheck="false" placeholder="/* 覆盖默认样式 */&#10;.card { border-radius: 8px; }&#10;[data-theme=&quot;dark&quot;] { --color-card: #2b2b2b; }"></textarea>
+        <p class="css-hint">变量：--color-background / --color-card / --color-border / --color-foreground / --color-brand / --radius-xl</p>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="background">
+      <div class="pane-tip">背景层独立于组件；图片/视频会铺满窗口 样式与透明度只影响背景层 </div>
+      <label class="field">
+        <span>背景类型</span>
+        <select id="cfgBgMode">
+          <option value="theme">主题渐变</option>
+          <option value="image">静态图片</option>
+          <option value="video">循环视频</option>
+          <option value="none">纯色</option>
+        </select>
+      </label>
+      <label class="field" id="bgUrlField">
+        <span>背景地址 <em class="hint">HTTPS / file:///；视频仅 WebM / OGV</em></span>
+        <input id="cfgBgUrl" type="text" spellcheck="false" placeholder="https://... 或 file:///C:/Pictures/bg.jpg">
+        <em class="hint">壁纸模式物理键盘需 WE 的「隐藏桌面图标」；不能输入时点右下角「键盘输入」用屏幕键盘 </em>
+      </label>
+      <div class="css-block">
+        <div class="css-head"><span>视频格式</span><span class="hint">Web 壁纸限制</span></div>
+        <p class="css-hint">Wallpaper Engine 的 Web 壁纸只支持 <code>.webm</code> / <code>.ogv</code> / <code>.ogg</code>；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉） 可先用 ffmpeg 转成 WebM：</p>
+        <p class="css-hint"><code>ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm</code></p>
+      </div>
+      <div class="css-block">
+        <div class="css-head"><span>Wallpaper Engine 壁纸库</span><span class="hint">companion 读取</span></div>
+        <label class="field">
+          <span>助手地址 <em class="hint">可带 token；壁纸模式优先复用快捷方式助手</em></span>
+          <input id="cfgBgLibraryUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:17321/?token=...">
+        </label>
+        <button class="btn block" id="bgLibraryBtn" type="button">从壁纸库选择</button>
+        <p class="css-hint" id="bgLibraryCurrent">尚未从壁纸库选择背景 </p>
+        <p class="css-hint">读取 myprojects / Workshop 项目；Web 壁纸的视频背景仅支持 WebM / OGV 其他视频会使用封面图 需要先启动 companion </p>
+      </div>
+      <label class="field">
+        <span>全局组件不透明度 <em id="uiOpacityVal">100%</em></span>
+        <input id="cfgUiOpacity" type="range" min="0.2" max="1" step="0.01" value="1">
+        <em class="hint">卡片、Dock、媒体卡和状态条的底色；不影响文字和图标 壁纸属性改过时优先</em>
+      </label>
+      <label class="field">
+        <span>背景不透明度 <em id="bgOpacityVal">72%</em></span>
+        <input id="cfgBgOpacity" type="range" min="0" max="1" step="0.01" value="0.72">
+      </label>
+      <label class="field">
+        <span>背景模糊 <em id="bgBlurVal">0 px</em></span>
+        <input id="cfgBgBlur" type="range" min="0" max="40" step="1" value="0">
+      </label>
+      <label class="field switch-field">
+        <span>暗色遮罩 <em class="hint">提升文字可读性；关闭后更接近原图</em></span>
+        <input id="cfgBgDim" type="checkbox" checked>
+      </label>
+      <div class="css-block">
+        <div class="css-head"><span>Wallpaper Engine</span><span class="hint">属性优先</span></div>
+        <p class="css-hint">壁纸模式下 右键壁纸 打开属性可设置背景类型、文件地址、不透明度与模糊；这里的值作为普通浏览器预览的默认值 </p>
+      </div>
+    </div>
+
+    <div class="tab-pane" data-pane="about">
+      <div class="pane-tip">运行时信息集中在这里 右侧不再堆状态文字 </div>
+      <div class="about-grid" id="aboutGrid"></div>
+      <div class="css-block">
+        <div class="css-head"><span>数据源</span><span class="hint">Wallpaper API</span></div>
+        <p class="css-hint">壁纸模式只读取 Wallpaper Engine 的媒体、音频、FPS 与用户属性；不启动 Go 伴生后端 也不请求主机 CPU / 磁盘信息 </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="editor-foot">
+    <button class="btn primary block" id="saveAllBtn">保存到浏览器</button>
+  </div>
+</aside>
+
+<!-- 弹窗 -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-mask" data-close="1"></div>
+  <div class="modal-card" id="modalCard" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">添加组件</h3>
+      <button class="tb-btn icon" id="modalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 页面内确认框（壁纸模式不使用原生 window.confirm） -->
+<div class="modal gh-confirm" id="ghConfirm" hidden>
+  <div class="modal-mask" data-gh-confirm="cancel"></div>
+  <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="ghConfirmTitle" aria-describedby="ghConfirmText">
+    <div class="modal-head">
+      <h3 id="ghConfirmTitle">确认操作</h3>
+    </div>
+    <div class="modal-body">
+      <p class="gh-confirm-text" id="ghConfirmText"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-gh-confirm="cancel" id="ghConfirmCancel">取消</button>
+      <button class="btn gh-confirm-ok" type="button" data-gh-confirm="ok" id="ghConfirmOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="./js/app.js?v=20261201g"></script>
+</body>
+</html>
+

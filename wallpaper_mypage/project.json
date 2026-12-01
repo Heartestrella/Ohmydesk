@@ -1,0 +1,219 @@
+{
+  "contentrating": "Everyone",
+  "description": "Mypage（UI）的 Wallpaper Engine Web 壁纸本地版 可收缩侧栏 多主页面 右上角设置浮窗 图片/视频背景 组件与背景独立透明度 待机自动隐藏 任务栏安全区 壁纸库快速选择 系统媒体与长条双行同步歌词 音频可视化 桌面快捷方式 Dock 仅本地导入 不发布 Steam Workshop",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "showclock": {
+        "index": 0,
+        "order": 100,
+        "text": "显示时钟与搜索",
+        "type": "bool",
+        "value": true
+      },
+      "showwidgets": {
+        "index": 1,
+        "order": 101,
+        "text": "显示主页组件",
+        "type": "bool",
+        "value": true
+      },
+      "accentcolor": {
+        "index": 2,
+        "order": 102,
+        "text": "强调色",
+        "type": "color",
+        "value": "0.96 0.96 0.96"
+      },
+      "cardopacity": {
+        "index": 3,
+        "order": 103,
+        "text": "全局组件不透明度",
+        "type": "slider",
+        "value": 0.78,
+        "min": 0.2,
+        "max": 1,
+        "fraction": true,
+        "precision": 2
+      },
+      "visualizer": {
+        "index": 4,
+        "order": 104,
+        "text": "音频可视化",
+        "type": "bool",
+        "value": true
+      },
+      "nowplaying": {
+        "index": 5,
+        "order": 105,
+        "text": "显示系统媒体与双行歌词",
+        "type": "bool",
+        "value": true
+      },
+      "lyricsindependent": {
+        "text": "歌词独立显示（不随其他组件淡出）",
+        "type": "bool",
+        "value": true,
+        "index": 6,
+        "order": 106
+      },
+      "lyricsambient": {
+        "text": "待机后展开歌词",
+        "type": "bool",
+        "value": true,
+        "index": 7,
+        "order": 107
+      },
+      "lyricsambientseconds": {
+        "text": "歌词展开等待时间（秒）",
+        "type": "slider",
+        "value": 10,
+        "min": 3,
+        "max": 120,
+        "step": 1,
+        "index": 8,
+        "order": 108
+      },
+      "shortcuts": {
+        "index": 9,
+        "order": 109,
+        "text": "显示桌面快捷方式 Dock",
+        "type": "bool",
+        "value": true
+      },
+      "shortcutsurl": {
+        "index": 10,
+        "order": 110,
+        "text": "快捷方式 / 壁纸库助手地址",
+        "type": "textinput",
+        "value": "http://127.0.0.1:17321"
+      },
+      "shortcutstoken": {
+        "index": 11,
+        "order": 111,
+        "text": "助手 Token（可选）",
+        "type": "textinput",
+        "value": ""
+      },
+      "shortcutlimit": {
+        "index": 12,
+        "order": 112,
+        "text": "快捷方式最多显示数量",
+        "type": "slider",
+        "value": 12,
+        "min": 4,
+        "max": 24,
+        "step": 1
+      },
+      "showstatus": {
+        "index": 13,
+        "order": 113,
+        "text": "显示壁纸状态条",
+        "type": "bool",
+        "value": true
+      },
+      "theme": {
+        "index": 14,
+        "order": 114,
+        "text": "主题",
+        "type": "combo",
+        "value": "dark",
+        "options": [
+          {
+            "label": "深色",
+            "value": "dark"
+          },
+          {
+            "label": "浅色",
+            "value": "light"
+          },
+          {
+            "label": "跟随系统",
+            "value": "auto"
+          }
+        ]
+      },
+      "backgroundtype": {
+        "index": 15,
+        "order": 115,
+        "text": "背景类型",
+        "type": "combo",
+        "value": "theme",
+        "options": [
+          {
+            "label": "主题渐变",
+            "value": "theme"
+          },
+          {
+            "label": "静态图片",
+            "value": "image"
+          },
+          {
+            "label": "循环视频",
+            "value": "video"
+          },
+          {
+            "label": "纯色",
+            "value": "none"
+          }
+        ]
+      },
+      "backgroundfile": {
+        "index": 16,
+        "order": 116,
+        "text": "背景文件（图片 / WebM / OGV）",
+        "type": "file",
+        "value": ""
+      },
+      "backgroundurl": {
+        "index": 17,
+        "order": 117,
+        "text": "背景地址（可选 优先于文件 视频仅 WebM/OGV）",
+        "type": "textinput",
+        "value": ""
+      },
+      "backgroundopacity": {
+        "index": 18,
+        "order": 118,
+        "text": "背景不透明度",
+        "type": "slider",
+        "value": 0.72,
+        "min": 0,
+        "max": 1,
+        "fraction": true,
+        "precision": 2
+      },
+      "backgroundblur": {
+        "index": 19,
+        "order": 119,
+        "text": "背景模糊（px）",
+        "type": "slider",
+        "value": 0,
+        "min": 0,
+        "max": 40,
+        "step": 1
+      },
+      "backgrounddim": {
+        "index": 20,
+        "order": 120,
+        "text": "背景暗色遮罩",
+        "type": "slider",
+        "value": 0.28,
+        "min": 0,
+        "max": 0.8,
+        "fraction": true,
+        "precision": 2
+      }
+    }
+  },
+  "preview": "preview.png",
+  "tags": [
+    "Technology",
+    "Relaxing"
+  ],
+  "title": "Mypage（UI）",
+  "type": "web",
+  "version": 1,
+  "visibility": "private",
+  "supportsaudioprocessing": true
+}

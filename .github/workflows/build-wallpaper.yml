@@ -1,0 +1,53 @@
+name: Build wallpaper bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: wallpaper_mypage/companion/go.mod
+
+      - name: Static checks
+        run: node scripts/check-wallpaper.mjs
+
+      - name: Build local import zip
+        run: node scripts/build-wallpaper.mjs
+
+      - name: Verify built artifact
+        run: node scripts/check-wallpaper.mjs --built
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallpaper_mypage
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Job summary
+        run: |
+          {
+            echo '## Wallpaper Engine 本地导入包'
+            echo ''
+            echo '- 类型：Web 壁纸项目（ZIP，不是 .pkg）'
+            echo '- 导入：解压到 `wallpaper_engine/projects/myprojects/`，或拖 `index.html` 到编辑器'
+            echo '- 快捷方式：运行 `companion/wallpaper_mypage-companion.exe`，把带 token 的地址填进壁纸属性'
+            echo '- 注意：`project.json` 为 `visibility: private`，不要发布 Workshop'
+          } >> "$GITHUB_STEP_SUMMARY"
