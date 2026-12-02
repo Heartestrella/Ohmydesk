@@ -32,6 +32,7 @@
 ### 交互性边界
 
 - **鼠标**：Web 壁纸本身可以收到页面内的 pointer/mouse 事件，但桌面图标在壁纸之上；实际点击是否落到壁纸取决于 Wallpaper Engine 的桌面层级和设置。需要稳定交互时，右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」，或执行 `wallpaper64.exe -control hideIcons`；Wallpaper Engine 没有在设置页提供这个动作的热键绑定。
+- **滚轮**：Wallpaper Engine 的 Web 壁纸不会向页面派发 `wheel` / `mousewheel`，所以在壁纸里监听滚轮、再用 `scrollTop` 手动滚动的兜底不会生效。0.5.1 起由 `static/js/scroll-assist.js` 提供不依赖滚轮的替代：鼠标进入可滚动区域时显示上下/左右悬浮按钮；鼠标停在区域上/下（或左/右）边缘时连续自动滚动。普通浏览器（`we-browser-preview`）不启用，保留原生滚轮。
 - **键盘**：官方更新说明中提到，URL/Web 壁纸的键盘输入需要在隐藏桌面图标后才会发送，且属于实验性能力。不要把它当成通用快捷键系统。
 - **窗口/进程**：Web 壁纸不能启动外部程序、读注册表、枚举文件；所有系统级能力都要走本地 companion 或用户属性（文件选择器）。
 

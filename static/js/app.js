@@ -2475,7 +2475,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.0';
+      state.version = '0.5.1';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
