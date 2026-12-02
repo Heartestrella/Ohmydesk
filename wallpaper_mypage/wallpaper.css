@@ -144,6 +144,33 @@ html.we-wallpaper .w-row {
   animation: none !important;
 }
 
+/* 0.4.6：组件编辑弹窗也按设置窗的标准静态化。
+   0.4.3 只处理了 .settings-window，FX 插件设置走的是 .modal，
+   仍会带着 pop 动画/阴影生成合成层，CEF 会直接 Crashpad。 */
+html.we-wallpaper .modal,
+html.we-wallpaper .modal * {
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+html.we-wallpaper .modal-card,
+html.we-wallpaper .modal-mask {
+  transform: none !important;
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+  box-shadow: none !important;
+}
+/* 全屏半透明遮罩本身就是一个大合成层；壁纸模式直接让它透明，
+   只用卡片边框区分层级，避免 CEF 在模态层重绘时崩溃。 */
+html.we-wallpaper .modal-mask {
+  background: transparent !important;
+}
+html.we-wallpaper .modal-body {
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
 /* 壁纸是常驻背景，不需要入场动画、脉冲和 hover 过渡；
    这也能绕开 CEF 在合成动画期间对设置面板的崩溃。 */
 html.we-wallpaper *,

@@ -1932,12 +1932,11 @@
     document.body.appendChild(fab);
   }
 
-  function upgradeWallpaperForms() {
+  function upgradeWallpaperForms(root) {
     if (!wallpaperFormsActive()) return;
-    ['#editor', '#modal', '#searchForm'].forEach((selector) => {
-      const root = $(selector);
-      if (!root) return;
-      root.querySelectorAll('input, select, textarea').forEach((native) => {
+    const roots = root ? [root] : ['#editor', '#modal', '#searchForm'].map((selector) => $(selector)).filter(Boolean);
+    roots.forEach((scope) => {
+      scope.querySelectorAll('input, select, textarea').forEach((native) => {
         if (native.dataset.wpNative === '1') return;
         if (native.closest('#ghConfirm')) return;
         const type = String(native.type || '').toLowerCase();
@@ -2180,7 +2179,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.5';
+      state.version = '0.4.6';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -6392,7 +6391,21 @@
     showModal();
   }
 
+  // 壁纸模式下先把表单渲染在游离 DOM 里，套好安全代理再挂进文档，
+  // 避免原生 input/select 有一帧真正参与 CEF 布局。
+  function mountFormHtml(target, html) {
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    if (wallpaperFormsActive()) {
+      if (!state.wallpaperFormsReady) installWallpaperFormGuards();
+      upgradeWallpaperForms(holder);
+    }
+    target.replaceChildren(...holder.childNodes);
+    if (state.wallpaperFormsReady) syncWallpaperFormProxies();
+  }
+
   function renderWidgetForm(preset, existing) {
+    if (wallpaperFormsActive() && !state.wallpaperFormsReady) installWallpaperFormGuards();
     const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
     const html = `
       <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(existing?.title || preset.defaultTitle || preset.name)}"></label>
@@ -6401,7 +6414,7 @@
       ${preset.settingsHtml ? `<div class="plugin-settings-html">${preset.settingsHtml}</div>` : ''}
       <div id="pluginSettingsSlot"></div>
     `;
-    $('#modalBody').innerHTML = html;
+    mountFormHtml($('#modalBody'), html);
     $('#modalTitle').textContent = existing ? '编辑组件' : `添加 · ${preset.name}`;
     $('#modalOk').textContent = existing ? '保存' : '添加';
     $('#modalOk').style.display = '';
@@ -6433,14 +6446,14 @@
       const fields = Array.isArray(plugin?.settings) ? plugin.settings : (Array.isArray(plugin?.meta?.settings) ? plugin.meta.settings : []);
       const custom = plugin?.settingsHtml || plugin?.meta?.settingsHtml || '';
       if (!fields.length && !custom) return;
-      slot.innerHTML = `
+      mountFormHtml(slot, `
         <div class="plugin-settings">
           <div class="plugin-settings-head">插件设置</div>
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
-        </div>`;
+        </div>`);
     } catch (err) {
-      slot.innerHTML = `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载 先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`;
+      mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载 先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`);
     } finally {
       if (blob) setTimeout(() => URL.revokeObjectURL(blob), 1500);
     }

@@ -55,7 +55,7 @@ function writeInstallGuide() {
 6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
-8. 0.4.5 起，从 Wallpaper Engine 工程目录里的 exe 启动时，会自动在当前用户 Startup 写入 wallpaper_mypage-companion.vbs，重启后最小化拉起 companion；不想自启可运行：
+8. 0.4.6 起，从 Wallpaper Engine 工程目录里的 exe 启动时，会自动在当前用户 Startup 写入 wallpaper_mypage-companion.vbs，重启后最小化拉起 companion；不想自启可运行：
    companion\\wallpaper_mypage-companion.exe -remove-autostart
 9. 已有工程更新（保留 project.json 和配置）：
    powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
