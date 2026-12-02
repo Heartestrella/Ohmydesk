@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.4.0"
+const version = "0.4.1"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -71,17 +71,27 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:17321", "监听地址，只建议绑定 127.0.0.1")
 	tokenFlag := flag.String("token", "", "访问 token；为空时自动生成")
 	guiFlag := flag.Bool("gui", true, "启动 Windows 原生 GUI")
-	convertFlag := flag.String("convert", "", "只转码一个视频为 WebM 后退出")
-	crfFlag := flag.Int("crf", QualityBalanced, "WebM VP9 CRF（越小画质越高）")
+	convertFlag := flag.String("convert", "", "只转换一个媒体文件后退出")
+	formatFlag := flag.String("format", "webm", "输出格式：mp4 / mkv / webm / mov / avi / gif / mp3 / wav / flac / m4a / ogg / opus / png / jpg / webp")
+	crfFlag := flag.Int("crf", QualityBalanced, "画质参数（CRF，越小画质越高）")
+	gpuFlag := flag.Bool("gpu", true, "自动检测并使用硬件编码；失败自动回退软件")
 	flag.Parse()
 
 	if strings.TrimSpace(*convertFlag) != "" {
 		input := strings.TrimSpace(*convertFlag)
-		output := DefaultWebMPath(input)
+		f, ok := FindTargetFormat(*formatFlag)
+		if !ok {
+			log.Fatalf("不支持的输出格式：%s", *formatFlag)
+		}
+		output := DefaultOutputPath(input, f.Ext)
 		ffmpeg := FindFFmpeg()
+		gpu := DetectGPU(ffmpeg)
 		log.Printf("ffmpeg: %s", firstNonEmpty(ffmpeg, "not found"))
-		log.Printf("converting %s -> %s", input, output)
-		if err := ConvertToWebM(context.Background(), ffmpeg, input, output, *crfFlag, func(p float64, stage string) {
+		log.Printf("gpu: %s", gpu.Summary())
+		log.Printf("converting %s -> %s (%s)", input, output, f.Label)
+		if err := ConvertFile(context.Background(), ffmpeg, input, output, ConvertOptions{
+			Format: f.Ext, CRF: *crfFlag, UseGPU: *gpuFlag, GPU: gpu,
+		}, func(p float64, stage string) {
 			log.Printf("%s %.0f%%", stage, p*100)
 		}); err != nil {
 			log.Fatal(err)

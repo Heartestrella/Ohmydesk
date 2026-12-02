@@ -83,7 +83,7 @@ Wallpaper (Web)
 所以 Actions 的产物是：
 
 ```
-dist/wallpaper_mypage-0.4.0.zip
+dist/wallpaper_mypage-0.4.1.zip
 └─ wallpaper_mypage/
    ├─ index.html
    ├─ project.json          # type=web, visibility=private
@@ -112,11 +112,17 @@ dist/wallpaper_mypage-0.4.0.zip
 - `wallpaper_mypage/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
 - `wallpaper_mypage/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
 - `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、组件与背景独立透明度、壁纸库选择、关于面板。
-- `wallpaper_mypage/companion/`：Go 本地服务 + PowerShell 枚举脚本；Windows 原生 Win32 GUI（无 WebView / 浏览器），并提供 ffmpeg WebM 转码、快捷方式、媒体键、剪贴板、系统信息和壁纸库。
+- `wallpaper_mypage/companion/`：Go 本地服务 + PowerShell 枚举脚本；Windows 原生 Win32 GUI（无 WebView / 浏览器），并提供 ffmpeg 全格式媒体转换、快捷方式、媒体键、剪贴板、系统信息和壁纸库。
 - `wallpaper_mypage/install/install.ps1`：复制项目到 Wallpaper Engine、启动 companion、调用 CLI 打开壁纸。
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+### 0.4.1
+
+- **全格式转换器**：`convert.go` 支持视频 MP4 / MKV / WebM / MOV / AVI / GIF，音频 MP3 / WAV / FLAC / M4A / OGG / OPUS，图片 PNG / JPG / WebP；GUI 拖入文件后按「格式」菜单生成目标文件；自动探测 NVENC / QSV / AMF / VideoToolbox，真实编码器探测失败或硬件编码失败时回退软件；支持 `-format`、`-gpu` 命令行参数。
+- **保留 WebM 兼容**：`webm.go` 的 WebM 转换入口仍保留，旧命令 `-convert input.mp4` 默认输出 WebM。
+- **版本**：壁纸包升至 0.4.1。
 
 ### 0.4.0
 

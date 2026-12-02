@@ -68,7 +68,7 @@ function writeInstallGuide() {
 - Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：
   ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm
 - 本地路径背景需要 companion 运行：WE 的 CEF 直接播放 file:/// 视频会报 Format error；会自动把本地 WebM/OGV/图片改写成 companion 的 /media-file 流式地址。
-- companion 内置「视频转 WebM」：把 MP4 / MOV / MKV 拖进窗口或点选择视频，自动用同目录 / PATH 里的 ffmpeg 生成同名 .webm；不调用浏览器或 WebView。
+- companion 内置「格式转换」：把 MP4 / MOV / MKV / MP3 / WAV / 图片等拖进窗口，在「格式」菜单选 MP4 / MKV / WebM / MOV / AVI / GIF / MP3 / WAV / FLAC / M4A / OGG / OPUS / PNG / JPG / WebP；自动探测 GPU 硬件编码，失败回退软件编码，不调用浏览器或 WebView。
 
 四、壁纸库快速选择（需要 companion）
 1. 保持 companion 运行，点窗口里的「复制地址」得到带 token 地址。

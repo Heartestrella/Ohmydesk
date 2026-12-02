@@ -78,6 +78,12 @@ var (
 	pBitBlt                = gdi32.NewProc("BitBlt")
 	pDeleteDC              = gdi32.NewProc("DeleteDC")
 	pDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
+	pCreatePopupMenu       = user32.NewProc("CreatePopupMenu")
+	pAppendMenuW           = user32.NewProc("AppendMenuW")
+	pTrackPopupMenu        = user32.NewProc("TrackPopupMenu")
+	pGetCursorPos          = user32.NewProc("GetCursorPos")
+	pDestroyMenu           = user32.NewProc("DestroyMenu")
+	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 )
 
 const (
@@ -140,6 +146,10 @@ const (
 	ofnNoChangeDir   = 0x00000008
 	ofnHideReadOnly  = 0x00000004
 	srcCopy          = 0x00CC0020
+
+	tpmReturnCmd = 0x0100
+	mfString     = 0x00000000
+	mfSeparator  = 0x00000800
 )
 
 const (
@@ -151,7 +161,11 @@ const (
 	idQMid
 	idQLow
 	idAuto
+	idFormat
+	idGPU
 )
+
+const idFormatBase = 3000
 
 type rect struct{ Left, Top, Right, Bottom int32 }
 
@@ -248,6 +262,9 @@ type companionGUI struct {
 	hwnd   syscall.Handle
 	scale  float64
 	ffmpeg string
+	gpu    GPUInfo
+	format string
+	useGPU bool
 
 	fontTitle  syscall.Handle
 	fontBody   syscall.Handle
@@ -311,17 +328,27 @@ func (g *companionGUI) layout() (client rect, header, service, convert, drop, co
 	m := g.sc(24)
 	header = rectOf(m, g.sc(20), w-m*2, g.sc(54))
 	service = rectOf(m, g.sc(84), w-m*2, g.sc(108))
-	convert = rectOf(m, g.sc(204), w-m*2, g.sc(324))
+	convert = rectOf(m, g.sc(204), w-m*2, g.sc(380))
 	copyBtn = rectOf(int(service.Right)-g.sc(132), int(service.Top)+g.sc(14), g.sc(116), g.sc(30))
 	drop = rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(56), int(convert.Right-convert.Left)-g.sc(32), g.sc(66))
 	qy := int(convert.Top) + g.sc(188)
 	qHigh = rectOf(int(convert.Left)+g.sc(16), qy, g.sc(76), g.sc(28))
 	qMid = rectOf(int(convert.Left)+g.sc(100), qy, g.sc(76), g.sc(28))
 	qLow = rectOf(int(convert.Left)+g.sc(184), qy, g.sc(76), g.sc(28))
-	progress = rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(230), int(convert.Right-convert.Left)-g.sc(32), g.sc(8))
+	progress = rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(270), int(convert.Right-convert.Left)-g.sc(32), g.sc(8))
 	convertBtn = rectOf(int(convert.Left)+g.sc(16), int(convert.Bottom)-g.sc(46), g.sc(142), g.sc(34))
 	folderBtn = rectOf(int(convert.Left)+g.sc(168), int(convert.Bottom)-g.sc(46), g.sc(132), g.sc(34))
 	return
+}
+
+func (g *companionGUI) formatRect() rect {
+	_, _, _, convert, _, _, _, _, _, _, _, _ := g.layout()
+	return rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(224), g.sc(196), g.sc(30))
+}
+
+func (g *companionGUI) gpuRect() rect {
+	_, _, _, convert, _, _, _, _, _, _, _, _ := g.layout()
+	return rectOf(int(convert.Left)+g.sc(224), int(convert.Top)+g.sc(224), g.sc(244), g.sc(30))
 }
 
 func (g *companionGUI) createFont(height int, weight int, face string) syscall.Handle {
@@ -358,7 +385,9 @@ func (g *companionGUI) createButtons() {
 	g.addButton(idQLow, "小体积 40", qLow, false)
 	autoBtn := rectOf(int(qLow.Right)+g.sc(8), int(qLow.Top), g.sc(116), g.sc(28))
 	g.addButton(idAuto, "自动转码：开", autoBtn, false)
-	g.addButton(idConvert, "开始转码", convertBtn, true)
+	g.addButton(idFormat, "格式：WebM", g.formatRect(), false)
+	g.addButton(idGPU, "GPU：自动", g.gpuRect(), false)
+	g.addButton(idConvert, "开始转换", convertBtn, true)
 	g.addButton(idFolder, "打开输出目录", folderBtn, false)
 	// 选择文件由拖放区点击触发；也提供显式按钮，避免用户不知道可以点。
 	dropX := int(convert.Left) + g.sc(16) + int(dropWidth(g)) - g.sc(108)
@@ -385,6 +414,8 @@ func (g *companionGUI) updateButtons() {
 			enabled = !st.busy
 		case idAuto:
 			enabled = !st.busy
+		case idFormat, idGPU:
+			enabled = !st.busy
 		case idFolder:
 			_, err := os.Stat(st.output)
 			enabled = st.output != "" && err == nil
@@ -409,6 +440,36 @@ func (g *companionGUI) updateButtons() {
 		} else {
 			btn.text = "自动转码：关"
 		}
+	}
+	if btn := g.buttons[idFormat]; btn != nil {
+		f, ok := FindTargetFormat(g.format)
+		if !ok {
+			f, _ = FindTargetFormat("webm")
+		}
+		btn.text = "格式：" + strings.ToUpper(f.Ext)
+	}
+	if btn := g.buttons[idGPU]; btn != nil {
+		btn.text = g.gpuButtonText()
+	}
+}
+
+func (g *companionGUI) gpuButtonText() string {
+	if !g.useGPU {
+		return "GPU：关（软件）"
+	}
+	switch g.gpu.Preferred {
+	case "nvenc":
+		return "GPU：自动（NVENC）"
+	case "qsv":
+		return "GPU：自动（QSV）"
+	case "amf":
+		return "GPU：自动（AMF）"
+	case "videotoolbox":
+		return "GPU：自动（VideoToolbox）"
+	case "vaapi":
+		return "GPU：自动（VAAPI）"
+	default:
+		return "GPU：自动（软件）"
 	}
 }
 
@@ -436,7 +497,7 @@ func (g *companionGUI) setFile(path string) {
 	if path == "" || g.snapshot().busy {
 		return
 	}
-	out := DefaultWebMPath(path)
+	out := DefaultOutputPath(path, g.format)
 	g.setState(func(s *guiState) {
 		s.file = path
 		s.output = out
@@ -450,11 +511,30 @@ func (g *companionGUI) setFile(path string) {
 	}
 }
 
+func (g *companionGUI) setFormat(ext string) {
+	f, ok := FindTargetFormat(ext)
+	if !ok {
+		return
+	}
+	g.format = f.Ext
+	g.mu.Lock()
+	if g.state.file != "" {
+		g.state.output = DefaultOutputPath(g.state.file, f.Ext)
+	}
+	g.state.status = "目标格式 · " + f.Label
+	g.state.progress = 0
+	g.state.lastErr = ""
+	g.mu.Unlock()
+	g.updateButtons()
+	pInvalidateRect.Call(uintptr(g.hwnd), 0, 0)
+}
+
 func (g *companionGUI) chooseFile() {
 	fileBuf := make([]uint16, 2048)
-	filter, _ := syscall.UTF16FromString("视频文件 (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v;*.wmv)\x00*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v;*.wmv\x00所有文件 (*.*)\x00*.*\x00\x00")
-	title, _ := syscall.UTF16FromString("选择要转成 WebM 的视频")
-	defExt, _ := syscall.UTF16FromString("webm")
+	filter, _ := syscall.UTF16FromString("媒体文件 (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v;*.wmv;*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.png;*.jpg;*.jpeg;*.webp)\x00*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v;*.wmv;*.mp3;*.wav;*.flac;*.m4a;*.ogg;*.opus;*.png;*.jpg;*.jpeg;*.webp\x00所有文件 (*.*)\x00*.*\x00\x00")
+	title, _ := syscall.UTF16FromString("选择要转换的媒体文件")
+	f, _ := FindTargetFormat(g.format)
+	defExt, _ := syscall.UTF16FromString(f.Ext)
 	ofn := openFileNameW{
 		StructSize: uint32(unsafe.Sizeof(openFileNameW{})),
 		Owner:      g.hwnd,
@@ -480,9 +560,20 @@ func (g *companionGUI) startConvert() {
 		g.message("找不到 ffmpeg.exe", "请把 ffmpeg.exe 放到 companion 同目录（或 ffmpeg\\bin），再重新打开。", mbOK|mbIconError)
 		return
 	}
+	f, ok := FindTargetFormat(g.format)
+	if !ok {
+		g.message("目标格式无效", "请重新选择输出格式。", mbOK|mbIconError)
+		return
+	}
+	output := st.output
+	if output == "" {
+		output = DefaultOutputPath(st.file, f.Ext)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
+	opts := ConvertOptions{Format: f.Ext, CRF: g.quality, UseGPU: g.useGPU, GPU: g.gpu}
 	g.mu.Lock()
 	g.cancel = cancel
+	g.state.output = output
 	g.state.busy = true
 	g.state.progress = 0
 	g.state.lastErr = ""
@@ -492,9 +583,8 @@ func (g *companionGUI) startConvert() {
 	pInvalidateRect.Call(uintptr(g.hwnd), 0, 0)
 
 	input := st.file
-	output := st.output
 	go func() {
-		err := ConvertToWebM(ctx, g.ffmpeg, input, output, g.quality, func(p float64, stage string) {
+		err := ConvertFile(ctx, g.ffmpeg, input, output, opts, func(p float64, stage string) {
 			g.mu.Lock()
 			if p > g.state.progress {
 				g.state.progress = p
@@ -509,7 +599,7 @@ func (g *companionGUI) startConvert() {
 		g.state.busy = false
 		if err != nil {
 			g.state.lastErr = err.Error()
-			g.state.status = "转码失败"
+			g.state.status = "转换失败"
 		} else {
 			g.state.progress = 1
 			g.state.status = "完成 · " + filepath.Base(output)
@@ -582,6 +672,44 @@ func (g *companionGUI) message(title, text string, flags uintptr) {
 	pMessageBoxW.Call(uintptr(g.hwnd), u16(text), u16(title), flags)
 }
 
+func (g *companionGUI) showFormatMenu() {
+	menu, _, _ := pCreatePopupMenu.Call()
+	if menu == 0 {
+		return
+	}
+	defer pDestroyMenu.Call(menu)
+	for i, f := range TargetFormats() {
+		if i == 6 || i == 12 {
+			pAppendMenuW.Call(menu, mfSeparator, 0, 0)
+		}
+		text, _ := syscall.UTF16FromString(f.Label)
+		pAppendMenuW.Call(menu, mfString, uintptr(idFormatBase+i), uintptr(unsafe.Pointer(&text[0])))
+	}
+	var pt point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	pSetForegroundWindow.Call(uintptr(g.hwnd))
+	cmd, _, _ := pTrackPopupMenu.Call(menu, tpmReturnCmd, uintptr(pt.X), uintptr(pt.Y), 0, uintptr(g.hwnd), 0)
+	if int(cmd) >= idFormatBase && int(cmd) < idFormatBase+len(targetFormats) {
+		g.setFormat(targetFormats[int(cmd)-idFormatBase].Ext)
+	}
+}
+
+func (g *companionGUI) toggleGPU() {
+	g.useGPU = !g.useGPU
+	g.setState(func(s *guiState) {
+		if g.useGPU {
+			if g.gpu.Preferred != "" {
+				s.status = "GPU 加速：自动（" + g.gpu.Summary() + "）"
+			} else {
+				s.status = "GPU 加速：自动 · 未发现硬件编码器，将使用软件编码"
+			}
+		} else {
+			s.status = "GPU 加速已关闭 · 使用软件编码"
+		}
+	})
+	g.updateButtons()
+}
+
 func (g *companionGUI) handleCommand(id int) {
 	switch id {
 	case idCopy:
@@ -592,6 +720,12 @@ func (g *companionGUI) handleCommand(id int) {
 		g.startConvert()
 	case idFolder:
 		g.openFolder()
+	case idFormat:
+		g.showFormatMenu()
+		return
+	case idGPU:
+		g.toggleGPU()
+		return
 	case idQHigh:
 		g.quality = QualityHigh
 	case idQMid:
@@ -604,11 +738,14 @@ func (g *companionGUI) handleCommand(id int) {
 			if s.auto {
 				s.status = "自动转码已开启 · 选择视频后立即开始"
 			} else {
-				s.status = "自动转码已关闭 · 选择后点「开始转码」"
+				s.status = "自动转码已关闭 · 选择后点「开始转换」"
 			}
 		})
 		g.updateButtons()
 	default:
+		if id >= idFormatBase && id < idFormatBase+len(targetFormats) {
+			g.setFormat(targetFormats[id-idFormatBase].Ext)
+		}
 		return
 	}
 	for _, qid := range []int{idQHigh, idQMid, idQLow} {
@@ -679,6 +816,15 @@ func (g *companionGUI) drawButton(dis *drawItemStruct) {
 		border = colBorder
 		textColor = rgb(94, 104, 119)
 	}
+	if int(dis.CtlID) == idFormat {
+		fill = colPanel2
+		border = colAccent
+		textColor = colText
+	}
+	if int(dis.CtlID) == idGPU && g.useGPU && g.gpu.Preferred != "" {
+		border = colGreen
+		textColor = colGreen
+	}
 	g.fillRound(dis.HDC, dis.RcItem, 8, fill, border)
 	g.text(dis.HDC, btn.text, dis.RcItem, g.fontButton, textColor, dtCenter|dtVCenter|dtSingleLine|dtNoPrefix)
 	_ = w
@@ -730,31 +876,31 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 
 	// 转换面板
 	g.fillRound(hdc, convert, 12, colPanel, colBorder)
-	g.text(hdc, "视频转 WebM", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(10), g.sc(180), g.sc(24)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
-	g.text(hdc, "ffmpeg · VP9 / Opus", rectOf(int(convert.Left)+g.sc(180), int(convert.Top)+g.sc(13), g.sc(220), g.sc(18)), g.fontSmall, colAccent, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "格式转换", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(10), g.sc(180), g.sc(24)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "ffmpeg · 全格式 · 自动 GPU", rectOf(int(convert.Left)+g.sc(180), int(convert.Top)+g.sc(13), g.sc(300), g.sc(18)), g.fontSmall, colAccent, dtLeft|dtVCenter|dtSingleLine)
 	ff := "未找到 ffmpeg.exe · 放到 companion 同目录或 PATH"
 	ffColor := colDanger
 	if g.ffmpeg != "" {
-		ff = "ffmpeg · " + g.ffmpeg
+		ff = "ffmpeg · " + g.ffmpeg + "  ·  " + g.gpu.Summary()
 		ffColor = colMuted
 	}
 	g.text(hdc, ff, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(33), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, ffColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	// 拖放区
 	g.dashedRound(hdc, drop, 10, colPanel2, colBorder)
-	g.text(hdc, "把 MP4 / MOV / MKV 拖到这里", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(12), int(drop.Right-drop.Left)-g.sc(120), g.sc(22)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
-	g.text(hdc, "或点击此区域选择文件", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(34), int(drop.Right-drop.Left)-g.sc(120), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "把媒体文件拖到这里", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(12), int(drop.Right-drop.Left)-g.sc(120), g.sc(22)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "MP4 / MKV / MP3 / 图片… 或点击选择文件", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(34), int(drop.Right-drop.Left)-g.sc(120), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
 
 	st := g.snapshot()
-	inText := "输入 · 尚未选择视频"
-	outText := "输出 · 自动生成同名 .webm"
+	inText := "输入 · 尚未选择媒体文件"
+	outText := "输出 · 自动生成同名 ." + strings.ToLower(g.format)
 	if st.file != "" {
 		inText = "输入 · " + filepath.Base(st.file)
 		outText = "输出 · " + st.output
 	}
 	g.text(hdc, inText, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(128), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colText, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	g.text(hdc, outText, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(146), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	g.text(hdc, "画质（CRF 越小画质越高）", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(168), g.sc(300), g.sc(16)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "画质 / 体积（CRF 越小画质越高）", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(168), g.sc(360), g.sc(16)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
 	_ = qHigh
 	_ = qMid
 	_ = qLow
@@ -784,7 +930,7 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 	}
 	status := st.status
 	if status == "" {
-		status = "等待选择视频"
+		status = "等待选择媒体文件"
 	}
 	statusColor := colMuted
 	if st.lastErr != "" {
@@ -793,10 +939,10 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 	if strings.HasPrefix(status, "完成") {
 		statusColor = colGreen
 	}
-	g.text(hdc, status, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(244), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, statusColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	g.text(hdc, status, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(284), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, statusColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	// 底部
-	g.text(hdc, "原生 Win32 GUI · 不使用 WebView / 浏览器 · 转码在本机完成", rectOf(g.sc(24), int(client.Bottom)-g.sc(22), int(client.Right)-g.sc(48), g.sc(16)), g.fontSmall, rgb(91, 103, 120), dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "原生 Win32 GUI · 不使用 WebView / 浏览器 · 格式转换在本机完成", rectOf(g.sc(24), int(client.Bottom)-g.sc(22), int(client.Right)-g.sc(48), g.sc(16)), g.fontSmall, rgb(91, 103, 120), dtLeft|dtVCenter|dtSingleLine)
 }
 
 func (g *companionGUI) handleDrawItem(lparam uintptr) uintptr {
@@ -933,6 +1079,9 @@ func runGUI(s *Server) error {
 	g := &companionGUI{srv: s, quality: QualityBalanced, buttons: map[int]*guiButton{}}
 	g.scale = dpiScale()
 	g.ffmpeg = FindFFmpeg()
+	g.gpu = DetectGPU(g.ffmpeg)
+	g.format = "webm"
+	g.useGPU = true
 	g.state.auto = true
 	activeGUI = g
 
@@ -955,7 +1104,7 @@ func runGUI(s *Server) error {
 		return fmt.Errorf("RegisterClassExW 失败：%v", err)
 	}
 	style := uintptr(wsOverlapped | wsCaption | wsSysMenu | wsMinimizeBox | wsClipChildren)
-	wr := rect{0, 0, int32(g.sc(740)), int32(g.sc(560))}
+	wr := rect{0, 0, int32(g.sc(780)), int32(g.sc(650))}
 	pAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&wr)), style, 0, 0)
 	hwnd, _, err := pCreateWindowExW.Call(
 		0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), style,
