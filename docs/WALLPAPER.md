@@ -122,7 +122,7 @@ dist/wallpaper_mypage-0.4.0.zip
 
 - **独立仓库与改名**：UI 标题 / WE 项目标题改为 **Mypage（UI）**；目录、npm 包、Go module、二进制和 ZIP 统一为 `wallpaper_mypage`，companion 为 `wallpaper_mypage-companion.exe`。
 - **companion 原生 GUI**：`gui_windows.go` 使用 Win32 / GDI + owner-draw 按钮绘制深色窗口，不使用 WebView、CEF 或浏览器；显示本地服务地址、复制 token、拖放 / 选择视频、画质档位、进度和结果。
-- **自动 WebM 转码**：新增 `webm.go`，调用 ffmpeg `libvpx-vp9` / `libopus`；自动在源文件旁生成 `.webm`，按 `out_time_ms` 进度；ffmpeg 从 companion 同目录、`ffmpeg\`、`ffmpeg\bin` 或 PATH 查找；同时支持 `-convert` 命令行。
+- **自动 WebM 转码**：新增 `webm.go`，调用 ffmpeg `libvpx-vp9` / `libopus`；选择 / 拖入视频后默认自动在源文件旁生成 `.webm`，可关掉「自动转码」改为手动；按 `out_time_ms` 进度；ffmpeg 从 companion 同目录、`ffmpeg\`、`ffmpeg\bin` 或 PATH 查找；同时支持 `-convert` 命令行。
 - **FX / 股票走势插件**：新增 `market` 内置插件，Twelve Data 股票日线（默认 AAPL，可填 key）+ Frankfurter 外汇，统一区间涨跌幅曲线。
 - **自由桌面 / 钉住 / 顶层**：设置 → 外观可切换自由像素布局；右键组件可钉住位置（禁止拖动/缩放）和置于顶层；网格模式保持原行为。
 - **版本**：壁纸包升至 0.4.0。

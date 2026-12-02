@@ -1,4 +1,4 @@
-/* 市场走势：股票（Alpha Vantage）+ 外汇（Frankfurter），统一归一化为涨跌幅曲线。 */
+/* 市场走势：股票（Twelve Data / Alpha Vantage）+ 外汇（Frankfurter），统一归一化为涨跌幅曲线。 */
 const AV_API = 'https://www.alphavantage.co/query';
 const TD_API = 'https://api.twelvedata.com/time_series';
 const FX_API = 'https://api.frankfurter.dev/v1';
@@ -148,7 +148,7 @@ export default {
       };
     }
 
-    const aligned = alignSeries(items).slice(-days).map((row, index, all) => {
+    let aligned = alignSeries(items).map((row, index, all) => {
       // 周末与停牌日向前补最后一个有效值，保证多条曲线共享日期轴。
       const values = row.values.map((value, i) => {
         if (Number.isFinite(value)) return value;
@@ -160,6 +160,10 @@ export default {
       });
       return { day: row.day, values };
     });
+    // 丢掉开头还没形成完整曲线的日期，避免图表把不同长度的序列压到一起。
+    const firstComplete = aligned.findIndex((row) => row.values.every((value) => Number.isFinite(value)));
+    if (firstComplete > 0) aligned = aligned.slice(firstComplete);
+    aligned = aligned.slice(-days);
 
     const series = items.map((item, i) => {
       const raw = aligned.map((row) => row.values[i]);

@@ -150,6 +150,7 @@ const (
 	idQHigh
 	idQMid
 	idQLow
+	idAuto
 )
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -234,6 +235,7 @@ type guiButton struct {
 
 type guiState struct {
 	busy     bool
+	auto     bool
 	file     string
 	output   string
 	status   string
@@ -354,6 +356,8 @@ func (g *companionGUI) createButtons() {
 	g.addButton(idQHigh, "高清 28", qHigh, false)
 	g.addButton(idQMid, "均衡 34", qMid, false)
 	g.addButton(idQLow, "小体积 40", qLow, false)
+	autoBtn := rectOf(int(qLow.Right)+g.sc(8), int(qLow.Top), g.sc(116), g.sc(28))
+	g.addButton(idAuto, "自动转码：开", autoBtn, false)
 	g.addButton(idConvert, "开始转码", convertBtn, true)
 	g.addButton(idFolder, "打开输出目录", folderBtn, false)
 	// 选择文件由拖放区点击触发；也提供显式按钮，避免用户不知道可以点。
@@ -379,6 +383,8 @@ func (g *companionGUI) updateButtons() {
 			enabled = !st.busy && st.file != "" && g.ffmpeg != ""
 		case idQHigh, idQMid, idQLow:
 			enabled = !st.busy
+		case idAuto:
+			enabled = !st.busy
 		case idFolder:
 			_, err := os.Stat(st.output)
 			enabled = st.output != "" && err == nil
@@ -395,6 +401,13 @@ func (g *companionGUI) updateButtons() {
 			btn.text = "转码中…"
 		} else {
 			btn.text = "开始转码"
+		}
+	}
+	if btn := g.buttons[idAuto]; btn != nil {
+		if st.auto {
+			btn.text = "自动转码：开"
+		} else {
+			btn.text = "自动转码：关"
 		}
 	}
 }
@@ -420,7 +433,7 @@ func (g *companionGUI) shortcutCount() int {
 
 func (g *companionGUI) setFile(path string) {
 	path = strings.TrimSpace(path)
-	if path == "" {
+	if path == "" || g.snapshot().busy {
 		return
 	}
 	out := DefaultWebMPath(path)
@@ -432,6 +445,9 @@ func (g *companionGUI) setFile(path string) {
 		s.lastErr = ""
 	})
 	g.updateButtons()
+	if st := g.snapshot(); st.auto && g.ffmpeg != "" {
+		g.startConvert()
+	}
 }
 
 func (g *companionGUI) chooseFile() {
@@ -582,6 +598,16 @@ func (g *companionGUI) handleCommand(id int) {
 		g.quality = QualityBalanced
 	case idQLow:
 		g.quality = QualitySmall
+	case idAuto:
+		g.setState(func(s *guiState) {
+			s.auto = !s.auto
+			if s.auto {
+				s.status = "自动转码已开启 · 选择视频后立即开始"
+			} else {
+				s.status = "自动转码已关闭 · 选择后点「开始转码」"
+			}
+		})
+		g.updateButtons()
 	default:
 		return
 	}
@@ -907,6 +933,7 @@ func runGUI(s *Server) error {
 	g := &companionGUI{srv: s, quality: QualityBalanced, buttons: map[int]*guiButton{}}
 	g.scale = dpiScale()
 	g.ffmpeg = FindFFmpeg()
+	g.state.auto = true
 	activeGUI = g
 
 	className, _ := syscall.UTF16PtrFromString("WallpaperMypageCompanion")

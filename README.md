@@ -15,8 +15,8 @@
 ## 新功能
 
 - **自由桌面布局**：设置 → 外观 → 自由桌面布局。开启后关闭网格吸附，组件可任意摆放、重叠和自由缩放；关闭后回到原来的网格布局。右键组件可「钉住位置」（禁止拖动/缩放）和「置于顶层」。
-- **FX / 股票走势插件**：内置 `market` 插件，股票日线用 Alpha Vantage，外汇用 Frankfurter，统一显示区间涨跌幅；可在组件设置里切换外汇 / 股票 / 双栏，Alpha Vantage key 可填 `demo` 或自己的 key。
-- **companion 原生 GUI + WebM 转码**：纯 Win32/GDI 窗口，不使用 WebView 或浏览器。把 MP4 / MOV / MKV 拖进窗口或点「选择视频」，自动调用同目录 / PATH 的 ffmpeg 生成同名 `.webm`，可选高清 / 均衡 / 小体积三档 CRF。
+- **FX / 股票走势插件**：内置 `market` 插件，股票日线用 Twelve Data，外汇用 Frankfurter，统一显示区间涨跌幅；可在组件设置里切换外汇 / 股票 / 双栏，Twelve Data key 可填 `demo`（仅 AAPL）或自己的 key。
+- **companion 原生 GUI + WebM 转码**：纯 Win32/GDI 窗口，不使用 WebView 或浏览器。把 MP4 / MOV / MKV 拖进窗口或点「选择视频」，默认自动调用同目录 / PATH 的 ffmpeg 生成同名 `.webm`；可关掉「自动转码」后手动点「开始转码」，并可选高清 / 均衡 / 小体积三档 CRF。
 - **壁纸库 / 快捷方式 / 媒体**：保持原有 companion API，壁纸库快速选择、系统媒体条、剪贴板、系统信息、本地 WebM 流式转发继续可用。
 
 ## 构建

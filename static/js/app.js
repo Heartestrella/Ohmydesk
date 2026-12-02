@@ -372,7 +372,7 @@
     },
     {
       name: 'FX · 股票走势',
-      description: '外汇与股票日线归一化涨跌幅 Alpha Vantage + Frankfurter ',
+      description: '外汇与股票日线归一化涨跌幅 Twelve Data + Frankfurter ',
       url: './plugins/market.js',
       icon: 'activity',
       size: 'large',
