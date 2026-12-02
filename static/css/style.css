@@ -3381,3 +3381,15 @@ html[data-rail="collapsed"] .rail-section,
 html[data-rail="collapsed"] .rail-pages-section {
   transition: gap 260ms cubic-bezier(.2, .85, .2, 1);
 }
+
+/* 0.4.3：设置页在 WE CEF 里进一步降级合成层。旧版曾因 tab 常驻布局 +
+   动画/backdrop 触发 Crashpad_NotConnectedToHandler；这里只保留静态布局。 */
+html.we-wallpaper .settings-window,
+html.we-wallpaper .settings-window * {
+  animation: none !important;
+  transition: none !important;
+}
+html.we-wallpaper .settings-window .tab-pane {
+  will-change: auto;
+  transform: none;
+}
