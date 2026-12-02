@@ -2180,7 +2180,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.3';
+      state.version = '0.4.5';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2568,6 +2568,129 @@
     };
   }
 
+  let bgRetryTimer = 0;
+  let bgRetrySeq = 0;
+  let bgObjectUrl = '';
+  let bgObjectSource = '';
+
+  function releaseBgObjectUrl() {
+    if (bgObjectUrl) {
+      try { URL.revokeObjectURL(bgObjectUrl); } catch (_) { /* ignore */ }
+      bgObjectUrl = '';
+    }
+    bgObjectSource = '';
+  }
+
+  function cancelBackgroundRetry() {
+    bgRetrySeq += 1;
+    if (bgRetryTimer) {
+      clearTimeout(bgRetryTimer);
+      bgRetryTimer = 0;
+    }
+  }
+
+  function imageResourceSettled(url) {
+    try {
+      const entries = performance.getEntriesByName(url);
+      // 连接被拒绝的失败请求也会留下 responseEnd，但没有实际传输字节；
+      // 不能只看 responseEnd，否则 companion 晚启动时会被误判为已加载。
+      return entries.some((entry) => (entry.transferSize || 0) > 0
+        || (entry.encodedBodySize || 0) > 0
+        || (entry.decodedBodySize || 0) > 0);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function healthUrlForImage(url) {
+    try {
+      const u = new URL(url, location.href);
+      const token = u.searchParams.get('token') || '';
+      u.pathname = '/health';
+      u.search = '';
+      if (token) u.searchParams.set('token', token);
+      return u.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function probeCompanionHealth(healthUrl) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(healthUrl, { cache: 'no-store', signal: controller.signal });
+      return res.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 开机时 WE 的 CEF 往往比 companion 先启动，最初那次 CSS 背景请求会失败。
+  // 这里不靠 Image 探测（CEF 对跨源 Image 会误报），而是：
+  // 1) 先让 CSS 自己加载；2) 若 performance 里没有成功记录，轮询 /health；
+  // 3) companion 就绪后 fetch 封面并转成 blob URL，保证 CEF 一定重绘。
+  function applyImageBackground(media, url) {
+    // 已经用 blob 挂载同一张图时只改外层 opacity，不要把 blob 撤掉重来；
+    // 否则拖动背景不透明度滑块会让 CEF 在失败缓存和重试之间闪一下。
+    if (bgObjectUrl && bgObjectSource === url) return;
+    cancelBackgroundRetry();
+    releaseBgObjectUrl();
+    bgObjectSource = url;
+    media.style.backgroundImage = `url(${JSON.stringify(url)})`;
+    if (!/^https?:\/\//i.test(url)) return;
+    const healthUrl = healthUrlForImage(url);
+    if (!healthUrl) return;
+    const seq = bgRetrySeq;
+    let attempts = 0;
+    const schedule = () => {
+      if (seq !== bgRetrySeq) return;
+      attempts += 1;
+      if (attempts < 300) bgRetryTimer = setTimeout(tick, 2000);
+    };
+    const tick = async () => {
+      if (seq !== bgRetrySeq) return;
+      const ready = await probeCompanionHealth(healthUrl);
+      if (seq !== bgRetrySeq) return;
+      if (!ready) {
+        schedule();
+        return;
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        let blob = null;
+        try {
+          const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          blob = await res.blob();
+        } finally {
+          clearTimeout(timer);
+        }
+        if (seq !== bgRetrySeq) return;
+        if (!blob || !/^image\//i.test(blob.type || '')) throw new Error('not an image');
+        releaseBgObjectUrl();
+        bgObjectUrl = URL.createObjectURL(blob);
+        media.style.backgroundImage = `url("${bgObjectUrl}")`;
+      } catch (_) {
+        // 极端情况下 CEF 不允许 blob URL，退回带缓存参数的 CSS 地址；
+        // 即使这次仍失败，下一轮还会重试。
+        try {
+          const sep = url.includes('?') ? '&' : '?';
+          media.style.backgroundImage = `url(${JSON.stringify(`${url}${sep}_mypage_bg=${Date.now()}`)})`;
+        } catch (_) { /* ignore */ }
+        schedule();
+      }
+    };
+    bgRetryTimer = setTimeout(async () => {
+      if (seq !== bgRetrySeq) return;
+      if (imageResourceSettled(url)) return;
+      tick();
+    }, 1500);
+  }
+
   function applyBackground() {
     const bg = resolvedBackground();
     const pageBg = $('#pageBg');
@@ -2591,8 +2714,10 @@
       video.pause();
       video.hidden = true;
       media.hidden = false;
-      media.style.backgroundImage = `url(${JSON.stringify(bg.url)})`;
+      applyImageBackground(media, bg.url);
     } else if (bg.mode === 'video' && bg.url) {
+      cancelBackgroundRetry();
+      releaseBgObjectUrl();
       media.hidden = true;
       media.style.backgroundImage = '';
       video.hidden = false;
@@ -2604,6 +2729,8 @@
       if (paused) video.pause();
       else if (video.paused) video.play().catch(() => {});
     } else {
+      cancelBackgroundRetry();
+      releaseBgObjectUrl();
       video.pause();
       video.hidden = true;
       media.hidden = true;

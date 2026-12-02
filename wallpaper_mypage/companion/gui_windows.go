@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -100,6 +101,8 @@ const (
 	csHRedraw = 0x0002
 	csVRedraw = 0x0001
 	swShow    = 5
+	// SW_SHOWMINNOACTIVE：开机自启时不抢焦点，只出现在任务栏。
+	swShowMinNoActive = 7
 
 	wmCreate     = 0x0001
 	wmDestroy    = 0x0002
@@ -1008,7 +1011,12 @@ func dpiScale() float64 {
 	return scale
 }
 
-func runGUI(s *Server) error {
+func runGUI(s *Server, minimized bool) error {
+	// Win32 窗口的消息队列属于创建窗口的那个 OS 线程。Go 调度器默认会把
+	// goroutine 在不同线程之间迁移；一旦跑消息循环的 goroutine 被挪走，
+	// 原窗口线程就再没人 GetMessage/DispatchMessage，Windows 会把窗口判定
+	// 为“未响应”（AppHangB1），但 HTTP 服务仍正常。必须锁死 OS 线程。
+	runtime.LockOSThread()
 	g := &companionGUI{srv: s, quality: QualityBalanced, buttons: map[int]*guiButton{}}
 	g.scale = dpiScale()
 	g.ffmpeg = FindFFmpeg()
@@ -1062,7 +1070,11 @@ func runGUI(s *Server) error {
 	g.fontMono = g.createFont(12, 400, "Consolas")
 	g.createButtons()
 	pDragAcceptFiles.Call(hwnd, 0)
-	pShowWindow.Call(hwnd, swShow)
+	show := swShow
+	if minimized {
+		show = swShowMinNoActive
+	}
+	pShowWindow.Call(hwnd, uintptr(show))
 	pUpdateWindow.Call(hwnd)
 	g.timer, _, _ = pSetTimer.Call(hwnd, 1, 120, 0)
 	return g.runMessageLoop()

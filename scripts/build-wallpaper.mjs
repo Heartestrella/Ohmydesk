@@ -55,6 +55,11 @@ function writeInstallGuide() {
 6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
+8. 0.4.5 起，从 Wallpaper Engine 工程目录里的 exe 启动时，会自动在当前用户 Startup 写入 wallpaper_mypage-companion.vbs，重启后最小化拉起 companion；不想自启可运行：
+   companion\\wallpaper_mypage-companion.exe -remove-autostart
+9. 已有工程更新（保留 project.json 和配置）：
+   powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
+   更新脚本会备份旧文件、覆盖页面与 companion、注册开机启动并启动新版。
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。
@@ -121,6 +126,34 @@ function buildCompanion() {
   }
 }
 
+function writeUpdatePackage() {
+  const updateRoot = path.join(root, 'build', 'wallpaper_mypage-update');
+  const updateZip = path.join(distDir, `${projectName}-${version}-update.zip`);
+  fs.rmSync(updateRoot, { recursive: true, force: true });
+  fs.mkdirSync(updateRoot, { recursive: true });
+  for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'install-update.ps1']) {
+    const source = path.join(projectDir, item);
+    if (fs.existsSync(source)) {
+      fs.cpSync(source, path.join(updateRoot, item), { recursive: true });
+    }
+  }
+  fs.writeFileSync(path.join(updateRoot, 'UPDATE.txt'), `wallpaper_mypage ${version} 代码更新包
+
+这是给已有 Wallpaper Engine 工程用的覆盖包，不包含 project.json。
+在解压后的本目录执行：
+  powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "F:\\...\\projects\\myprojects\\go-homepage-wallpaper"
+
+脚本会先备份现有 index.html/css/js/companion，再覆盖，并注册 companion 开机启动。
+`, 'utf8');
+  fs.rmSync(updateZip, { force: true });
+  if (process.platform === 'win32') {
+    execFileSync('tar.exe', ['-a', '-c', '-f', updateZip, '-C', updateRoot, '.'], { stdio: 'inherit' });
+  } else {
+    execFileSync('zip', ['-qr', updateZip, '.'], { cwd: updateRoot, stdio: 'inherit' });
+  }
+  log(`更新包：${updateZip}`);
+}
+
 function main() {
   if (!fs.existsSync(path.join(root, 'static/index.html'))) fail('缺少 static/index.html');
   if (!fs.existsSync(path.join(root, 'wallpaper_mypage/project.json'))) fail('缺少 wallpaper_mypage/project.json');
@@ -153,6 +186,7 @@ function main() {
 
   writeInstallGuide();
   fs.copyFileSync(path.join(root, 'wallpaper_mypage/install/install.ps1'), path.join(projectDir, 'install.ps1'));
+  fs.copyFileSync(path.join(root, 'wallpaper_mypage/install/install-update.ps1'), path.join(projectDir, 'install-update.ps1'));
 
   buildCompanion();
 
@@ -177,6 +211,7 @@ function main() {
     }
     log(`导入包：${zipPath}`);
   }
+  writeUpdatePackage();
   log(`项目目录：${projectDir}`);
 }
 

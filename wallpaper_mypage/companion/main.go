@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.4.3"
+const version = "0.4.5"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -72,13 +72,25 @@ type Server struct {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:17321", "监听地址，只建议绑定 127.0.0.1")
-	tokenFlag := flag.String("token", "", "访问 token；为空时自动生成")
+	tokenFlag := flag.String("token", "", "访问 token；为空时读取已保存 token，默认 gh039test")
 	guiFlag := flag.Bool("gui", true, "启动 Windows 原生 GUI")
+	minimizedFlag := flag.Bool("minimized", false, "启动时最小化 GUI（开机自启用）")
+	autostartFlag := flag.Bool("autostart", true, "在 Wallpaper Engine 工程内运行时自动注册当前用户开机启动")
+	installAutostartFlag := flag.Bool("install-autostart", false, "安装开机启动项后退出")
+	removeAutostartFlag := flag.Bool("remove-autostart", false, "移除开机启动项后退出")
 	convertFlag := flag.String("convert", "", "只转换一个媒体文件后退出")
 	formatFlag := flag.String("format", "webm", "输出格式：mp4 / mkv / webm / mov / avi / gif / mp3 / wav / flac / m4a / ogg / opus / png / jpg / webp")
 	crfFlag := flag.Int("crf", QualityBalanced, "画质参数（CRF，越小画质越高）")
 	gpuFlag := flag.Bool("gpu", true, "自动检测并使用硬件编码；失败自动回退软件")
 	flag.Parse()
+
+	if *removeAutostartFlag {
+		if err := removeAutostart(); err != nil {
+			log.Fatalf("移除开机启动失败：%v", err)
+		}
+		log.Printf("已移除开机启动：%s", autostartPath())
+		return
+	}
 
 	if strings.TrimSpace(*convertFlag) != "" {
 		input := strings.TrimSpace(*convertFlag)
@@ -111,7 +123,22 @@ func main() {
 		token = strings.TrimSpace(os.Getenv("GO_HOMEPAGE_TOKEN"))
 	}
 	if token == "" {
-		token = randomToken()
+		token = loadStoredToken()
+	}
+	if token == "" {
+		// 这个项目的历史配置、install.ps1 和 start-companion.bat 都用
+		// gh039test；直接双击 exe 时也沿用它，避免随机 token 让壁纸背景 401。
+		token = "gh039test"
+	}
+	saveStoredToken(token)
+
+	exePath, _ := os.Executable()
+	if *installAutostartFlag {
+		if err := installAutostart(exePath, token); err != nil {
+			log.Fatalf("安装开机启动失败：%v", err)
+		}
+		log.Printf("已安装开机启动：%s", autostartPath())
+		return
 	}
 
 	s := newServer(*addr, token)
@@ -126,13 +153,23 @@ func main() {
 	}()
 	go s.refresh()
 
+	// 只给真正的 WE 工程 exe 注册开机启动，避免从源码目录调试时
+	// 把启动项指向一个临时 exe。显式 -install-autostart 不受此限制。
+	if *autostartFlag && runtime.GOOS == "windows" && isWallpaperEngineInstall(exePath) {
+		if err := installAutostart(exePath, token); err != nil {
+			log.Printf("注册开机启动失败：%v", err)
+		} else {
+			log.Printf("开机启动已就绪：%s", autostartPath())
+		}
+	}
+
 	log.Printf("wallpaper_mypage companion %s", version)
 	log.Printf("listening on http://%s", *addr)
 	log.Printf("token: %s", token)
 	log.Printf("open: http://%s/?token=%s", *addr, token)
 
 	if *guiFlag && runtime.GOOS == "windows" {
-		if err := runGUI(s); err != nil {
+		if err := runGUI(s, *minimizedFlag); err != nil {
 			log.Printf("原生 GUI 启动失败：%v（回退到控制台模式）", err)
 			select {}
 		}
@@ -297,6 +334,10 @@ func randomToken() string {
 
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 让页面能用 Resource Timing 判断封面 CSS 请求是否真的成功。
+		// 跨源资源默认把 transferSize/decodedBodySize 隐藏为 0，晚启动重试
+		// 会因此误判；这个响应头只暴露计时/体积，不涉及内容。
+		w.Header().Set("Timing-Allow-Origin", "*")
 		origin := strings.TrimSpace(r.Header.Get("Origin"))
 		allowed := allowedOrigin(origin)
 		if origin != "" && allowed == "" {
