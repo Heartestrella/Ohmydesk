@@ -16,16 +16,17 @@ import (
 
 // convertJob 是一次浏览器上传转换任务。浏览器只拿到 job id，不接触本机路径。
 type convertJob struct {
-	mu        sync.Mutex
-	ID        string
-	State     string // running / done / error
-	Stage     string
-	Progress  float64
-	InputName string
-	Format    string
-	Output    string
-	Error     string
-	Created   time.Time
+	mu          sync.Mutex
+	ID          string
+	WallpaperID string // 仅壁纸库自动转码使用；普通上传任务为空
+	State       string // running / done / error
+	Stage       string
+	Progress    float64
+	InputName   string
+	Format      string
+	Output      string
+	Error       string
+	Created     time.Time
 }
 
 func (j *convertJob) update(progress float64, stage string) {

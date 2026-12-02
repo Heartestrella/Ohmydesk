@@ -74,14 +74,54 @@ func TestScanWallpaperLibrary(t *testing.T) {
 	if got := byTitle["Alpha Loop"]; got.Kind != "video" || got.MediaPath == "" {
 		t.Fatalf("alpha should be a video: %#v", got)
 	}
-	if got := byTitle["Beta MP4"]; got.Kind != "image" || got.MediaPath != "" || got.Note == "" {
-		t.Fatalf("beta mp4 should fall back to its cover: %#v", got)
+	if got := byTitle["Beta MP4"]; got.Kind != "image" || got.MediaPath != "" || !got.NeedsConvert || got.SourcePath == "" || got.Note == "" {
+		t.Fatalf("beta mp4 should expose an auto-convert source: %#v", got)
 	}
 	if got := byTitle["Gamma Scene"]; got.Kind != "image" || got.PreviewPath == "" {
 		t.Fatalf("scene should use its preview: %#v", got)
 	}
 	if _, ok := byTitle["No Preview"]; ok {
 		t.Fatalf("project without preview should be skipped")
+	}
+}
+
+func TestGeneratedWallpaperOutputWins(t *testing.T) {
+	dir := t.TempDir()
+	writeTestProject(t, dir, `{
+		"title": "Video With Cache",
+		"type": "video",
+		"file": "wallpaper.mp4",
+		"preview": "cover.jpg"
+	}`)
+	touchFile(t, filepath.Join(dir, "wallpaper.mp4"))
+	touchFile(t, filepath.Join(dir, "cover.jpg"))
+	touchFile(t, filepath.Join(dir, "mypage_output.webm"))
+
+	item, ok := readWallpaperProject(dir, "custom")
+	if !ok {
+		t.Fatal("project should be readable")
+	}
+	if item.Kind != "video" || !item.Converted || item.NeedsConvert || filepath.Base(item.MediaPath) != "mypage_output.webm" {
+		t.Fatalf("generated output should win: %#v", item)
+	}
+}
+
+func TestFindMostLikelyVideoSkipsPreview(t *testing.T) {
+	dir := t.TempDir()
+	touchFile(t, filepath.Join(dir, "preview.mp4"))
+	touchFile(t, filepath.Join(dir, "wallpaper-main.mp4"))
+	touchFile(t, filepath.Join(dir, "mypage_output.webm"))
+	got := findMostLikelyVideo(dir)
+	if filepath.Base(got) != "wallpaper-main.mp4" {
+		t.Fatalf("unexpected video source: %s", got)
+	}
+}
+
+func TestConvertedWallpaperPath(t *testing.T) {
+	source := filepath.Join("C:", "wallpapers", "alpha", "video.mp4")
+	want := filepath.Join("C:", "wallpapers", "alpha", "mypage_output.webm")
+	if got := convertedWallpaperPath(source); got != want {
+		t.Fatalf("convertedWallpaperPath()=%q want %q", got, want)
 	}
 }
 

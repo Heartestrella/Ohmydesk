@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="dark light">
   <title>Mypage（UI）</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./css/style.css?v=0.4.7">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.8">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
-  <link rel="stylesheet" href="./wallpaper.css?v=0.4.7">
+  <link rel="stylesheet" href="./wallpaper.css?v=0.4.8">
 </head>
 <body>
 <svg class="ui-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -394,7 +394,7 @@
         </label>
         <button class="btn block" id="bgLibraryBtn" type="button">从壁纸库选择</button>
         <p class="css-hint" id="bgLibraryCurrent">尚未从壁纸库选择背景 </p>
-        <p class="css-hint">读取 myprojects / Workshop 项目；Web 壁纸的视频背景仅支持 WebM / OGV 其他视频会使用封面图 需要先启动 companion </p>
+        <p class="css-hint">读取 myprojects / Workshop 项目；视频壁纸会自动挑选最可能的本体视频并转码到源目录 mypage_output.webm 转码期间会显示进度 下次优先使用该文件</p>
       </div>
       <label class="field">
         <span>全局组件不透明度 <em id="uiOpacityVal">100%</em></span>
@@ -496,8 +496,8 @@
   }, 5000);
 })();
 </script>
-<script src="./js/app.js?v=0.4.7"></script>
-  <script src="./wallpaper-bridge.js?v=0.4.7"></script>
+<script src="./js/app.js?v=0.4.8"></script>
+  <script src="./wallpaper-bridge.js?v=0.4.8"></script>
 </body>
 </html>
 

@@ -2179,7 +2179,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.7';
+      state.version = '0.4.8';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2799,7 +2799,9 @@
     }
     grid.innerHTML = items.map((item) => {
       const cover = companionAssetUrl(item.coverUrl);
-      const kind = item.kind === 'video' ? '视频' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图');
+      const kind = item.kind === 'video'
+        ? (item.converted ? '视频（已转码）' : '视频')
+        : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图'));
       const note = item.note ? ` title="${esc(item.note)}"` : '';
       return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
         <span class="library-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>'}</span>
@@ -2870,7 +2872,108 @@
     loadWallpaperLibrary(false);
   }
 
-  function chooseLibraryWallpaper(item) {
+  let libraryConvertBusy = false;
+
+  function setLibraryStatus(text) {
+    const statusEl = $('#libraryStatus');
+    const currentEl = $('#bgLibraryCurrent');
+    if (statusEl) statusEl.textContent = text;
+    if (currentEl) currentEl.textContent = text;
+  }
+
+  function applyLibraryItem(item, kind, url, applying) {
+    const bg = state.config.background = state.config.background || {};
+    bg.mode = kind;
+    bg.url = url;
+    bg.source = 'library';
+    bg.libraryId = item.id;
+    bg.libraryKind = kind;
+    bg.libraryTitle = item.title || '';
+    bg.libraryNote = item.converted
+      ? '已转码：mypage_output.webm'
+      : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
+    applyBackground();
+    syncBackgroundFields();
+    persistConfig();
+    // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
+    setLibraryStatus(applying);
+    closeModal();
+    const finalStatus = item.converted
+      ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
+      : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`);
+    setTimeout(() => {
+      syncBackgroundFields();
+      setLibraryStatus(finalStatus);
+    }, 650);
+    if (item.converted || kind === 'video') {
+      toast(`已应用视频背景：${item.title || '未命名'}`);
+    } else if (item.type === 'video' && kind === 'image') {
+      toast(`已应用「${item.title || '未命名'}」的封面图：原视频不是 WebM/OGV，未做转码`, 'err');
+    } else {
+      toast(`已应用壁纸背景：${item.title || '未命名'}`);
+    }
+  }
+
+  async function convertLibraryWallpaper(item) {
+    if (libraryConvertBusy) {
+      toast('正在转码另一张壁纸，请稍候', 'err');
+      return;
+    }
+    libraryConvertBusy = true;
+    const label = item.title || '未命名';
+    const source = item.sourceName ? `（${item.sourceName}）` : '';
+    const startText = `正在转码视频：${label}${source} → mypage_output.webm…`;
+    setLibraryStatus(startText);
+    toast(`正在转码视频：${label}${source}…`);
+    try {
+      const startUrl = companionEndpoint('/wallpaper-convert', { id: item.id });
+      if (!startUrl) throw new Error('没有可用的 companion 地址，请先启动 companion');
+      const res = await fetch(startUrl, { method: 'POST', cache: 'no-store' });
+      let data = {};
+      try { data = await res.json(); } catch (_) { data = {}; }
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.state === 'done') {
+        const media = data.mediaUrl || companionEndpoint('/wallpaper-media', { id: item.id });
+        const converted = Object.assign({}, item, { kind: 'video', needsConvert: false, converted: true, mediaUrl: media });
+        applyLibraryItem(converted, 'video', companionAssetUrl(media), `正在应用转码视频：${label}…`);
+        return;
+      }
+      const jobId = data.id;
+      if (!jobId) throw new Error('转码任务没有返回 id');
+      const started = Date.now();
+      while (true) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        const statusUrl = companionEndpoint('/wallpaper-convert/status', { id: jobId });
+        const statusRes = await fetch(statusUrl, { cache: 'no-store' });
+        let st = {};
+        try { st = await statusRes.json(); } catch (_) { st = {}; }
+        if (!statusRes.ok && st.state !== 'error') throw new Error(st.error || `HTTP ${statusRes.status}`);
+        const pct = Math.max(0, Math.min(100, Math.round((Number(st.progress) || 0) * 100)));
+        const stage = st.stage ? ` · ${st.stage}` : '';
+        setLibraryStatus(`正在转码视频：${label}${source} · ${pct}%${stage} → mypage_output.webm`);
+        if (st.state === 'done') {
+          const media = st.mediaUrl || companionEndpoint('/wallpaper-media', { id: item.id });
+          const converted = Object.assign({}, item, { kind: 'video', needsConvert: false, converted: true, mediaUrl: media });
+          applyLibraryItem(converted, 'video', companionAssetUrl(media), `正在应用转码视频：${label}…`);
+          return;
+        }
+        if (st.state === 'error') throw new Error(st.error || '转码失败');
+        if (Date.now() - started > 30 * 60 * 1000) throw new Error('转码超时');
+      }
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      setLibraryStatus(`转码失败：${label} · ${message}`);
+      toast(`转码失败：${message}`, 'err');
+    } finally {
+      libraryConvertBusy = false;
+    }
+  }
+
+  async function chooseLibraryWallpaper(item) {
+    if (item.needsConvert) {
+      await convertLibraryWallpaper(item);
+      return;
+    }
     const cover = companionAssetUrl(item.coverUrl);
     const media = companionAssetUrl(item.mediaUrl);
     const kind = item.kind === 'video' && media ? 'video' : 'image';
@@ -2879,37 +2982,11 @@
       toast('这张壁纸没有可用的封面或视频', 'err');
       return;
     }
-    const statusEl = $('#libraryStatus');
-    const currentEl = $('#bgLibraryCurrent');
     const applying = kind === 'video'
       ? `正在应用视频背景：${item.title || '未命名'}…`
       : `正在应用封面图：${item.title || '未命名'}…`;
-    if (statusEl) statusEl.textContent = applying;
-    if (currentEl) currentEl.textContent = applying;
-    const bg = state.config.background = state.config.background || {};
-    bg.mode = kind;
-    bg.url = url;
-    bg.source = 'library';
-    bg.libraryId = item.id;
-    bg.libraryKind = kind;
-    bg.libraryTitle = item.title || '';
-    bg.libraryNote = item.type === 'video' && kind === 'image'
-      ? '原视频不是 WebM / OGV，未转码'
-      : '';
-    applyBackground();
-    syncBackgroundFields();
-    persistConfig();
-    // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
-    if (currentEl) currentEl.textContent = applying;
-    closeModal();
-    setTimeout(() => syncBackgroundFields(), 600);
-    if (item.type === 'video' && kind === 'image') {
-      toast(`已应用「${item.title || '未命名'}」的封面图：原视频不是 WebM/OGV，未做转码`, 'err');
-    } else if (kind === 'video') {
-      toast(`已应用视频背景：${item.title || '未命名'}`);
-    } else {
-      toast(`已应用壁纸背景：${item.title || '未命名'}`);
-    }
+    setLibraryStatus(applying);
+    applyLibraryItem(item, kind, url, applying);
   }
 
   function renderAbout() {

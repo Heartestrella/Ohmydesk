@@ -20,17 +20,21 @@ import (
 )
 
 type WallpaperItem struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Type        string `json:"type"`
-	Source      string `json:"source"`
-	Kind        string `json:"kind"` // video / image
-	CoverURL    string `json:"coverUrl,omitempty"`
-	MediaURL    string `json:"mediaUrl,omitempty"`
-	Note        string `json:"note,omitempty"`
-	PreviewPath string `json:"-"`
-	MediaPath   string `json:"-"`
-	ProjectDir  string `json:"-"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Type         string `json:"type"`
+	Source       string `json:"source"`
+	Kind         string `json:"kind"` // video / image
+	CoverURL     string `json:"coverUrl,omitempty"`
+	MediaURL     string `json:"mediaUrl,omitempty"`
+	SourceName   string `json:"sourceName,omitempty"`
+	NeedsConvert bool   `json:"needsConvert,omitempty"`
+	Converted    bool   `json:"converted,omitempty"`
+	Note         string `json:"note,omitempty"`
+	PreviewPath  string `json:"-"`
+	MediaPath    string `json:"-"`
+	SourcePath   string `json:"-"`
+	ProjectDir   string `json:"-"`
 }
 
 type WallpaperSnapshot struct {
@@ -157,13 +161,50 @@ func readWallpaperProject(dir, source string) (WallpaperItem, bool) {
 		ProjectDir:  dir,
 		PreviewPath: cover,
 	}
-	if projectType == "video" && isWebVideo(media) {
+
+	// mypage_output.webm 是自动转码缓存；一旦存在就优先使用，避免每次重新转码。
+	cached := findGeneratedWallpaper(dir, projectType == "video")
+	if cached != "" {
 		item.Kind = "video"
-		item.MediaPath = media
-	} else if cover != "" {
+		item.MediaPath = cached
+		item.Converted = true
+		item.Note = "已转码：mypage_output.webm"
+		return item, true
+	}
+
+	if projectType == "video" {
+		sourcePath := ""
+		if isAnyVideo(media) && !isAuxiliaryVideo(media) {
+			sourcePath = media
+		} else {
+			sourcePath = findMostLikelyVideo(dir)
+		}
+		if sourcePath != "" {
+			output := convertedWallpaperPath(sourcePath)
+			if info, err := os.Stat(output); err == nil && !info.IsDir() && info.Size() > 0 {
+				item.Kind = "video"
+				item.MediaPath = output
+				item.Converted = true
+				item.Note = "已转码：mypage_output.webm"
+				return item, true
+			}
+			item.SourcePath = sourcePath
+			item.SourceName = filepath.Base(sourcePath)
+			if isWebVideo(sourcePath) {
+				item.Kind = "video"
+				item.MediaPath = sourcePath
+			} else {
+				item.Kind = "image"
+				item.NeedsConvert = true
+				item.Note = "检测到视频源，点击自动转码为 mypage_output.webm"
+			}
+		}
+	}
+
+	if item.Kind == "" && cover != "" {
 		item.Kind = "image"
-		if projectType == "video" && media != "" {
-			item.Note = "这个视频不是 WebM / OGV，壁纸里使用它的封面图"
+		if projectType == "video" && item.SourcePath == "" && media != "" {
+			item.Note = "没有找到可用的视频源，使用封面图"
 		}
 	}
 	if item.Kind == "" {
@@ -202,6 +243,132 @@ func findPreviewFallback(dir string) string {
 		}
 	}
 	return ""
+}
+
+var wallpaperVideoExts = map[string]bool{
+	".webm": true, ".ogv": true, ".ogg": true,
+	".mp4": true, ".m4v": true, ".mkv": true, ".mov": true,
+	".avi": true, ".wmv": true, ".flv": true, ".ts": true,
+	".m2ts": true, ".mpg": true, ".mpeg": true,
+}
+
+func isAnyVideo(path string) bool {
+	return wallpaperVideoExts[strings.ToLower(filepath.Ext(path))]
+}
+
+func isAuxiliaryVideo(path string) bool {
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	for _, prefix := range []string{"preview", "cover", "thumbnail", "thumb", "icon", "logo", "banner", "poster", "sample", "trailer"} {
+		if strings.HasPrefix(base, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isGeneratedWallpaperName(path string) bool {
+	return strings.EqualFold(filepath.Base(path), "mypage_output.webm")
+}
+
+func isTemporaryOutputName(path string) bool {
+	base := strings.ToLower(filepath.Base(path))
+	return strings.HasPrefix(base, "mypage_output.") && base != "mypage_output.webm"
+}
+
+func convertedWallpaperPath(source string) string {
+	return filepath.Join(filepath.Dir(source), "mypage_output.webm")
+}
+
+// findGeneratedWallpaper 查找自动转码缓存。根目录优先，其次在项目子目录里
+// 查找同名文件；只有项目类型是 video 时才做递归搜索，避免扫描场景项目。
+func findGeneratedWallpaper(dir string, scanNested bool) string {
+	root := filepath.Join(dir, "mypage_output.webm")
+	if info, err := os.Stat(root); err == nil && !info.IsDir() && info.Size() > 0 {
+		return root
+	}
+	if !scanNested {
+		return ""
+	}
+	found := ""
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || found != "" {
+			return nil
+		}
+		if info.IsDir() {
+			if path != dir && strings.HasPrefix(info.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if isGeneratedWallpaperName(path) && info.Size() > 0 {
+			found = path
+		}
+		return nil
+	})
+	return found
+}
+
+// findMostLikelyVideo 从项目里挑选最可能是“壁纸本体”的视频：
+// project.json 的 file 已由调用方优先处理；这里排除 preview/cover 等辅助视频，
+// 再按文件名语义和体积排序，避免误拿预览或花絮。
+func findMostLikelyVideo(dir string) string {
+	type candidate struct {
+		path  string
+		score int64
+		size  int64
+	}
+	candidates := make([]candidate, 0, 4)
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			if path != dir && strings.HasPrefix(info.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() || info.Size() <= 0 || !isAnyVideo(path) ||
+			isAuxiliaryVideo(path) || isGeneratedWallpaperName(path) || isTemporaryOutputName(path) {
+			return nil
+		}
+		base := strings.ToLower(filepath.Base(path))
+		score := int64(0)
+		for _, token := range []string{"wallpaper", "video", "loop", "main", "background"} {
+			if strings.Contains(base, token) {
+				score += 100
+			}
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".mp4", ".m4v":
+			score += 30
+		case ".webm", ".ogv", ".ogg":
+			score += 25
+		case ".mkv", ".mov":
+			score += 15
+		}
+		// 大文件更可能是完整壁纸；上限避免单个超大文件完全压过命名线索。
+		sizeScore := info.Size() / (1024 * 1024)
+		if sizeScore > 300 {
+			sizeScore = 300
+		}
+		score += sizeScore
+		candidates = append(candidates, candidate{path: path, score: score, size: info.Size()})
+		return nil
+	})
+	if len(candidates) == 0 {
+		return ""
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score != candidates[j].score {
+			return candidates[i].score > candidates[j].score
+		}
+		if candidates[i].size != candidates[j].size {
+			return candidates[i].size > candidates[j].size
+		}
+		return strings.ToLower(candidates[i].path) < strings.ToLower(candidates[j].path)
+	})
+	return candidates[0].path
 }
 
 func withinDir(base, target string) bool {
