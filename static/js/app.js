@@ -2738,6 +2738,7 @@
           try { state.scenePlayer?.dispose(); } catch (_) { /* ignore */ }
           state.scenePlayer = null;
           state.sceneKey = sceneId;
+          sceneBox.innerHTML = '';
           try {
             state.scenePlayer = window.MypageScene?.create(sceneBox, sceneId, {
               baseUrl: `./scene/${sceneId}/`,
@@ -7441,7 +7442,8 @@
     const sceneDemoBtn = $('#sceneDemoBtn');
     if (sceneDemoBtn) {
       sceneDemoBtn.addEventListener('click', () => {
-        try { window.open('./scene-demo.html', '_blank', 'noopener'); } catch (_) { /* ignore */ }
+        const scene = state.config?.background?.scene === 'earth' ? 'earth' : 'blackhole';
+        try { window.open(`./scene-demo.html?scene=${scene}`, '_blank', 'noopener'); } catch (_) { /* ignore */ }
       });
     }
     const bgUrl = $('#cfgBgUrl');

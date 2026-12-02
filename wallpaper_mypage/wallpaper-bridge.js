@@ -723,7 +723,7 @@
 
     const controller = new AbortController();
     state.lyrics.controller = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const hit = await findLyrics(title, artist, duration, controller.signal);
       if (seq !== state.lyrics.requestSeq) return;

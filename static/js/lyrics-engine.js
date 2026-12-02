@@ -230,16 +230,22 @@
   async function fetchJson(url, signal, timeout = 5200) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     let timer = 0;
+    let timedOut = false;
     const abort = () => { try { ctrl?.abort(); } catch (_) { /* ignore */ } };
     if (signal) {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       signal.addEventListener('abort', abort, { once: true });
     }
-    if (ctrl) timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { /* ignore */ } }, timeout);
+    if (ctrl) timer = setTimeout(() => { timedOut = true; abort(); }, timeout);
     try {
       const res = await fetch(url, { mode: 'cors', cache: 'no-store', signal: ctrl ? ctrl.signal : signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
+    } catch (err) {
+      // 用户切歌/关闭歌词导致的取消要原样抛出；本次超时则降级成普通错误，
+      // 让上层继续尝试 companion/直连，而不是把整次匹配判成 Abort。
+      if (err && err.name === 'AbortError' && !timedOut) throw err;
+      throw new Error('lyrics timeout');
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', abort);
@@ -312,7 +318,7 @@
         raw = u.toString();
       }
       try {
-        const results = await fetchJson(raw, signal, source === 'proxy' ? 6500 : 5200);
+        const results = await fetchJson(raw, signal, source === 'proxy' ? 4500 : 4200);
         consume(results);
       } catch (err) {
         if (err && err.name === 'AbortError') throw err;
@@ -323,10 +329,12 @@
     const sources = proxy ? ['proxy', 'direct'] : ['direct'];
     outer:
     for (const source of sources) {
-      const limit = source === 'proxy' ? Math.min(3, queries.length) : (proxy ? Math.min(3, queries.length) : queries.length);
+      const limit = source === 'proxy' ? Math.min(2, queries.length) : (proxy ? Math.min(2, queries.length) : Math.min(3, queries.length));
       for (const query of queries.slice(0, limit)) {
         await runQuery(query, source);
         if (highConfidence()) break outer;
+        // 没有代理且第一次直连就网络失败时，后面的查询只会重复超时。
+        if (!proxy && !hadResponse && lastError) break outer;
       }
     }
 

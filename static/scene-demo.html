@@ -110,6 +110,8 @@
   }
   tickClock();
   setInterval(tickClock, 1000);
+  const initial = new URLSearchParams(location.search).get('scene');
+  if (initial === 'earth' || initial === 'blackhole') select.value = initial;
   boot(select.value);
 })();
 </script>

@@ -3381,9 +3381,13 @@ html.we-wallpaper #pluginCatalog { overscroll-behavior: contain; }
 
 /* 窗口拖动/缩放：扩大命中区，底部右下角给一个始终可见的抓手 */
 html[data-windows="on"] .win-handle[data-dir="n"],
-html[data-windows="on"] .win-handle[data-dir="s"] { height: 9px; }
+html[data-windows="on"] .win-handle[data-dir="s"] { height: 10px; }
 html[data-windows="on"] .win-handle[data-dir="w"],
-html[data-windows="on"] .win-handle[data-dir="e"] { width: 9px; }
+html[data-windows="on"] .win-handle[data-dir="e"] { width: 10px; }
+html[data-windows="on"] .win-handle[data-dir="nw"],
+html[data-windows="on"] .win-handle[data-dir="ne"],
+html[data-windows="on"] .win-handle[data-dir="sw"],
+html[data-windows="on"] .win-handle[data-dir="se"] { width: 16px; height: 16px; }
 html[data-windows="on"] .win-handle[data-dir="se"],
 html[data-windows="on"] .win-handle[data-dir="sw"] { width: 22px; height: 22px; }
 html[data-windows="on"] .card .win-handle[data-dir="se"]::after {
