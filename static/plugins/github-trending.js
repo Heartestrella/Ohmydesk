@@ -1,4 +1,43 @@
 /* GitHub 近期热门：Search API 按创建时间筛选，再按 star 排序。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "github-trending",
+  "name": "GitHub 趋势",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "最近创建、star 增长快的 GitHub 仓库",
+  "entry": "./plugins/github-trending.js",
+  "cors": [
+    "https://api.github.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "days",
+      "label": "最近天数",
+      "type": "number",
+      "default": 7,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "key": "limit",
+      "label": "条数",
+      "type": "number",
+      "default": 6,
+      "min": 1,
+      "max": 10
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'github-trending',
   name: 'GitHub 趋势',

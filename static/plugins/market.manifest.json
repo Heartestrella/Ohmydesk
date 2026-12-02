@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "market",
+  "name": "FX · 股票走势",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "外汇与股票日线归一化涨跌幅；Twelve Data 股票 + Frankfurter 外汇，可填 API key",
+  "entry": "./plugins/market.js",
+  "cors": [
+    "https://www.alphavantage.co",
+    "https://api.twelvedata.com",
+    "https://api.frankfurter.dev"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "mode",
+      "label": "显示市场",
+      "type": "select",
+      "default": "both",
+      "options": [
+        {
+          "value": "both",
+          "label": "外汇 + 股票"
+        },
+        {
+          "value": "fx",
+          "label": "只看外汇"
+        },
+        {
+          "value": "stock",
+          "label": "只看股票"
+        }
+      ]
+    },
+    {
+      "key": "base",
+      "label": "外汇基准",
+      "type": "text",
+      "default": "USD",
+      "hint": "ISO 代码，例如 USD / EUR / CNY"
+    },
+    {
+      "key": "quote",
+      "label": "外汇目标",
+      "type": "text",
+      "default": "CNY",
+      "hint": "ISO 代码，例如 CNY / JPY / HKD"
+    },
+    {
+      "key": "provider",
+      "label": "股票数据源",
+      "type": "select",
+      "default": "twelvedata",
+      "options": [
+        {
+          "value": "twelvedata",
+          "label": "Twelve Data（推荐）"
+        },
+        {
+          "value": "alphavantage",
+          "label": "Alpha Vantage"
+        }
+      ]
+    },
+    {
+      "key": "symbol",
+      "label": "股票代码",
+      "type": "text",
+      "default": "AAPL",
+      "hint": "Twelve Data 可填 AAPL / 0700.HK；demo key 仅 AAPL"
+    },
+    {
+      "key": "apikey",
+      "label": "股票 API Key",
+      "type": "text",
+      "default": "demo",
+      "hint": "twelvedata.com 或 alphavantage.co 的免费 key；demo 仅试跑"
+    },
+    {
+      "key": "days",
+      "label": "显示天数",
+      "type": "number",
+      "default": 30,
+      "hint": "取最近 N 个交易日"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

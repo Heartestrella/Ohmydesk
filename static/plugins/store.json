@@ -13,7 +13,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/github.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.github.com"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "lunar",
@@ -25,7 +37,15 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/lunar.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "music",
@@ -44,7 +64,20 @@
       "version": "1.1.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/music.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.injahow.cn"
+        ],
+        "apis": [
+          "http",
+          "media"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "player",
@@ -60,7 +93,17 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/player.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [
+          "media"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "npm",
@@ -75,7 +118,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/npm.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://registry.npmjs.org"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "sine",
@@ -86,7 +141,15 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/sine.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "storage",
@@ -97,7 +160,17 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/storage.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [
+          "storage"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "exchange",
@@ -115,7 +188,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/exchange.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://cdn.jsdelivr.net"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "crypto",
@@ -132,7 +217,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/crypto.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.coinlore.net"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "hackernews",
@@ -149,7 +246,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/hackernews.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://hn.algolia.com"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "github-user",
@@ -164,7 +273,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/github-user.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.github.com"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "id": "rss",
@@ -181,7 +302,19 @@
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
-      "engine": "js"
+      "engine": "js",
+      "manifestUrl": "./plugins/rss.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.rss2json.com"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      }
     },
     {
       "version": "1.0.0",
@@ -197,6 +330,14 @@
       "options": {
         "zones": "Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York",
         "refresh": 300
+      },
+      "manifestUrl": "./plugins/worldclock.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -213,6 +354,14 @@
       "options": {
         "links": "GitHub | https://github.com | 代码托管\nBilibili | https://www.bilibili.com | 视频\n知乎 | https://www.zhihu.com | 问答\nYouTube | https://www.youtube.com | 视频",
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/bookmarks.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -228,6 +377,19 @@
       "url": "./plugins/ipinfo.js",
       "options": {
         "refresh": 1800
+      },
+      "manifestUrl": "./plugins/ipinfo.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://ipwho.is",
+          "https://ipinfo.io"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -244,6 +406,18 @@
       "options": {
         "category": "d",
         "refresh": 1800
+      },
+      "manifestUrl": "./plugins/quote.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://v1.hitokoto.cn"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -261,6 +435,18 @@
         "days": 7,
         "limit": 6,
         "refresh": 1800
+      },
+      "manifestUrl": "./plugins/github-trending.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://api.github.com"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -278,6 +464,16 @@
         "focus": 25,
         "rest": 5,
         "refresh": 15
+      },
+      "manifestUrl": "./plugins/pomodoro.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [
+          "storage"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -295,6 +491,18 @@
         "country": "CN",
         "limit": 6,
         "refresh": 86400
+      },
+      "manifestUrl": "./plugins/holidays.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://date.nager.at"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -312,6 +520,14 @@
         "length": 20,
         "symbols": true,
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/password.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -328,6 +544,14 @@
       "options": {
         "text": "{\"hello\":\"world\",\"items\":[1,2,3]}",
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/json.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -343,6 +567,14 @@
       "engine": "js",
       "options": {
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/hello.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -360,6 +592,14 @@
         "timestamp": "",
         "timezone": "Asia/Shanghai",
         "refresh": 60
+      },
+      "manifestUrl": "./plugins/timestamp.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -377,6 +617,14 @@
         "mode": "base64-encode",
         "text": "hello, wallpaper_mypage",
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/codec.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -393,6 +641,14 @@
       "options": {
         "color": "#7AA2F7",
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/color.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -415,6 +671,20 @@
         "apikey": "demo",
         "days": 30,
         "refresh": 900
+      },
+      "manifestUrl": "./plugins/market.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://www.alphavantage.co",
+          "https://api.twelvedata.com",
+          "https://api.frankfurter.dev"
+        ],
+        "apis": [
+          "http"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
       }
     },
     {
@@ -433,6 +703,16 @@
         "crf": 34,
         "gpu": true,
         "refresh": 3600
+      },
+      "manifestUrl": "./plugins/converter.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [
+          "convert"
+        ],
+        "weapi": [],
+        "risk": "medium"
       }
     }
   ],

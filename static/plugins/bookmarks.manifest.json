@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "bookmarks",
+  "name": "快捷链接",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达",
+  "entry": "./plugins/bookmarks.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "links",
+      "label": "链接列表",
+      "type": "textarea",
+      "default": "GitHub | https://github.com | 代码托管\nBilibili | https://www.bilibili.com | 视频\n知乎 | https://www.zhihu.com | 问答\nYouTube | https://www.youtube.com | 视频",
+      "hint": "每行一条：名称 | 地址 | 说明（说明可省略）"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

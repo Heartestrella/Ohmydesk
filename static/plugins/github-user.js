@@ -1,4 +1,41 @@
 /* GitHub 用户：公共 API 支持 CORS，token 可选。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "github-user",
+  "name": "GitHub 用户",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "仓库数、关注者、简介和加入时间 公共 API 免登录",
+  "entry": "./plugins/github-user.js",
+  "cors": [
+    "https://api.github.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "user",
+      "label": "用户名",
+      "type": "text",
+      "placeholder": "torvalds",
+      "hint": "GitHub login"
+    },
+    {
+      "key": "token",
+      "label": "GitHub Token",
+      "type": "text",
+      "secret": true,
+      "hint": "可选 提高 API 限额；只读即可"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'github-user',
   name: 'GitHub 用户',

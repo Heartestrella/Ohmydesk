@@ -3463,3 +3463,42 @@ html.we-wallpaper .modal:not(.gh-confirm) .wp-native-control,
 html.we-wallpaper #searchForm .wp-native-control {
   display: none !important;
 }
+
+/* 插件权限 / manifest 风险 */
+.plugin-card-perms {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-foreground-subtle) 7%, transparent);
+  color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-xxs);
+  line-height: 1.45;
+}
+.plugin-risk {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-success, #3f8f5f) 14%, transparent);
+  color: var(--color-success, #3f8f5f);
+  font-weight: 600;
+}
+.plugin-card-perms.risk-medium .plugin-risk,
+.plugin-permission-note.risk-medium b { background: color-mix(in srgb, #b7791f 16%, transparent); color: #c98a2e; }
+.plugin-card-perms.risk-high { border: 1px solid color-mix(in srgb, #b3261e 45%, transparent); }
+.plugin-card-perms.risk-high .plugin-risk,
+.plugin-permission-note.risk-high b { background: color-mix(in srgb, #b3261e 18%, transparent); color: #e06a62; }
+.plugin-permission-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 2px 0 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-foreground-subtle) 6%, transparent);
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+  line-height: 1.45;
+}
+.plugin-permission-note b { flex: none; padding: 0 4px; border-radius: 4px; font-weight: 600; }

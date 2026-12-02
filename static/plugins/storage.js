@@ -1,4 +1,24 @@
 /* 浏览器存储配额示例；这是页面级存储，不是系统磁盘。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "storage",
+  "name": "浏览器存储",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "navigator.storage.estimate() 的配额占用",
+  "entry": "./plugins/storage.js",
+  "cors": [],
+  "apis": [
+    "storage"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'storage',
   name: '浏览器存储',

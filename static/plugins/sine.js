@@ -1,4 +1,22 @@
 /* 在插件里生成一组合成数据，交给首页 chart 渲染器。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "sine",
+  "name": "正弦波",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "本地生成正弦 / 余弦曲线 演示 chart 视图",
+  "entry": "./plugins/sine.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'sine',
   name: '正弦波',

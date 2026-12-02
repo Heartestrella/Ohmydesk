@@ -10,6 +10,39 @@ function pick(chars, n = 1) {
   for (let i = 0; i < n; i += 1) out.push(chars[buf[i] % chars.length]);
   return out.join('');
 }
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "password",
+  "name": "随机密码",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "本地生成高强度随机密码 可调长度和符号 不会上传",
+  "entry": "./plugins/password.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "length",
+      "label": "长度",
+      "type": "number",
+      "default": 20,
+      "min": 8,
+      "max": 64
+    },
+    {
+      "key": "symbols",
+      "label": "包含符号",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'password',
   name: '随机密码',

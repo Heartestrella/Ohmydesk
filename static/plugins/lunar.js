@@ -65,6 +65,42 @@ function nextOccurrence(raw, now) {
   return null;
 }
 
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "lunar",
+  "name": "农历 · 节气 · 倒计时",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "农历、二十四节气、自定义倒计时 纯前端计算",
+  "entry": "./plugins/lunar.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "countdowns",
+      "label": "倒计时",
+      "type": "list",
+      "columns": [
+        {
+          "key": "name",
+          "label": "名称",
+          "placeholder": "发版"
+        },
+        {
+          "key": "date",
+          "label": "日期",
+          "placeholder": "12-31 或 2027-01-01"
+        }
+      ]
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'lunar',
   name: '农历 · 节气 · 倒计时',

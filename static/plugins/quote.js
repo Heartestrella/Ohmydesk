@@ -5,6 +5,53 @@ const FALLBACK = [
   ['把今天过好，就是对明天最好的准备。', '本地句子'],
   ['真正的自由，是有能力选择自己的注意力。', '本地句子'],
 ];
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "quote",
+  "name": "每日一言",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "hitokoto 随机句子 适合放在首页当一句轻量提醒",
+  "entry": "./plugins/quote.js",
+  "cors": [
+    "https://v1.hitokoto.cn"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "category",
+      "label": "分类",
+      "type": "select",
+      "default": "d",
+      "options": [
+        {
+          "value": "d",
+          "label": "文学"
+        },
+        {
+          "value": "i",
+          "label": "诗词"
+        },
+        {
+          "value": "k",
+          "label": "哲学"
+        },
+        {
+          "value": "a",
+          "label": "动画"
+        }
+      ]
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'quote',
   name: '每日一言',

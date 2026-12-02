@@ -1,4 +1,35 @@
 /* npm 包信息：registry.npmjs.org 支持 CORS，不需要 token。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "npm",
+  "name": "npm 包",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "读取 npm registry 的版本、许可证、依赖数和包体积 免密钥",
+  "entry": "./plugins/npm.js",
+  "cors": [
+    "https://registry.npmjs.org"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "package",
+      "label": "包名",
+      "type": "text",
+      "default": "echarts",
+      "placeholder": "echarts",
+      "hint": "支持 scoped 包 例如 @vitejs/plugin-vue"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'npm',
   name: 'npm 包',

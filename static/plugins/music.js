@@ -168,6 +168,113 @@ async function resolvePlaylist(ctx, base, cookie) {
   return { id: String(liked.id || ''), name: liked.name || '' };
 }
 
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "music",
+  "name": "网易云歌单",
+  "version": "1.1.0",
+  "author": "wallpaper_mypage",
+  "description": "填歌单链接或 ID 就能播放 Meting 免登录；设置项由插件自己声明",
+  "entry": "./plugins/music.js",
+  "cors": [
+    "https://api.injahow.cn"
+  ],
+  "apis": [
+    "http",
+    "media"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "playlist",
+      "label": "歌单链接 / ID",
+      "type": "text",
+      "placeholder": "https://music.163.com/#/playlist?id=24381616",
+      "hint": "分享链接或纯数字 ID 都行"
+    },
+    {
+      "key": "adapter",
+      "label": "接口类型",
+      "type": "select",
+      "default": "meting",
+      "options": [
+        {
+          "value": "meting",
+          "label": "Meting（免登录）"
+        },
+        {
+          "value": "ncm",
+          "label": "NeteaseCloudMusicApi（可带 cookie）"
+        }
+      ]
+    },
+    {
+      "key": "api",
+      "label": "接口地址",
+      "type": "text",
+      "placeholder": "https://api.injahow.cn/meting/",
+      "hint": "公共 Meting 挂了就换自建实例"
+    },
+    {
+      "key": "cookie",
+      "label": "网易云 Cookie",
+      "type": "text",
+      "placeholder": "MUSIC_U=...",
+      "hint": "仅 ncm 模式；可扫码自动填 浏览器直连要求接口开了 CORS"
+    },
+    {
+      "key": "autoBind",
+      "label": "自动绑定歌单",
+      "type": "switch",
+      "default": true,
+      "hint": "填了 Cookie 且歌单留空时 自动读取「我喜欢的音乐」"
+    },
+    {
+      "key": "bilingual",
+      "label": "双语歌词",
+      "type": "switch",
+      "default": true,
+      "hint": "NCM 接口会读取网易云翻译；Meting 公共接口没有翻译数据"
+    },
+    {
+      "key": "level",
+      "label": "音质",
+      "type": "select",
+      "default": "standard",
+      "options": [
+        {
+          "value": "standard",
+          "label": "标准"
+        },
+        {
+          "value": "higher",
+          "label": "较高"
+        },
+        {
+          "value": "exhigh",
+          "label": "极高"
+        }
+      ]
+    },
+    {
+      "key": "limit",
+      "label": "最多曲目",
+      "type": "number",
+      "default": 50
+    },
+    {
+      "key": "list",
+      "label": "显示歌单列表",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "settingsHtml": "<div class=\"ncm-login\">\n  <p class=\"css-hint\">只填歌单 ID 也能用 要读账号歌单 把接口地址换成自建 NeteaseCloudMusicApi 然后扫码登录：自动写入 Cookie 并绑定「我喜欢的音乐」 </p>\n  <div class=\"ncm-tools\">\n    <button type=\"button\" class=\"btn tiny\" data-ncm-login>扫码登录网易云</button>\n    <button type=\"button\" class=\"btn tiny ghost\" data-ncm-detect>检测本机接口</button>\n  </div>\n  <div class=\"ncm-status\" data-ncm-detect-status></div>\n  <div class=\"ncm-box\" data-ncm-box></div>\n</div>",
+  "risk": "low"
+};
+
 export default {
   id: 'music',
   name: '网易云歌单',

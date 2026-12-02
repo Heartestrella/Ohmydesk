@@ -4,7 +4,21 @@
 
 插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。插件不操作 DOM，只返回结构化数据，由首页统一渲染。
 
+> 0.5.0 起每个插件还必须提供 `<id>.manifest.json`，声明 `cors`、`apis`、`companion`、`weapi`。未声明的能力会被宿主拒绝；`*` 会在安装时弹高危提示。
+
 ```js
+export const manifest = {
+  schema: 1,
+  id: 'example',
+  name: '示例插件',
+  version: '1.0.0',
+  author: 'you',
+  cors: ['https://api.example.com'],
+  apis: ['http'],
+  companion: [],
+  weapi: [],
+};
+
 export default {
   id: 'example',
   name: '示例插件',
@@ -29,7 +43,9 @@ export default {
 | `ctx.env.worker` | 是否在 Worker 中执行 |
 | `ctx.env.timezone` / `language` / `pageUrl` | 浏览器环境 |
 | `ctx.options` | 卡片编辑器里的选项 |
-| `await ctx.fetchJson(url, options)` | CORS JSON 请求，15 秒超时 |
+| `await ctx.fetchJson(url, options)` | 统一宿主 HTTP，受 manifest.cors 限制 |
+| `await ctx.companion.get(op)` | 统一 companion 读接口，受 manifest.companion 限制 |
+| `await ctx.we.get(key)` | 统一 Wallpaper Engine 数据，受 manifest.weapi 限制 |
 | `await ctx.storageEstimate()` | `navigator.storage.estimate()` 结果 |
 | `await ctx.storage.get(key, fallback)` | 读取插件存储，按 JSON 解析 |
 | `await ctx.storage.set(key, value)` | 写入插件存储，单值上限 100KB |

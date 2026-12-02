@@ -1,4 +1,11 @@
-/* JS 插件 Worker：加载同源 ES module，执行 run(ctx)，只回传结构化数据。 */
+/* JS 插件 Worker：加载同源 ES module，执行 run(ctx)。
+ *
+ * 安全边界：
+ * - Worker 里禁用 fetch / XHR / WebSocket / Worker 等直连网络能力；
+ * - 插件所有数据访问只能通过 ctx.api.call -> 宿主 PluginHostApi；
+ * - 宿主按 manifest 逐项检查 CORS / API / companion / WE API；
+ * - 主线程回退已被移除，插件不能靠 window/document 绕过 manifest。
+ */
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
 const fmtBytes = (n) => {
@@ -27,57 +34,78 @@ const pickPath = (root, path) => {
   return cur;
 };
 
-async function fetchJson(url, options = {}) {
-  if (!url) throw new Error('缺少接口地址');
-  let headers = {};
-  if (options.headers) {
-    if (typeof options.headers === 'string') {
-      try { headers = JSON.parse(options.headers || '{}'); }
-      catch (_) { throw new Error('请求头不是合法 JSON'); }
-    } else {
-      headers = { ...options.headers };
+// 在 import 插件前锁死 Worker 的直连网络。import() 自身的代码加载不受影响。
+function lockNetwork() {
+  const names = [
+    'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker',
+    'SharedWorker', 'BroadcastChannel', 'caches', 'indexedDB', 'importScripts',
+  ];
+  for (const name of names) {
+    try {
+      Object.defineProperty(self, name, { value: undefined, writable: false, configurable: false });
+    } catch (_) {
+      try { self[name] = undefined; } catch (_) { /* ignore */ }
     }
   }
-  const method = (options.method || 'GET').toUpperCase();
-  const init = { method, headers, mode: 'cors', cache: 'no-store' };
-  if (method !== 'GET' && options.body) {
-    init.body = options.body;
-    if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json';
-  }
-  const controller = new AbortController();
-  const timeout = clamp(Number(options.timeout) || 15000, 1000, 30000);
-  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    try { return JSON.parse(text); }
-    catch (_) { throw new Error('接口返回的不是 JSON'); }
-  } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('请求超时');
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+    if (navigator && 'sendBeacon' in navigator) {
+      Object.defineProperty(navigator, 'sendBeacon', { value: undefined, configurable: false });
+    }
+    if (navigator && 'storage' in navigator) {
+      Object.defineProperty(navigator, 'storage', { value: undefined, configurable: false });
+    }
+  } catch (_) { /* ignore */ }
 }
 
 const pendingHost = new Map();
 let hostSeq = 0;
 
-function hostRequest(type, payload = {}) {
+function hostRequest(method, params = {}) {
   return new Promise((resolve, reject) => {
     const id = ++hostSeq;
     pendingHost.set(id, { resolve, reject });
-    self.postMessage({ __host: true, id, type, ...payload });
+    self.postMessage({ __host: true, id, method, params });
   });
 }
 
-const pluginStorage = {
-  get: (key, fallback = null) => hostRequest('storage.get', { key }).then((v) => (v == null ? fallback : v)),
-  set: (key, value) => hostRequest('storage.set', { key, value }),
-  remove: (key) => hostRequest('storage.remove', { key }),
-  keys: (prefix = '') => hostRequest('storage.keys', { prefix }),
-};
+function createCtx(payload) {
+  const call = (method, params = {}) => hostRequest(method, params);
+  return {
+    env: {
+      worker: true,
+      timezone: (() => {
+        try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '—'; }
+        catch (_) { return '—'; }
+      })(),
+      language: navigator.language || '—',
+      pageUrl: payload.pageUrl || '',
+      now: new Date().toISOString(),
+    },
+    manifest: payload.manifest || null,
+    options: payload.options || {},
+    fetchJson: (url, options = {}) => call('http.fetch', { url, options }),
+    pickPath,
+    fmtBytes,
+    storageEstimate: () => call('storage.estimate', {}),
+    sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+    api: { call },
+    companion: {
+      get: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'GET' } }),
+      post: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'POST' } }),
+    },
+    we: {
+      get: (key) => call('we.get', { key }),
+    },
+    storage: {
+      get: (key, fallback = null) => call('storage.get', { key, fallback }),
+      set: (key, value) => call('storage.set', { key, value }),
+      remove: (key) => call('storage.remove', { key }),
+      keys: (prefix = '') => call('storage.keys', { prefix }),
+    },
+  };
+}
+
+lockNetwork();
 
 self.onmessage = async (event) => {
   const payload = event.data || {};
@@ -86,7 +114,7 @@ self.onmessage = async (event) => {
     if (!pending) return;
     pendingHost.delete(payload.id);
     if (payload.ok) pending.resolve(payload.data);
-    else pending.reject(new Error(payload.error || '存储请求失败'));
+    else pending.reject(new Error(payload.error || '宿主 API 请求失败'));
     return;
   }
   try {
@@ -95,31 +123,7 @@ self.onmessage = async (event) => {
     const mod = await import(pluginUrl);
     const plugin = mod.default || mod.plugin || mod;
     if (!plugin || typeof plugin.run !== 'function') throw new Error('插件必须导出 run(ctx)');
-
-    const ctx = {
-      env: {
-        worker: true,
-        timezone: (() => {
-          try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '—'; }
-          catch (_) { return '—'; }
-        })(),
-        language: navigator.language || '—',
-        pageUrl: payload.pageUrl || '',
-        now: new Date().toISOString(),
-      },
-      options: payload.options || {},
-      fetchJson,
-      pickPath,
-      fmtBytes,
-      storageEstimate: async () => {
-        try { return await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null); }
-        catch (_) { return null; }
-      },
-      sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
-      storage: pluginStorage,
-    };
-
-    const data = await plugin.run(ctx);
+    const data = await plugin.run(createCtx(payload));
     self.postMessage({ ok: true, data });
   } catch (err) {
     self.postMessage({ ok: false, error: err && err.message ? err.message : String(err || '插件执行失败') });

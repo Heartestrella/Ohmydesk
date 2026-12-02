@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * 官方插件清单静态审查。
+ * 官方插件清单 + manifest 静态审查。
  *
  * 只做确定性检查，不执行插件代码；语法检查用 node --check。
  * 通过这里不等于安全，最终仍需要维护者人工 review。
@@ -23,6 +23,21 @@ const ID = /^[a-z0-9][a-z0-9-]*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SIZES = new Set(['small', 'medium', 'large', 'full']);
 const REMOTE_HOSTS = new Set(['cdn.jsdelivr.net', 'heartstrella.github.io']);
+const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', 'notify', '*']);
+const COMPANION = new Set([
+  'health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'media', 'clipboard',
+  'open-url', 'launch', 'convert', 'convert-status', 'convert-file', 'media-file',
+  'wallpaper-cover', 'wallpaper-media', 'wallpaper-convert', '*',
+]);
+const WEAPI = new Set(['host', 'props', 'fps', 'paused', 'media', 'audio', 'isWallpaper', '*']);
+const UNSAFE_HTML = [
+  [/<script\b/i, 'script 标签'],
+  [/<iframe\b/i, 'iframe 标签'],
+  [/<object\b/i, 'object 标签'],
+  [/<embed\b/i, 'embed 标签'],
+  [/\son[a-z]+\s*=/i, '内联事件属性'],
+  [/javascript\s*:/i, 'javascript: URL'],
+];
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -49,7 +64,85 @@ function checkRemote(url) {
   if (u.hostname === 'raw.githubusercontent.com') fail(`raw.githubusercontent.com 返回 text/plain，不能直接 import：${url}`);
 }
 
-function checkSource(file, entry) {
+function stringList(value, field, allowed) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) { fail(`manifest.${field} 必须是数组`); return []; }
+  const out = [];
+  for (const raw of value) {
+    const item = String(raw == null ? '' : raw).trim();
+    if (!item) continue;
+    if (allowed && !allowed.has(item)) fail(`manifest.${field} 含未知值：${item}`);
+    out.push(item);
+  }
+  return [...new Set(out)];
+}
+
+function normalizeOrigin(value) {
+  const text = String(value || '').trim();
+  if (text === '*' || text === 'self') return text;
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (u.username || u.password) return '';
+    return u.origin;
+  } catch (_) { return ''; }
+}
+
+function riskOf(m) {
+  if (['cors', 'apis', 'companion', 'weapi'].some((key) => (m[key] || []).includes('*'))) return 'high';
+  if ((m.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x))) return 'medium';
+  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file'].includes(x))) return 'medium';
+  return 'low';
+}
+
+function checkManifest(entry, manifestFile) {
+  const manifest = readJson(manifestFile);
+  if (!manifest) return null;
+  const where = `manifest(${entry.id})`;
+  if (Number(manifest.schema) !== 1) fail(`${where}.schema 必须是 1`);
+  if (manifest.id !== entry.id) fail(`${where}.id=${manifest.id} 与 store.json ${entry.id} 不一致`);
+  if (!entry.version || manifest.version !== entry.version) {
+    fail(`${where}.version=${manifest.version} 与 store.json ${entry.version} 不一致`);
+  }
+  if (!manifest.name) fail(`${where}.name 不能为空`);
+  if (manifest.entry && localPath(manifest.entry) !== localPath(entry.url)) {
+    fail(`${where}.entry=${manifest.entry} 与 store.json url=${entry.url} 不一致`);
+  }
+  const cors = stringList(manifest.cors, 'cors');
+  for (const origin of cors) {
+    if (origin === '*' || origin === 'self') continue;
+    const normalized = normalizeOrigin(origin);
+    if (!normalized || normalized !== origin) fail(`${where}.cors 不是合法 origin：${origin}`);
+    else if (normalized.startsWith('http://')) warn(`${where}.cors 含明文 HTTP：${origin}`);
+  }
+  const apis = stringList(manifest.apis, 'apis', APIS);
+  const companion = stringList(manifest.companion, 'companion', COMPANION);
+  const weapi = stringList(manifest.weapi, 'weapi', WEAPI);
+  const expectedRisk = riskOf({ cors, apis, companion, weapi });
+  if (manifest.risk !== expectedRisk) fail(`${where}.risk=${manifest.risk} 应为 ${expectedRisk}`);
+  if (manifest.risk === 'high') warn(`${where} 是高危 manifest（含 * 权限）`);
+  if (manifest.settings != null && !Array.isArray(manifest.settings)) fail(`${where}.settings 必须是数组`);
+  if (manifest.settings && manifest.settings.length > 48) fail(`${where}.settings 条目过多`);
+  if (manifest.settingsHtml != null && typeof manifest.settingsHtml !== 'string') fail(`${where}.settingsHtml 必须是字符串`);
+  if (typeof manifest.settingsHtml === 'string') {
+    for (const [re, label] of UNSAFE_HTML) {
+      if (re.test(manifest.settingsHtml)) fail(`${where}.settingsHtml 含高风险 ${label}`);
+    }
+  }
+  if (entry.permissions) {
+    for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+      const a = JSON.stringify(entry.permissions[key] || []);
+      const b = JSON.stringify(manifest[key] || []);
+      if (a !== b) fail(`${where}.${key} 与 store.json permissions 不一致`);
+    }
+    if (entry.permissions.risk !== manifest.risk) fail(`${where}.risk 与 store.json permissions 不一致`);
+  } else {
+    fail(`store.json ${entry.id} 缺少 permissions 摘要`);
+  }
+  return { manifest, cors, apis, companion, weapi };
+}
+
+function checkSource(file, entry, manifestInfo) {
   let source;
   try { source = fs.readFileSync(file, 'utf8'); }
   catch (err) { fail(`读取插件失败 ${entry.id}：${err.message}`); return; }
@@ -57,6 +150,7 @@ function checkSource(file, entry) {
   if (Buffer.byteLength(source, 'utf8') > 300 * 1024) fail(`${entry.id}.js 超过 300KB，请拆分或说明`);
   if (!/export\s+default\s+/.test(source)) fail(`${entry.id}.js 必须 export default 一个插件对象`);
   if (!/\brun\s*(?:\(|:)/.test(source)) fail(`${entry.id}.js 没有找到 run(ctx)`);
+  if (!/export\s+const\s+manifest\s*=/.test(source)) fail(`${entry.id}.js 没有导出 manifest`);
 
   const idMatch = source.match(/\bid\s*:\s*['"]([^'"]+)['"]/);
   if (idMatch && idMatch[1] !== entry.id) fail(`${entry.id}.js 里的 id 是 ${idMatch[1]}，与 store.json 不一致`);
@@ -70,15 +164,34 @@ function checkSource(file, entry) {
     [/\bsessionStorage\b/, '直接访问 sessionStorage'],
     [/\bindexedDB\b/, '直接访问 indexedDB'],
     [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
+    [/\bWebSocket\b/, 'WebSocket'],
     [/\brequire\s*\(/, 'CommonJS require()'],
     [/\bprocess\s*\./, 'process 访问'],
     [/\binnerHTML\b/, 'innerHTML'],
+    [/\bfetch\s*\(/, '直接 fetch；请改用 ctx.fetchJson'],
   ];
-  for (const [re, label] of bans) if (re.test(source)) fail(`${entry.id}.js 使用了不允许的 ${label}；Worker 不是安全边界`);
+  for (const [re, label] of bans) if (re.test(source)) fail(`${entry.id}.js 使用了不允许的 ${label}`);
 
-  if (/\bfetch\s*\(/.test(source)) warn(`${entry.id}.js 直接使用 fetch；请确认目标域名已在 PR 中说明`);
-  if (/\bimport\s*\(/.test(source)) warn(`${entry.id}.js 使用动态 import；请人工确认来源和用途`);
-  if (/view\s*:\s*['"]html['"]|\bhtml\s*:/.test(source)) warn(`${entry.id}.js 返回 html 视图；原样插入页面，必须重点审查`);
+  const usesHttp = /\bctx\.fetchJson\s*\(/.test(source);
+  const usesStorage = /\bctx\.storage(?:Estimate)?\b/.test(source);
+  const usesCompanion = /\bctx\.companion\b/.test(source);
+  const usesWe = /\bctx\.we\b/.test(source);
+  if (usesHttp && !manifestInfo.apis.includes('http') && !manifestInfo.apis.includes('*')) {
+    fail(`${entry.id}.js 调用 ctx.fetchJson，但 manifest.apis 未声明 http`);
+  }
+  if (usesStorage && !manifestInfo.apis.includes('storage') && !manifestInfo.apis.includes('*')) {
+    fail(`${entry.id}.js 调用 ctx.storage，但 manifest.apis 未声明 storage`);
+  }
+  if (usesCompanion && !manifestInfo.companion.length && !manifestInfo.companion.includes('*')) {
+    fail(`${entry.id}.js 调用 ctx.companion，但 manifest.companion 为空`);
+  }
+  if (usesWe && !manifestInfo.weapi.length && !manifestInfo.weapi.includes('*')) {
+    fail(`${entry.id}.js 调用 ctx.we，但 manifest.weapi 为空`);
+  }
+  if (/\bview\s*:\s*['"]html['"]|\bhtml\s*:/.test(source)) warn(`${entry.id}.js 返回 html 视图；运行时已清洗，仍需人工审查`);
+  if (/view\s*:\s*['"]converter['"]/.test(source) && !manifestInfo.companion.includes('convert')) {
+    fail(`${entry.id}.js 返回 converter 视图，但 manifest.companion 未声明 convert`);
+  }
 
   const secrets = [
     [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, '私钥'],
@@ -93,7 +206,12 @@ function checkSource(file, entry) {
   for (const host of [...new Set(domains)]) {
     if (!/^[a-z0-9.-]+(?::\d+)?$/.test(host)) continue;
     if (host === '127.0.0.1' || host === 'localhost') warn(`${entry.id}.js 引用本机地址 ${host}；CI 环境不可用`);
-    else warn(`${entry.id}.js 会访问外部域名 ${host}；请在 PR 说明用途`);
+    else if (!manifestInfo.cors.some((origin) => {
+      if (origin === '*' || origin === 'self') return true;
+      try { return new URL(origin).hostname === host; } catch (_) { return false; }
+    })) {
+      warn(`${entry.id}.js 引用未在 cors 声明的域名 ${host}；如果只是展示链接可忽略`);
+    }
   }
   if (/http:\/\//.test(source)) warn(`${entry.id}.js 含 HTTP 地址；HTTPS 页面可能被 Mixed Content 拦截`);
 
@@ -137,20 +255,25 @@ for (const [i, entry] of (store.plugins || []).entries()) {
   if (!entry.url) { fail(`${where}.url 不能为空`); continue; }
   if (urls.has(entry.url)) warn(`${where}.url 重复：${entry.url}`);
   urls.add(entry.url);
+  if (!entry.manifestUrl) fail(`${where}.manifestUrl 不能为空`);
+  const manifestFile = entry.manifestUrl ? localPath(entry.manifestUrl) : null;
+  if (!manifestFile) fail(`${where}.manifestUrl 必须是本地 ./plugins/*.json`);
+  if (manifestFile && !fs.existsSync(manifestFile)) fail(`${where}.manifestUrl 指向的文件不存在`);
+  const manifestInfo = manifestFile && fs.existsSync(manifestFile) ? checkManifest(entry, manifestFile) : null;
 
   const local = localPath(entry.url);
   if (local) {
     listedLocal.add(path.basename(local));
     if (!fs.existsSync(local)) { fail(`${where}.url 指向的文件不存在：${path.relative(root, local)}`); continue; }
     if (!local.endsWith('.js')) fail(`${where}.url 必须是 .js：${entry.url}`);
-    checkSource(local, entry);
+    if (manifestInfo) checkSource(local, entry, manifestInfo);
   } else {
     if (!/^https?:\/\//i.test(entry.url)) fail(`${where}.url 必须是相对路径或 HTTPS 地址：${entry.url}`);
     else checkRemote(entry.url);
+    if (!manifestInfo) fail(`${where} 远程插件必须有可审查的 manifest`);
   }
 }
 
-// 提醒未列入官方清单的本地插件；不直接失败，方便开发中的文件留在工作区。
 for (const file of fs.readdirSync(pluginsDir)) {
   if (!file.endsWith('.js')) continue;
   if (listedLocal.has(file)) continue;

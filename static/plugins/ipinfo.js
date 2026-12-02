@@ -1,4 +1,27 @@
 /* 公网 IP 与网络归属：ipwho.is 免密钥，失败时退回 ipinfo.io。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "ipinfo",
+  "name": "公网 IP",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥",
+  "entry": "./plugins/ipinfo.js",
+  "cors": [
+    "https://ipwho.is",
+    "https://ipinfo.io"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'ipinfo',
   name: '公网 IP',

@@ -92,7 +92,15 @@ function writeInstallGuide() {
   右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」，或执行 wallpaper64.exe -control hideIcons。
   Wallpaper Engine 设置页没有给这个动作绑定热键；需要热键可给上面的命令建 Windows 快捷方式并在属性里设置。
 
-六、重要限制
+六、插件安全（0.5.0 起）
+- 每个插件必须同时有 <id>.js 和 <id>.manifest.json；manifest 里声明 cors / apis / companion / weapi。
+- 插件只在 Web Worker 执行，不能直接 fetch、开 WebSocket、读 localStorage 或操作 DOM；所有数据请求统一走宿主 API。
+- 未声明的域、API、companion 接口和 Wallpaper Engine 数据会被拒绝；安装/更新时会显示权限条。
+- manifest 里写 * 表示不限制，会被标记为“高危”，安装时必须二次确认；只安装你信任来源的插件。
+- 插件存储按插件 id 隔离；HTML 与设置面板会经过清洗。
+- 插件协议与权限说明：docs/PLUGIN-SPEC.md（源码仓库内）。
+
+七、重要限制
 - 不要把这个包发布到 Steam Workshop；project.json 已设 visibility=private。
 - .pkg 不能装 Web 壁纸；.mpkg 是 Android 的 Scene/Video 导出，也不支持 Web。
 - 快捷方式枚举和壁纸库枚举都不在 Web Wallpaper API 里，必须由本地 companion 读取。

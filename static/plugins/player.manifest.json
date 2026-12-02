@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "player",
+  "name": "播放器",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "通用音频播放器：填直链即可播放 支持 LRC 歌词、双语歌词和底部播放条",
+  "entry": "./plugins/player.js",
+  "cors": [],
+  "apis": [
+    "media"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "url",
+      "label": "音频地址",
+      "type": "text",
+      "placeholder": "https://你的服务器/song.mp3",
+      "hint": "MP3 / M4A / OGG / WAV 直链；跨域地址需要对方允许 CORS"
+    },
+    {
+      "key": "title",
+      "label": "曲名",
+      "type": "text",
+      "placeholder": "不填则使用音频文件名"
+    },
+    {
+      "key": "artist",
+      "label": "歌手",
+      "type": "text",
+      "placeholder": "可选"
+    },
+    {
+      "key": "cover",
+      "label": "封面地址",
+      "type": "text",
+      "placeholder": "可选 图片直链"
+    },
+    {
+      "key": "playlist",
+      "label": "多曲目列表",
+      "type": "textarea",
+      "placeholder": "每行一个音频直链\n可选：标题 | 歌手 | 封面地址",
+      "hint": "填了列表就忽略上面的单曲地址；歌词只对单曲生效"
+    },
+    {
+      "key": "lrc",
+      "label": "歌词 LRC",
+      "type": "textarea",
+      "placeholder": "[00:00.00]第一句\n[00:03.20]第二句",
+      "hint": "可直接粘贴 LRC 也可填 CORS 可读的 LRC URL"
+    },
+    {
+      "key": "tlrc",
+      "label": "翻译 LRC",
+      "type": "textarea",
+      "placeholder": "可选；格式同歌词",
+      "hint": "有翻译时自动显示双语"
+    },
+    {
+      "key": "list",
+      "label": "显示曲目列表",
+      "type": "switch",
+      "default": false
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

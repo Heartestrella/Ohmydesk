@@ -1,4 +1,37 @@
 /* 时间戳转换：时间戳 / 日期字符串 / 当前时间，按指定时区展示。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "timestamp",
+  "name": "时间戳转换",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "10 位 / 13 位时间戳与日期互转 按 IANA 时区显示",
+  "entry": "./plugins/timestamp.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "timestamp",
+      "label": "时间戳或日期",
+      "type": "text",
+      "default": "",
+      "hint": "留空取当前时间；支持 10 位秒、13 位毫秒或日期字符串"
+    },
+    {
+      "key": "timezone",
+      "label": "时区",
+      "type": "text",
+      "default": "Asia/Shanghai",
+      "hint": "IANA 时区，例如 Asia/Shanghai、UTC、America/New_York"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'timestamp',
   name: '时间戳转换',

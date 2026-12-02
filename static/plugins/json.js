@@ -1,4 +1,30 @@
 /* JSON 格式化：纯本地解析，不上传内容；可切换压缩和美化。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "json",
+  "name": "JSON 格式化",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "本地美化 / 压缩 JSON 适合调试接口返回",
+  "entry": "./plugins/json.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "text",
+      "label": "JSON 文本",
+      "type": "textarea",
+      "default": "{\"hello\":\"world\",\"items\":[1,2,3]}",
+      "hint": "只在本机解析，不会上传"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'json',
   name: 'JSON 格式化',

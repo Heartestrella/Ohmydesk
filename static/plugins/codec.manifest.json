@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "codec",
+  "name": "编解码工具箱",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "Base64 / URL / HTML 实体编解码 纯本地处理",
+  "entry": "./plugins/codec.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "mode",
+      "label": "模式",
+      "type": "select",
+      "default": "base64-encode",
+      "options": [
+        {
+          "value": "base64-encode",
+          "label": "Base64 编码"
+        },
+        {
+          "value": "base64-decode",
+          "label": "Base64 解码"
+        },
+        {
+          "value": "url-encode",
+          "label": "URL 编码"
+        },
+        {
+          "value": "url-decode",
+          "label": "URL 解码"
+        },
+        {
+          "value": "html-encode",
+          "label": "HTML 实体编码"
+        },
+        {
+          "value": "html-decode",
+          "label": "HTML 实体解码"
+        }
+      ]
+    },
+    {
+      "key": "text",
+      "label": "输入文本",
+      "type": "textarea",
+      "default": "hello, wallpaper_mypage",
+      "hint": "只在本机计算，不会上传"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "color",
+  "name": "颜色转换",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "HEX / RGB / HSL 互转 附同色系与对比度",
+  "entry": "./plugins/color.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "color",
+      "label": "颜色",
+      "type": "text",
+      "default": "#7AA2F7",
+      "hint": "支持 #RGB、#RRGGBB、rgb(122, 162, 247)"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

@@ -1,5 +1,43 @@
 /* 节假日：Nager.Date 公共假日，按当前年份显示接下来的节日。 */
 function dateOf(s) { return new Date(`${s}T00:00:00`); }
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "holidays",
+  "name": "公共假期",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "Nager.Date 公共假日 显示接下来的节日和倒计时",
+  "entry": "./plugins/holidays.js",
+  "cors": [
+    "https://date.nager.at"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "country",
+      "label": "国家代码",
+      "type": "text",
+      "default": "CN",
+      "hint": "ISO 两位代码 例如 CN / JP / US"
+    },
+    {
+      "key": "limit",
+      "label": "条数",
+      "type": "number",
+      "default": 6,
+      "min": 1,
+      "max": 12
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'holidays',
   name: '公共假期',

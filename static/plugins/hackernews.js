@@ -1,4 +1,40 @@
 /* Hacker News 首页：Algolia 搜索 API，单请求拿标题 / 分数 / 评论数。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "hackernews",
+  "name": "Hacker News",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "HN 首页头条、分数和评论数 点标题跳原文",
+  "entry": "./plugins/hackernews.js",
+  "cors": [
+    "https://hn.algolia.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "limit",
+      "label": "条数",
+      "type": "number",
+      "default": 8
+    },
+    {
+      "key": "minPoints",
+      "label": "最低分数",
+      "type": "number",
+      "default": 0,
+      "hint": "0 表示不过滤"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'hackernews',
   name: 'Hacker News',

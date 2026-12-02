@@ -1,4 +1,47 @@
 /* GitHub 仓库卡片：公共 API 支持 CORS，浏览器可直接取。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "github",
+  "name": "GitHub 仓库",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录",
+  "entry": "./plugins/github.js",
+  "cors": [
+    "https://api.github.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "repo",
+      "label": "仓库",
+      "type": "text",
+      "placeholder": "Heartstrella/Wallpaper-mypage",
+      "hint": "owner/repo 格式"
+    },
+    {
+      "key": "token",
+      "label": "GitHub Token",
+      "type": "text",
+      "secret": true,
+      "hint": "可选 只读公共仓库不需要；会存在浏览器里"
+    },
+    {
+      "key": "release",
+      "label": "显示最新 Release",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'github',
   name: 'GitHub 仓库',

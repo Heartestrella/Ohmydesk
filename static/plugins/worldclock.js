@@ -1,4 +1,30 @@
 /* 世界时钟：按 IANA 时区列出当地时间，纯 Intl，无网络请求。 */
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "worldclock",
+  "name": "世界时钟",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "按 IANA 时区显示当地时间 支持自定义时区列表",
+  "entry": "./plugins/worldclock.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "zones",
+      "label": "时区列表",
+      "type": "textarea",
+      "default": "Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York",
+      "hint": "用逗号或换行分隔 IANA 时区 例如 Asia/Shanghai"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'worldclock',
   name: '世界时钟',

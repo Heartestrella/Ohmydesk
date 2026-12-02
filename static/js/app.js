@@ -209,6 +209,9 @@
   const CSS_KEY = 'wallpaper_mypage-css-v1';
   const LEGACY_CSS_KEY = 'go-homepage-static-css-v1';
   const PLUGIN_WORKER_URL = './js/plugin-worker.js';
+  const PluginSecurity = window.MypagePluginSecurity;
+  if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝执行 JS 插件');
+  const PLUGIN_MANIFEST_CACHE = new Map();
 
   const BUILTIN_PLUGINS = [
     {
@@ -556,16 +559,13 @@
       defaultTtl: 60,
       fields: [
         { key: 'pluginUrl', label: '插件地址', type: 'text', hint: '同源 ES module 例如 ./plugins/sine.js', default: './plugins/sine.js' },
-        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；ES module 需自带 export default' },
-        { key: 'runtime', label: '执行方式', type: 'select', default: 'worker', options: [
-          { value: 'worker', label: 'Web Worker（推荐）' },
-          { value: 'main', label: '页面主线程（兜底）' },
-        ] },
+        { key: 'manifestUrl', label: 'Manifest 地址', type: 'text', hint: '默认读取同目录 <插件名>.manifest.json；内联脚本必须填', default: '' },
+        { key: 'pluginCode', label: '脚本内容（可选）', type: 'textarea', hint: '填写后优先于地址；必须同时提供 manifest，否则拒绝执行' },
         { key: 'timeout', label: '超时（毫秒）', type: 'number', default: 8000 },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
         { key: 'openUrl', label: '双击打开地址（可选）', type: 'text', hint: '留空时双击卡片会打开卡片内第一个链接', default: '' },
       ],
-      defaultOptions: { pluginUrl: './plugins/sine.js', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60, openUrl: '' },
+      defaultOptions: { pluginUrl: './plugins/sine.js', manifestUrl: '', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60, openUrl: '' },
     },
   ];
 
@@ -674,11 +674,11 @@
       },
       {
         id: 'sine-plugin', type: 'jsplugin', title: '正弦波 · JS 插件', size: 'large',
-        options: { pluginUrl: './plugins/sine.js', runtime: 'worker', timeout: 8000, refresh: 60 },
+        options: { pluginUrl: './plugins/sine.js', manifestUrl: './plugins/sine.manifest.json', runtime: 'worker', timeout: 8000, refresh: 60 },
       },
       {
         id: 'storage-plugin', type: 'jsplugin', title: '浏览器存储 · JS 插件', size: 'large',
-        options: { pluginUrl: './plugins/storage.js', runtime: 'worker', timeout: 8000, refresh: 60 },
+        options: { pluginUrl: './plugins/storage.js', manifestUrl: './plugins/storage.manifest.json', runtime: 'worker', timeout: 8000, refresh: 60 },
       },
     ],
   };
@@ -1119,27 +1119,335 @@
   }
 
   const PLUGIN_STORAGE_PREFIX = 'wallpaper_mypage.plugin.';
+  const PLUGIN_HTTP_LIMIT = 5 * 1024 * 1024;
+  const PLUGIN_COMPANION_READ = new Set(['health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'clipboard']);
+  const COMPANION_PATHS = {
+    health: '/health',
+    sysinfo: '/sysinfo',
+    shortcuts: '/shortcuts',
+    wallpapers: '/wallpapers',
+    lyrics: '/lyrics',
+    media: '/media',
+    clipboard: '/clipboard',
+    'open-url': '/open-url',
+    launch: '/launch',
+    convert: '/convert',
+    'convert-status': '/convert/status',
+    'convert-file': '/convert/file',
+    'media-file': '/media-file',
+    'wallpaper-cover': '/wallpaper-cover',
+    'wallpaper-media': '/wallpaper-media',
+    'wallpaper-convert': '/wallpaper-convert',
+  };
 
-  function pluginStorageKey(key) {
+  function pluginManifestCacheKey(url, version = '') {
+    return `${url}#${version || ''}`;
+  }
+
+  function pluginManifestFromOption(opts) {
+    const inline = opts && (opts.pluginManifest || opts.manifest);
+    if (!inline) return null;
+    if (typeof inline === 'object') return inline;
+    try { return JSON.parse(String(inline)); }
+    catch (err) { throw new Error(`manifest JSON 解析失败：${err.message || err}`); }
+  }
+
+  async function loadPluginManifest(pluginUrl, opts = {}) {
+    if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝 JS 插件');
+    const inline = pluginManifestFromOption(opts);
+    if (inline) {
+      return PluginSecurity.normalizeManifest(inline, {
+        id: opts.pluginId || '',
+        version: opts.pluginVersion || '',
+      });
+    }
+    const manifestUrl = PluginSecurity.deriveManifestUrl(pluginUrl, opts.manifestUrl);
+    if (!manifestUrl) {
+      throw new Error('插件缺少 manifest.json；请填写 manifest 地址或使用带 manifest 的插件地址');
+    }
+    if (/^https?:/i.test(pluginUrl)) {
+      const pluginOrigin = new URL(pluginUrl).origin;
+      const manifestOrigin = new URL(manifestUrl).origin;
+      if (pluginOrigin !== manifestOrigin) {
+        throw new Error('manifest 必须与插件同源，拒绝加载跨源权限声明');
+      }
+    }
+    const key = pluginManifestCacheKey(manifestUrl, opts.pluginVersion);
+    if (PLUGIN_MANIFEST_CACHE.has(key)) return PLUGIN_MANIFEST_CACHE.get(key);
+    let res;
+    try {
+      res = await fetch(manifestUrl, { cache: 'no-store', credentials: 'omit' });
+    } catch (err) {
+      throw new Error(`读取 manifest 失败：${err.message || err}`);
+    }
+    if (!res.ok) throw new Error(`读取 manifest 失败：HTTP ${res.status}`);
+    let raw;
+    try { raw = await res.json(); }
+    catch (err) { throw new Error(`manifest 不是合法 JSON：${err.message || err}`); }
+    const manifest = PluginSecurity.normalizeManifest(raw, {
+      id: opts.pluginId || '',
+      version: opts.pluginVersion || '',
+    });
+    manifest.manifestUrl = manifestUrl;
+    PLUGIN_MANIFEST_CACHE.set(key, manifest);
+    return manifest;
+  }
+
+  async function loadManifestForEntry(entry) {
+    if (!entry || !entry.url) throw new Error('插件条目缺少 url');
+    return loadPluginManifest(entry.url, {
+      pluginId: entry.id || '',
+      pluginVersion: entry.version || '',
+      manifestUrl: entry.manifestUrl || '',
+    });
+  }
+
+  function pluginStorageBase(manifest) {
+    if (!manifest || !manifest.id) throw new Error('插件 manifest 缺少 id');
+    return `${PLUGIN_STORAGE_PREFIX}${manifest.id}.`;
+  }
+
+  function pluginStorageKey(manifest, key) {
+    const name = String(key || '').trim();
+    if (!name || name.length > 128) throw new Error('插件存储键为空或超过 128 字符');
+    if (name.includes('\0')) throw new Error('插件存储键包含非法字符');
+    return `${pluginStorageBase(manifest)}${name}`;
+  }
+
+  function legacyPluginStorageKey(key) {
     return `${PLUGIN_STORAGE_PREFIX}${String(key || '').trim()}`;
   }
 
-  function readPluginStorage(key, fallback = null) {
+  function readPluginStorage(manifest, key, fallback = null) {
     try {
-      const raw = localStorage.getItem(pluginStorageKey(key));
+      const scoped = pluginStorageKey(manifest, key);
+      let raw = localStorage.getItem(scoped);
+      if (raw == null) {
+        // 0.4.x 只有一个全局命名空间；第一次读取时迁移到插件自己的命名空间。
+        const legacy = legacyPluginStorageKey(key);
+        const old = localStorage.getItem(legacy);
+        if (old != null) {
+          localStorage.setItem(scoped, old);
+          localStorage.removeItem(legacy);
+          raw = old;
+        }
+      }
       return raw == null ? fallback : JSON.parse(raw);
     } catch (_) {
       return fallback;
     }
   }
 
-  function writePluginStorage(key, value) {
+  function writePluginStorage(manifest, key, value) {
     const raw = JSON.stringify(value);
     if (raw.length > 100000) throw new Error('插件存储值超过 100KB');
-    localStorage.setItem(pluginStorageKey(key), raw);
+    localStorage.setItem(pluginStorageKey(manifest, key), raw);
+    return true;
   }
 
-  function pluginCtx(workerSide = false) {
+  function removePluginStorage(manifest, key) {
+    localStorage.removeItem(pluginStorageKey(manifest, key));
+    return true;
+  }
+
+  function listPluginStorage(manifest, prefix = '') {
+    const base = pluginStorageBase(manifest);
+    const p = String(prefix || '');
+    const out = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i) || '';
+      if (!k.startsWith(base)) continue;
+      const name = k.slice(base.length);
+      if (name.startsWith(p)) out.push(name);
+    }
+    return out.sort();
+  }
+
+  function requirePluginApi(manifest, name) {
+    if (!manifest || !Array.isArray(manifest.apis)) throw new Error('插件没有 manifest');
+    if (manifest.apis.includes('*') || manifest.apis.includes(name)) return;
+    throw new Error(`插件未在 manifest 声明 API：${name}`);
+  }
+
+  function requireCompanionOp(manifest, op) {
+    if (!manifest || !Array.isArray(manifest.companion)) throw new Error('插件没有 manifest');
+    if (manifest.companion.includes('*') || manifest.companion.includes(op)) return;
+    throw new Error(`插件未在 manifest 声明 companion：${op}`);
+  }
+
+  function requireWeapiKey(manifest, key) {
+    if (!manifest || !Array.isArray(manifest.weapi)) throw new Error('插件没有 manifest');
+    if (manifest.weapi.includes('*') || manifest.weapi.includes(key)) return;
+    throw new Error(`插件未在 manifest 声明 WE API：${key}`);
+  }
+
+  function pluginHttpOptions(raw) {
+    const options = raw && typeof raw === 'object' ? raw : {};
+    const method = String(options.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') throw new Error('插件 HTTP 只允许 GET / POST');
+    let headers = {};
+    if (options.headers) {
+      if (typeof options.headers === 'string') headers = JSON.parse(options.headers || '{}');
+      else headers = { ...options.headers };
+    }
+    for (const key of Object.keys(headers)) {
+      const lower = key.toLowerCase();
+      if (lower === 'cookie' || lower === 'host' || lower === 'origin' || lower === 'referer') delete headers[key];
+    }
+    const init = {
+      method,
+      headers,
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'follow',
+    };
+    if (method !== 'GET' && options.body != null) {
+      init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === 'content-type')) {
+        init.headers['Content-Type'] = 'application/json';
+      }
+    }
+    const timeout = clamp(Number(options.timeout) || 15000, 1000, 30000);
+    return { init, timeout };
+  }
+
+  async function pluginHttpFetch(manifest, params = {}) {
+    requirePluginApi(manifest, 'http');
+    const url = String(params.url || '').trim();
+    if (!url) throw new Error('缺少接口地址');
+    const check = PluginSecurity.originAllowed(manifest, url);
+    if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
+    const { init, timeout } = pluginHttpOptions(params.options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    let res;
+    try {
+      res = await fetch(url, { ...init, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw new Error('请求超时');
+      throw new Error(`网络或 CORS 拒绝：${err.message || '无法访问接口'}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.url) {
+      const finalCheck = PluginSecurity.originAllowed(manifest, res.url);
+      if (!finalCheck.ok) throw new Error(`重定向到未声明域，已拦截：${finalCheck.reason}`);
+    }
+    const length = Number(res.headers.get('content-length') || 0);
+    if (length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
+    const text = await res.text();
+    if (text.length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    try { return JSON.parse(text); }
+    catch (_) { throw new Error('接口返回的不是 JSON'); }
+  }
+
+  async function pluginCompanionCall(manifest, op, params = {}) {
+    requireCompanionOp(manifest, op);
+    const path = COMPANION_PATHS[op];
+    if (!path) throw new Error(`未知 companion 接口：${op}`);
+    const query = { ...(params && typeof params.query === 'object' ? params.query : {}) };
+    delete query.op;
+    delete query.token;
+    const method = String(params && params.method || (params && params.body != null ? 'POST' : 'GET')).toUpperCase();
+    if (method !== 'GET' && method !== 'POST') throw new Error('companion 只允许 GET / POST');
+    const endpoint = companionEndpoint(path, method === 'GET' ? query : {});
+    if (!endpoint) throw new Error('companion 未启动或没有配置地址');
+    if (method === 'GET' && PLUGIN_COMPANION_READ.has(op)) {
+      const apiEndpoint = companionEndpoint('/api', { op, ...query });
+      if (apiEndpoint) {
+        try {
+          const unified = await fetchJsonLoose(apiEndpoint, 5000);
+          if (unified && unified.ok && unified.data !== undefined) return unified.data;
+          if (unified && unified.error) throw new Error(unified.error);
+        } catch (err) {
+          // 0.4.x companion 没有 /api，回退到旧端点；401 等明确错误不要掩盖。
+          if (!/HTTP 404|HTTP 405|接口返回的不是 JSON/.test(String(err.message || err))) throw err;
+        }
+      }
+    }
+    const init = { method, cache: 'no-store' };
+    if (method === 'POST') {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify((params && params.body) || {});
+    }
+    const res = await fetch(endpoint, init);
+    if (!res.ok) throw new Error(`companion HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // WE props 里可能带 companion 地址/ token（shortcutsurl / shortcutstoken），
+  // 插件只能看到清理后的快照，不能借 weapi 读取宿主凭据。
+  function redactHostSecrets(value, depth = 0) {
+    if (depth > 4 || value == null) return value;
+    if (Array.isArray(value)) return value.map((item) => redactHostSecrets(item, depth + 1));
+    if (typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (/token|secret|cookie|password|authorization|shortcutsurl/i.test(key)) continue;
+      if (typeof item === 'string') {
+        out[key] = item.replace(/([?&](?:token|key|secret|password)=)[^&]+/gi, '$1***');
+      } else {
+        out[key] = redactHostSecrets(item, depth + 1);
+      }
+    }
+    return out;
+  }
+
+  function pluginWeGet(manifest, key) {
+    requireWeapiKey(manifest, key);
+    const host = state.wallpaperHost || {};
+    switch (key) {
+      case 'host': return redactHostSecrets(host);
+      case 'props': return redactHostSecrets(host.props || {});
+      case 'fps': return Number(host.fps) || 0;
+      case 'paused': return Boolean(host.paused);
+      case 'media': return { ...(host.media || {}) };
+      case 'audio': return Array.isArray(host.audio) ? host.audio.slice(0, 128) : [];
+      case 'isWallpaper': return Boolean(host.isWallpaper);
+      default: throw new Error(`未知 WE API：${key}`);
+    }
+  }
+
+  const PluginHostApi = {
+    async dispatch(manifest, method, params = {}) {
+      switch (method) {
+        case 'http.fetch':
+          return pluginHttpFetch(manifest, params);
+        case 'storage.get':
+          requirePluginApi(manifest, 'storage');
+          return readPluginStorage(manifest, params.key, params.fallback ?? null);
+        case 'storage.set':
+          requirePluginApi(manifest, 'storage');
+          return writePluginStorage(manifest, params.key, params.value);
+        case 'storage.remove':
+          requirePluginApi(manifest, 'storage');
+          return removePluginStorage(manifest, params.key);
+        case 'storage.keys':
+          requirePluginApi(manifest, 'storage');
+          return listPluginStorage(manifest, params.prefix || '');
+        case 'storage.estimate':
+          requirePluginApi(manifest, 'storage');
+          return (navigator.storage && navigator.storage.estimate)
+            ? navigator.storage.estimate()
+            : null;
+        case 'companion.call':
+          return pluginCompanionCall(manifest, String(params.op || ''), params.params || {});
+        case 'we.get':
+          return pluginWeGet(manifest, String(params.key || ''));
+        case 'ui.openExternal':
+          requirePluginApi(manifest, 'openExternal');
+          if (!/^https?:\/\//i.test(String(params.url || ''))) throw new Error('只允许打开 http(s) 链接');
+          if (isWallpaperMode()) return openExternalFromWallpaper(params.url);
+          return window.open(params.url, '_blank', 'noopener,noreferrer');
+        default:
+          throw new Error(`未知插件 API：${method}`);
+      }
+    },
+  };
+
+  function pluginCtx(manifest, workerSide = false) {
     return {
       env: {
         worker: workerSide,
@@ -1151,30 +1459,27 @@
         pageUrl: location.href,
         now: new Date().toISOString(),
       },
-      fetchJson,
+      manifest: manifest ? { ...manifest } : null,
+      fetchJson: (url, options = {}) => PluginHostApi.dispatch(manifest, 'http.fetch', { url, options }),
       pickPath,
       fmtBytes,
-      storageEstimate: async () => {
-        try { return await (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : null); }
-        catch (_) { return null; }
-      },
+      storageEstimate: () => PluginHostApi.dispatch(manifest, 'storage.estimate', {}),
       sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
+      api: {
+        call: (method, params = {}) => PluginHostApi.dispatch(manifest, method, params),
+      },
+      companion: {
+        get: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'GET' } }),
+        post: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'POST' } }),
+      },
+      we: {
+        get: (key) => PluginHostApi.dispatch(manifest, 'we.get', { key }),
+      },
       storage: {
-        get: (key, fallback = null) => readPluginStorage(key, fallback),
-        set: (key, value) => { writePluginStorage(key, value); return value; },
-        remove: (key) => { localStorage.removeItem(pluginStorageKey(key)); return true; },
-        keys: (prefix = '') => {
-          const out = [];
-          const p = String(prefix || '');
-          for (let i = 0; i < localStorage.length; i += 1) {
-            const k = localStorage.key(i) || '';
-            if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
-              const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
-              if (name.startsWith(p)) out.push(name);
-            }
-          }
-          return out.sort();
-        },
+        get: (key, fallback = null) => PluginHostApi.dispatch(manifest, 'storage.get', { key, fallback }),
+        set: (key, value) => PluginHostApi.dispatch(manifest, 'storage.set', { key, value }),
+        remove: (key) => PluginHostApi.dispatch(manifest, 'storage.remove', { key }),
+        keys: (prefix = '') => PluginHostApi.dispatch(manifest, 'storage.keys', { prefix }),
       },
     };
   }
@@ -1185,19 +1490,8 @@
     return data;
   }
 
-  async function runJsPluginMain(pluginUrl, options, timeout) {
-    const mod = await import(pluginUrl);
-    const plugin = mod.default || mod.plugin || mod;
-    if (!plugin || typeof plugin.run !== 'function') throw new Error('插件必须导出 run(ctx)');
-    const ctx = { ...pluginCtx(false), options: options || {} };
-    const data = await Promise.race([
-      Promise.resolve().then(() => plugin.run(ctx)),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('插件执行超时')), timeout)),
-    ]);
-    return { ...normalizePluginResult(data), pluginRuntime: '页面' };
-  }
-
-  function runJsPluginWorker(pluginUrl, options, timeout) {
+  // 主线程回退会让插件直接拿到 window/fetch，等于绕过 manifest；安全模式下只允许 Worker。
+  function runJsPluginWorker(pluginUrl, manifest, options, timeout) {
     return new Promise((resolve, reject) => {
       let worker;
       let settled = false;
@@ -1215,25 +1509,11 @@
         finish(reject, new Error(`无法创建插件 Worker：${err.message || err}`));
         return;
       }
-      worker.onmessage = (event) => {
+      worker.onmessage = async (event) => {
         const payload = event.data || {};
         if (payload.__host) {
           try {
-            let data;
-            if (payload.type === 'storage.get') data = readPluginStorage(payload.key, null);
-            else if (payload.type === 'storage.set') { writePluginStorage(payload.key, payload.value); data = true; }
-            else if (payload.type === 'storage.remove') { localStorage.removeItem(pluginStorageKey(payload.key)); data = true; }
-            else if (payload.type === 'storage.keys') {
-              data = [];
-              for (let i = 0; i < localStorage.length; i += 1) {
-                const k = localStorage.key(i) || '';
-                if (k.startsWith(PLUGIN_STORAGE_PREFIX)) {
-                  const name = k.slice(PLUGIN_STORAGE_PREFIX.length);
-                  if (name.startsWith(String(payload.prefix || ''))) data.push(name);
-                }
-              }
-              data.sort();
-            } else throw new Error('未知存储操作');
+            const data = await PluginHostApi.dispatch(manifest, payload.method, payload.params || {});
             worker.postMessage({ __hostReply: true, id: payload.id, ok: true, data });
           } catch (err) {
             worker.postMessage({ __hostReply: true, id: payload.id, ok: false, error: err.message || String(err) });
@@ -1241,7 +1521,7 @@
           return;
         }
         if (payload.ok) {
-          finish(resolve, { ...normalizePluginResult(payload.data), pluginRuntime: 'Worker' });
+          finish(resolve, { ...normalizePluginResult(payload.data), pluginRuntime: 'Worker', pluginManifest: manifest });
         } else {
           finish(reject, new Error(payload.error || '插件执行失败'));
         }
@@ -1251,9 +1531,19 @@
       };
       worker.postMessage({
         pluginUrl,
+        pluginId: manifest.id,
         options: options || {},
         pageUrl: location.href,
         timeout,
+        manifest: {
+          id: manifest.id,
+          name: manifest.name,
+          version: manifest.version,
+          apis: manifest.apis,
+          cors: manifest.cors,
+          companion: manifest.companion,
+          weapi: manifest.weapi,
+        },
       });
     });
   }
@@ -1265,6 +1555,17 @@
     let pluginUrl = raw && /^(https?:|data:|blob:)/i.test(raw)
       ? raw
       : (raw ? new URL(raw, location.href).href : '');
+    if (code && !opts.manifestUrl && !opts.pluginManifest && !opts.manifest) {
+      throw new Error('内联脚本缺少 manifest；请在 manifest 地址里声明权限');
+    }
+    const manifest = await loadPluginManifest(code ? (opts.manifestUrl || '') : pluginUrl, {
+      ...opts,
+      pluginId: opts.pluginId || '',
+    });
+    if (!manifest) throw new Error('插件缺少 manifest');
+    if (PluginSecurity.isRemotePluginUrl(pluginUrl) && !/^https:/i.test(pluginUrl)) {
+      throw new Error('远程插件必须使用 HTTPS');
+    }
     let blobUrl = '';
     if (code) {
       blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
@@ -1272,20 +1573,9 @@
     }
     const timeout = clamp(Number(opts.timeout) || 8000, 1000, 30000);
     try {
-      if (String(opts.runtime || 'worker') === 'main') {
-        return await runJsPluginMain(pluginUrl, opts, timeout);
-      }
-      try {
-        return await runJsPluginWorker(pluginUrl, opts, timeout);
-      } catch (workerErr) {
-        try {
-          return await runJsPluginMain(pluginUrl, opts, timeout);
-        } catch (mainErr) {
-          throw new Error(`Worker：${workerErr.message}；主线程：${mainErr.message}`);
-        }
-      }
+      return await runJsPluginWorker(pluginUrl, manifest, opts, timeout);
     } finally {
-      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
     }
   }
 
@@ -2185,7 +2475,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.9';
+      state.version = '0.5.0';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -4657,8 +4947,17 @@
           }).join('')}
         </div>${foot}`;
     }
-    if (view === 'audio') return renderAudio(d) + foot;
-    if (view === 'html') return `<div class="plugin-html">${d.html || ''}</div>${foot}`;
+    if (view === 'audio') {
+      const apis = Array.isArray(d.pluginManifest && d.pluginManifest.apis) ? d.pluginManifest.apis : [];
+      if (!apis.includes('media') && !apis.includes('*')) {
+        return '<div class="empty">manifest 未声明 media，拒绝播放外部音视频</div>' + foot;
+      }
+      return renderAudio(d) + foot;
+    }
+    if (view === 'html') {
+      const html = PluginSecurity ? PluginSecurity.sanitizeHtml(d.html || '') : esc(String(d.html || ''));
+      return `<div class="plugin-html">${html}</div>${foot}`;
+    }
     if (view === 'text') return `<pre class="plugin-text">${esc(d.text || '')}</pre>${foot}`;
     return `<pre class="plugin-raw">${esc(JSON.stringify(d, null, 2))}</pre>${foot}`;
   }
@@ -4791,10 +5090,26 @@
     });
   }
 
-  function startConverter(box, w) {
+  async function assertWidgetCompanion(w, op) {
+    const opts = w && w.options ? w.options : {};
+    if (!opts.pluginUrl && !opts.pluginCode) throw new Error('组件缺少插件来源');
+    const manifest = await loadPluginManifest(opts.pluginCode ? (opts.manifestUrl || '') : opts.pluginUrl, opts);
+    if (!manifest.companion.includes('*') && !manifest.companion.includes(op)) {
+      throw new Error(`插件未在 manifest 声明 companion：${op}`);
+    }
+    return manifest;
+  }
+
+  async function startConverter(box, w) {
     const file = box && box._converterFile;
     if (!file) {
       toast('先选择要转换的文件', 'err');
+      return;
+    }
+    try {
+      await assertWidgetCompanion(w, 'convert');
+    } catch (err) {
+      toast(err.message || 'manifest 未授权格式转换', 'err');
       return;
     }
     const start = $('[data-converter-start]', box);
@@ -6251,6 +6566,45 @@
     }
   }
 
+  function pluginPermissionChips(entry) {
+    const perms = entry && entry.permissions ? entry.permissions : {};
+    const risk = perms.risk || 'low';
+    const cors = Array.isArray(perms.cors) ? perms.cors : [];
+    const apis = Array.isArray(perms.apis) ? perms.apis : [];
+    const companion = Array.isArray(perms.companion) ? perms.companion : [];
+    const weapi = Array.isArray(perms.weapi) ? perms.weapi : [];
+    const corsText = cors.includes('*') ? 'CORS *' : cors.length ? `CORS ${cors.length}` : 'CORS 无';
+    const apiText = apis.includes('*') ? 'API *' : apis.length ? `API ${apis.length}` : 'API 无';
+    const extra = [
+      companion.length ? `companion ${companion.includes('*') ? '*' : companion.length}` : '',
+      weapi.length ? `WE ${weapi.includes('*') ? '*' : weapi.length}` : '',
+    ].filter(Boolean).join(' · ');
+    return `<div class="plugin-card-perms risk-${esc(risk)}">
+      <span class="plugin-risk">${esc(PluginSecurity ? PluginSecurity.riskLabel(risk) : risk)}</span>
+      <span>${esc(corsText)} · ${esc(apiText)}${extra ? ` · ${esc(extra)}` : ''}</span>
+    </div>`;
+  }
+
+  async function confirmPluginInstall(entry, manifest) {
+    const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
+    const needs = warnings.length || manifest.risk === 'high';
+    if (!needs) return true;
+    const lines = [
+      `插件「${entry.name}」申请了较高权限：`,
+      PluginSecurity.permissionText(manifest),
+      '',
+      ...warnings.map((line) => `• ${line}`),
+      '',
+      '只安装你信任来源的插件。',
+    ];
+    return shellConfirm(lines.join('\n'), {
+      title: '安装高风险插件',
+      okText: '仍然安装',
+      cancelText: '取消',
+      danger: true,
+    });
+  }
+
   async function renderPluginCatalogInner() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -6265,7 +6619,7 @@
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
-        <span>${workerOk ? 'Web Worker 可用 插件默认在独立线程执行' : '当前浏览器不支持 Worker 插件会退到主线程'}</span>
+        <span>${workerOk ? 'Web Worker 可用；插件只在 Worker 执行，主线程回退已关闭' : '当前浏览器不支持 Worker，JS 插件将无法执行'}</span>
       </div>
       <div class="plugin-store-bar">
         <span>官方插件列表 · ${all.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
@@ -6291,6 +6645,7 @@
               <span class="plugin-ver">v${esc(version)}</span>
             </div>
             <p>${esc(p.description)}</p>
+            ${pluginPermissionChips(p)}
             <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
             <div class="plugin-actions">
               <button class="btn tiny" ${action}="${i}" type="button">${label}</button>
@@ -6310,6 +6665,14 @@
   async function installPlugin(index) {
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
+    let manifest;
+    try {
+      manifest = await loadManifestForEntry(entry);
+    } catch (err) {
+      toast(`插件 manifest 无效：${err.message || err}`, 'err');
+      return;
+    }
+    if (!(await confirmPluginInstall(entry, manifest))) return;
     const installed = installedPluginWidgets(entry);
     const version = pluginVersionOf(entry);
     const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
@@ -6317,6 +6680,7 @@
       installed.forEach((w) => {
         w.options.pluginUrl = versionedPluginUrl(entry.url, version);
         w.options.pluginVersion = version;
+        w.options.manifestUrl = entry.manifestUrl || PluginSecurity.deriveManifestUrl(entry.url, '');
       });
       await saveConfig({ silent: true });
       renderAll();
@@ -6324,7 +6688,7 @@
       toast(`已更新插件：${entry.name} v${version}`);
       return;
     }
-    await addBuiltinPlugin(index);
+    await addBuiltinPlugin(index, manifest);
   }
 
   async function removeInstalledPlugin(index) {
@@ -6341,7 +6705,7 @@
     toast(`已移除插件：${entry.name}`);
   }
 
-  async function addBuiltinPlugin(index) {
+  async function addBuiltinPlugin(index, manifest) {
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
     const id = uniqueId('jsplugin');
@@ -6352,6 +6716,7 @@
       size: entry.size || 'medium',
       options: {
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        manifestUrl: entry.manifestUrl || (PluginSecurity ? PluginSecurity.deriveManifestUrl(entry.url, '') : ''),
         pluginVersion: entry.version || '1.0.0',
         runtime: 'worker',
         timeout: 8000,
@@ -6714,37 +7079,38 @@
     }
   }
 
-  // 插件自己声明的设置项：从插件模块读取 settings / settingsHtml 渲染进同一个表单
+  // 插件设置只从 manifest 读取，不再 import 插件代码；这样打开设置面板
+  // 不会执行第三方插件的顶层代码，也不会在主线程给它 window/fetch。
   async function hydratePluginSettings(opts = {}) {
     const slot = $('#pluginSettingsSlot');
     if (!slot) return;
-    const code = String(opts.pluginCode || '').trim();
     const raw = String(opts.pluginUrl || '').trim();
-    if (!code && !raw) return;
-    let url = '';
-    let blob = '';
-    if (code) {
-      blob = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-      url = blob;
-    } else {
-      url = /^(https?:|data:|blob:)/i.test(raw) ? raw : new URL(raw, location.href).href;
-    }
+    const code = String(opts.pluginCode || '').trim();
+    if (!raw && !code) return;
     try {
-      const mod = await import(url);
-      const plugin = mod.default || mod.plugin || mod;
-      const fields = Array.isArray(plugin?.settings) ? plugin.settings : (Array.isArray(plugin?.meta?.settings) ? plugin.meta.settings : []);
-      const custom = plugin?.settingsHtml || plugin?.meta?.settingsHtml || '';
-      if (!fields.length && !custom) return;
+      const manifest = await loadPluginManifest(code ? (opts.manifestUrl || '') : raw, opts);
+      const fields = Array.isArray(manifest.settings) ? manifest.settings : [];
+      const custom = manifest.settingsHtml
+        ? PluginSecurity.sanitizeSettingsHtml(manifest.settingsHtml)
+        : '';
+      const perms = `
+        <div class="plugin-permission-note risk-${esc(manifest.risk)}">
+          <b>${esc(PluginSecurity.riskLabel(manifest.risk))}</b>
+          <span>${esc(PluginSecurity.permissionText(manifest))}</span>
+        </div>`;
+      if (!fields.length && !custom) {
+        mountFormHtml(slot, `<div class="plugin-settings">${perms}</div>`);
+        return;
+      }
       mountFormHtml(slot, `
         <div class="plugin-settings">
           <div class="plugin-settings-head">插件设置</div>
+          ${perms}
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
         </div>`);
     } catch (err) {
-      mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">插件还没法加载 先保存地址或脚本内容再回来（${esc(err.message || '加载失败')}）</p></div>`);
-    } finally {
-      if (blob) setTimeout(() => URL.revokeObjectURL(blob), 1500);
+      mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">manifest 加载失败：${esc(err.message || '加载失败')}</p></div>`);
     }
   }
 

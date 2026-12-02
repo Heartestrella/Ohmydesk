@@ -1,0 +1,97 @@
+# 插件协议 · manifest 与安全边界（0.5.0）
+
+插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。0.5.0 起，插件必须同时提供：
+
+- `<id>.js`：默认导出 `run(ctx)`；
+- `<id>.manifest.json`：声明 CORS 域、宿主 API、companion 接口和 Wallpaper Engine API 权限。
+
+官方插件还会在 JS 里 `export const manifest = {...}`，方便单文件分发；运行时以 sidecar JSON 为准，二者不一致时拒绝加载。
+
+## manifest 示例
+
+```json
+{
+  "schema": 1,
+  "id": "github",
+  "name": "GitHub 仓库",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "读取 GitHub 公共 API",
+  "entry": "./plugins/github.js",
+  "cors": ["https://api.github.com"],
+  "apis": ["http"],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}
+```
+
+- `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
+- `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。
+- `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。`"*"` 为高危。
+- `weapi`：允许读取的 Wallpaper Engine 数据，当前支持 `host`、`props`、`fps`、`paused`、`media`、`audio`、`isWallpaper`、`*`。
+- `settings` / `settingsHtml`：插件设置面板的声明。首页不再为了读设置而 import 插件代码。
+- `risk`：构建时由权限计算，安装器也会重新计算；不要手写 `low` 规避检查。
+
+未声明能力的调用会直接失败，错误形如：
+
+```text
+CORS 拒绝：manifest.cors 未声明 https://example.com
+插件未在 manifest 声明 API：storage
+插件未在 manifest 声明 companion：sysinfo
+插件未在 manifest 声明 WE API：fps
+```
+
+## 统一宿主 API
+
+插件只能通过同一个宿主调度器访问数据：
+
+```js
+await ctx.fetchJson(url, { timeout: 8000 });          // http
+await ctx.storage.get('key', fallback);                 // storage
+await ctx.companion.get('sysinfo');                     // companion
+await ctx.companion.post('convert', { body: {...} });   // companion action
+await ctx.we.get('media');                              // Wallpaper Engine
+await ctx.api.call('we.get', { key: 'fps' });           // 等价底层调用
+```
+
+宿主侧 `PluginHostApi.dispatch(manifest, method, params)` 统一做权限检查、CORS 校验、响应大小限制、重定向后再次校验和 companion token 注入。插件拿不到 companion 地址或 token。
+
+`ctx.companion.get()` 优先走 companion 的 `/api?op=...` 统一入口，旧版 companion 没有 `/api` 时自动回退到原端点。
+
+## 运行时不变量
+
+- 插件只在 Worker 执行；**主线程回退已关闭**。
+- Worker 在 import 插件前禁用 `fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、嵌套 `Worker`、`caches` 等直连网络能力。
+- 插件存储按 `manifest.id` 隔离，不能读取其他插件的键。
+- `weapi` 的 `host` / `props` 会移除 token、cookie、密码和 `shortcutsurl` 等宿主凭据；插件拿不到 companion token。
+- `view: 'audio'` 需要 `apis: ['media']`，否则宿主拒绝加载外部音视频。
+- `view: 'html'` 输出会经过标签/属性清洗；`settingsHtml` 也会清洗，禁止脚本、iframe、内联事件和 `url()` 样式。
+- 远程插件必须 HTTPS；远程 manifest 必须与插件同源。
+- 插件 HTTP 只允许 GET/POST，禁止携带 Cookie，远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
+- `cors: ["*"]`、`apis: ["*"]`、`companion: ["*"]`、`weapi: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
+
+## 安装器行为
+
+`store.json` 的每个条目需要 `manifestUrl` 和 `permissions` 摘要。安装/更新时：
+
+1. 读取并校验 manifest；
+2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；
+3. 有 `*` 或高危权限时弹窗列出具体风险；
+4. 安装后把 `manifestUrl` 写入组件选项。
+
+## 生成与检查
+
+```bash
+node scripts/gen-plugin-manifests.mjs   # 生成 sidecar + export const manifest + store permissions
+node scripts/check-plugins.mjs          # 静态审查
+node scripts/test-plugins.mjs           # 契约和运行时冒烟
+```
+
+新增能力时必须同时更新：
+
+- `static/js/plugin-security.js` 的允许列表与清洗规则；
+- `scripts/check-plugins.mjs` 的允许列表；
+- 本文档。

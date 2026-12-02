@@ -8,6 +8,51 @@ function fmt(n) {
   return n.toFixed(6);
 }
 
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "exchange",
+  "name": "汇率",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "USD / CNY / EUR 等主要货币换算 currency-api 免密钥",
+  "entry": "./plugins/exchange.js",
+  "cors": [
+    "https://cdn.jsdelivr.net"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "base",
+      "label": "基准货币",
+      "type": "text",
+      "default": "USD",
+      "placeholder": "USD",
+      "hint": "ISO 代码 例如 USD / CNY / EUR"
+    },
+    {
+      "key": "targets",
+      "label": "目标货币",
+      "type": "text",
+      "default": "CNY,JPY,EUR,GBP,HKD",
+      "hint": "逗号分隔的 ISO 代码"
+    },
+    {
+      "key": "amount",
+      "label": "金额",
+      "type": "number",
+      "default": 1,
+      "hint": "按这个金额换算"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+};
+
 export default {
   id: 'exchange',
   name: '汇率',

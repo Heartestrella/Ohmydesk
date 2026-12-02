@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.4.9"
+const version = "0.5.0"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -198,6 +198,7 @@ func newServer(addr, token string) *Server {
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/api", s.handleAPI)
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)

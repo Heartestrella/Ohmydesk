@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "id": "pomodoro",
+  "name": "番茄钟",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "专注 / 休息计时 状态写入插件存储 刷新页面可继续",
+  "entry": "./plugins/pomodoro.js",
+  "cors": [],
+  "apis": [
+    "storage"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "focus",
+      "label": "专注分钟",
+      "type": "number",
+      "default": 25,
+      "min": 1,
+      "max": 120
+    },
+    {
+      "key": "rest",
+      "label": "休息分钟",
+      "type": "number",
+      "default": 5,
+      "min": 1,
+      "max": 60
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}
