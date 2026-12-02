@@ -66,6 +66,11 @@
       positionAt: 0,
       duration: 0,
       primaryColor: '',
+      // 拖动进度后，WE 的 Timeline 可能还会补发一帧旧位置；在这个窗口内
+      // 只接受接近期望位置的帧，避免歌词被旧值拉回去后再等下一次刷新。
+      seekGuardUntil: 0,
+      seekGuardTarget: 0,
+      seekGuardAt: 0,
     },
     lyrics: {
       key: '',
@@ -204,6 +209,7 @@
           state.media.position = 0;
           state.media.positionAt = performance.now();
           state.media.duration = 0;
+          state.media.seekGuardUntil = 0;
         }
         state.media.title = nextTitle;
         state.media.artist = event.artist || event.subTitle || '';
@@ -247,9 +253,22 @@
     }
     if (typeof window.wallpaperRegisterMediaTimelineListener === 'function') {
       window.wallpaperRegisterMediaTimelineListener((event) => {
-        state.media.position = Number(event.position) || 0;
-        state.media.positionAt = performance.now();
+        const now = performance.now();
+        const incoming = Number(event.position) || 0;
         state.media.duration = Number(event.duration) || 0;
+        if (state.media.seekGuardUntil > now) {
+          const expected = state.media.seekGuardTarget
+            + (mediaIsPlaying() ? (now - state.media.seekGuardAt) / 1000 : 0);
+          // 旧 Timeline 帧通常与拖动目标差几十秒；忽略它，但继续更新
+          // duration 和 UI，别让进度条看起来完全没反应。
+          if (Math.abs(incoming - expected) > 1.2) {
+            renderNowPlaying();
+            return;
+          }
+          state.media.seekGuardUntil = 0;
+        }
+        state.media.position = incoming;
+        state.media.positionAt = now;
         renderNowPlaying();
       });
     }
@@ -501,8 +520,21 @@
   }
 
   async function mediaSeek(seconds) {
+    const now = performance.now();
+    // 先做乐观更新：拖动松手后歌词立即按目标时间重排；随后忽略
+    // 播放器/WE 回传的旧 Timeline，直到真实位置追上或守卫超时。
+    state.media.position = Math.max(0, Number(seconds) || 0);
+    state.media.positionAt = now;
+    state.media.seekGuardTarget = state.media.position;
+    state.media.seekGuardAt = now;
+    state.media.seekGuardUntil = now + 2400;
+    renderNowPlaying();
     const u = companionURL('/media/seek');
-    if (!u) { state.media.seekError = '请先启动 companion 后拖动'; return false; }
+    if (!u) {
+      state.media.seekError = '请先启动 companion 后拖动';
+      renderLyricsPreview();
+      return false;
+    }
     try {
       const res = await fetch(u.toString(), {
         method: 'POST',
@@ -511,6 +543,7 @@
         body: JSON.stringify({ seconds }),
       });
       if (!res.ok) {
+        state.media.seekGuardUntil = 0;
         let msg = `HTTP ${res.status}`;
         try { const data = await res.json(); if (data && data.error) msg = data.error; } catch (_) { /* ignore */ }
         state.media.seekError = `无法拖动：${msg}`;
@@ -521,6 +554,7 @@
       state.media.seekError = '';
       return true;
     } catch (_) {
+      state.media.seekGuardUntil = 0;
       state.media.seekError = '无法连接 companion，拖动未生效';
       window.setTimeout(() => { state.media.seekError = ''; renderLyricsPreview(); }, 3200);
       renderLyricsPreview();
@@ -736,6 +770,18 @@
   }
 
   async function findLyrics(title, artist, duration, signal) {
+    // 清洗/多查询/评分规则集中在 js/lyrics-engine.js，主页播放器也共用。
+    if (window.MypageLyrics && typeof window.MypageLyrics.findLyrics === 'function') {
+      try {
+        const proxy = companionURL('/lyrics');
+        window.MypageLyricsProxy = proxy ? proxy.toString() : '';
+      } catch (_) { /* ignore */ }
+      return window.MypageLyrics.findLyrics(title, artist, duration, signal);
+    }
+    return findLyricsLegacy(title, artist, duration, signal);
+  }
+
+  async function findLyricsLegacy(title, artist, duration, signal) {
     const queries = [];
     const seen = new Set();
     const addQuery = (queryTitle, queryArtist, queryText = '') => {

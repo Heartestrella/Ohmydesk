@@ -131,7 +131,7 @@ function writeUpdatePackage() {
   const updateZip = path.join(distDir, `${projectName}-${version}-update.zip`);
   fs.rmSync(updateRoot, { recursive: true, force: true });
   fs.mkdirSync(updateRoot, { recursive: true });
-  for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'version.json', 'install-update.ps1']) {
+  for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'scene', 'scene-demo.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'version.json', 'install-update.ps1']) {
     const source = path.join(projectDir, item);
     if (fs.existsSync(source)) {
       fs.cpSync(source, path.join(updateRoot, item), { recursive: true });

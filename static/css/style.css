@@ -2151,11 +2151,25 @@ html[data-windows="on"] .card > .card-body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  position: relative;
+  z-index: 1;
 }
 html[data-windows="on"] .card > .card-head {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  position: relative;
+  z-index: 12;
+}
+html[data-windows="on"] .card .win-handle { z-index: 30 !important; }
+/* 插件返回的 HTML 不可见地盖住标题栏/缩放把手是拖不动的常见原因。
+   把插件 HTML 限制在自己的层叠上下文里，悬浮层仍可正常显示，但不能吃掉窗口手势。 */
+html[data-windows="on"] .card .plugin-html {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  max-width: 100%;
+  overflow: visible;
 }
 html[data-windows="on"] .card > .card-head:active { cursor: grabbing; }
 html[data-windows="on"] .card > .card-head .mini-btn { cursor: pointer; }
@@ -2709,6 +2723,23 @@ body.editing .player-dock { left: 380px; }
 }
 .page-bg-video { display: block; }
 .page-bg-video[hidden] { display: none; }
+.page-bg-scene {
+  position: absolute;
+  inset: -2%;
+  width: 104%;
+  height: 104%;
+  display: block;
+  overflow: hidden;
+  opacity: var(--bg-opacity);
+  filter: blur(var(--bg-blur));
+  transform: scale(1.01);
+}
+.page-bg-scene[hidden] { display: none; }
+.page-bg-scene canvas.scene-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .page-bg-scrim {
   position: absolute;
   inset: 0;
@@ -3354,7 +3385,7 @@ html[data-windows="on"] .win-handle[data-dir="s"] { height: 9px; }
 html[data-windows="on"] .win-handle[data-dir="w"],
 html[data-windows="on"] .win-handle[data-dir="e"] { width: 9px; }
 html[data-windows="on"] .win-handle[data-dir="se"],
-html[data-windows="on"] .win-handle[data-dir="sw"] { width: 18px; height: 18px; z-index: 9; }
+html[data-windows="on"] .win-handle[data-dir="sw"] { width: 22px; height: 22px; }
 html[data-windows="on"] .card .win-handle[data-dir="se"]::after {
   opacity: .42;
 }

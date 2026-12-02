@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mypage Scene 原生播放测试</title>
+<style>
+  @font-face { font-family: 'BlackHoleBB'; src: url('./scene/blackhole/BlackHoleBB.ttf') format('truetype'); font-display: swap; }
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; background: #000; overflow: hidden; }
+  #stage { position: fixed; inset: 0; background: #000; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: fixed; left: 20px; top: 18px; z-index: 10;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border: 1px solid rgba(160,190,255,.18); border-radius: 10px;
+    background: rgba(3,7,18,.55); backdrop-filter: blur(12px);
+    color: #cfe2ff; font: 12px/1.4 -apple-system, 'Segoe UI', sans-serif;
+  }
+  .hud select, .hud button {
+    font: inherit; color: #dce9ff; background: rgba(18,30,54,.86);
+    border: 1px solid rgba(120,160,230,.28); border-radius: 7px; padding: 5px 8px; cursor: pointer;
+  }
+  .hud button:hover, .hud select:hover { border-color: rgba(150,190,255,.65); }
+  .hud .meta { color: #7f9bc8; }
+  .clock {
+    position: fixed; right: 54px; top: 44px; z-index: 5; text-align: right;
+    color: #f4e9dd; text-shadow: 0 0 18px rgba(255,170,80,.28);
+    font-family: 'BlackHoleBB', 'Segoe UI', sans-serif; letter-spacing: .08em;
+    user-select: none; pointer-events: none;
+  }
+  .clock .t { font-size: clamp(34px, 5vw, 76px); line-height: 1; }
+  .clock .d { margin-top: 10px; font-size: clamp(11px, 1.2vw, 18px); opacity: .68; letter-spacing: .22em; }
+  .scene-error { position: absolute; inset: 0; display: grid; place-items: center; color: #ff8f8f; font: 14px sans-serif; }
+  @media (max-width: 720px) { .clock { right: 22px; top: 88px; } .hud { right: 12px; left: 12px; } }
+</style>
+</head>
+<body>
+<main id="stage" aria-label="scene preview"></main>
+<div class="hud">
+  <label>Scene
+    <select id="sceneSelect">
+      <option value="blackhole">4K SCI-FI Black Hole</option>
+      <option value="earth">3D Earth - Close Orbit</option>
+    </select>
+  </label>
+  <button id="pauseBtn" type="button">暂停</button>
+  <button id="audioBtn" type="button">音频：关</button>
+  <button id="resetBtn" type="button">重置视角</button>
+  <span class="meta" id="meta">原生 WebGL / CEF</span>
+</div>
+<div class="clock" id="clock"><div class="t" id="clockTime">--:--</div><div class="d" id="clockDate"></div></div>
+<script src="./vendor/three.min.js?v=0.4.9"></script>
+<script src="./js/scene-player.js?v=0.4.9"></script>
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const select = document.getElementById('sceneSelect');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const audioBtn = document.getElementById('audioBtn');
+  const meta = document.getElementById('meta');
+  let player = null;
+  let paused = false;
+  let audioOn = false;
+
+  function syncAudioBtn() {
+    const available = player?.type === 'blackhole';
+    audioBtn.disabled = !available;
+    audioBtn.textContent = available ? `音频：${audioOn ? '开' : '关'}` : '音频：无';
+  }
+
+  function boot(id) {
+    try { player?.dispose(); } catch (_) {}
+    stage.innerHTML = '';
+    document.body.dataset.scene = id;
+    pauseBtn.textContent = '暂停';
+    paused = false;
+    try {
+      player = window.MypageScene.create(stage, id, {
+        baseUrl: `./scene/${id}/`,
+        audio: audioOn,
+        onReady: () => { meta.textContent = `${id} · ${window.MypageScene.version} · WebGL`; },
+      });
+      meta.textContent = `${id} · 加载纹理…`;
+    } catch (err) {
+      stage.innerHTML = `<div class="scene-error">${String(err?.message || err)}</div>`;
+    }
+    syncAudioBtn();
+  }
+
+  select.addEventListener('change', () => boot(select.value));
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    player?.setPaused(paused);
+    pauseBtn.textContent = paused ? '继续' : '暂停';
+  });
+  audioBtn.addEventListener('click', () => {
+    if (player?.type !== 'blackhole') return;
+    audioOn = !audioOn;
+    player.setAudioEnabled(audioOn);
+    syncAudioBtn();
+  });
+  document.getElementById('resetBtn').addEventListener('click', () => boot(select.value));
+
+  function tickClock() {
+    const d = new Date();
+    document.getElementById('clockTime').textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    document.getElementById('clockDate').textContent = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+  boot(select.value);
+})();
+</script>
+</body>
+</html>

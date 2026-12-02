@@ -178,6 +178,8 @@
     wallpaperHost: null,
     bgVideoUrl: '',
     bgVideoWarned: '',
+    scenePlayer: null,
+    sceneKey: '',
     hostRefreshTimer: 0,
     library: null,
     idleTimer: 0,
@@ -561,8 +563,9 @@
         ] },
         { key: 'timeout', label: '超时（毫秒）', type: 'number', default: 8000 },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 60 },
+        { key: 'openUrl', label: '双击打开地址（可选）', type: 'text', hint: '留空时双击卡片会打开卡片内第一个链接', default: '' },
       ],
-      defaultOptions: { pluginUrl: './plugins/sine.js', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60 },
+      defaultOptions: { pluginUrl: './plugins/sine.js', pluginCode: '', runtime: 'worker', timeout: 8000, refresh: 60, openUrl: '' },
     },
   ];
 
@@ -596,6 +599,8 @@
       libraryKind: '',
       libraryTitle: '',
       libraryUrl: 'http://127.0.0.1:17321',
+      scene: 'blackhole',
+      sceneAudio: false,
       opacity: 0.72,
       blur: 0,
       dim: 0.28,
@@ -742,7 +747,8 @@
     // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在 
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
-    if (!['theme', 'image', 'video', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
+    if (!['theme', 'image', 'video', 'scene', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
+    out.background.scene = ['blackhole', 'earth'].includes(out.background.scene) ? out.background.scene : 'blackhole';
     out.background.source = ['url', 'library'].includes(out.background.source) ? out.background.source : 'url';
     out.background.libraryId = typeof out.background.libraryId === 'string' ? out.background.libraryId : '';
     out.background.libraryKind = ['image', 'video'].includes(out.background.libraryKind) ? out.background.libraryKind : '';
@@ -2179,7 +2185,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.8';
+      state.version = '0.4.9';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2563,7 +2569,9 @@
     const mode = hostExplicit ? (hostMode || 'theme') : String(cfg.mode || 'theme');
     const url = hostExplicit ? mediaUrl(hostRawUrl) : cfgUrl;
     return {
-      mode: ['theme', 'image', 'video', 'none'].includes(mode) ? mode : 'theme',
+      mode: ['theme', 'image', 'video', 'scene', 'none'].includes(mode) ? mode : 'theme',
+      scene: ['blackhole', 'earth'].includes(cfg.scene) ? cfg.scene : 'blackhole',
+      sceneAudio: Boolean(cfg.sceneAudio),
       url,
       opacity: clamp(numberOr(hostExplicit ? host.backgroundopacity : cfg.opacity, 0.72), 0, 1),
       blur: clamp(numberOr(hostExplicit ? host.backgroundblur : cfg.blur, 0), 0, 40),
@@ -2699,10 +2707,12 @@
     const pageBg = $('#pageBg');
     const media = $('#pageBgMedia');
     const video = $('#pageBgVideo');
+    const sceneBox = $('#pageBgScene');
     if (!pageBg || !media || !video) return;
-    const hasMedia = (bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url);
+    const hasMedia = ((bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url))
+      || bg.mode === 'scene';
     const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');
-    const key = [bg.mode, bg.url, bg.opacity, bg.blur, bg.dim, hasMedia ? 1 : 0, paused ? 1 : 0].join('|');
+    const key = [bg.mode, bg.url, bg.scene, bg.sceneAudio ? 1 : 0, bg.opacity, bg.blur, bg.dim, hasMedia ? 1 : 0, paused ? 1 : 0].join('|');
     if (state.bgAppliedKey === key) return;
     state.bgAppliedKey = key;
     pageBg.hidden = !hasMedia;
@@ -2712,6 +2722,44 @@
     document.documentElement.style.setProperty('--bg-opacity', String(bg.opacity));
     document.documentElement.style.setProperty('--bg-blur', `${bg.blur}px`);
     document.documentElement.style.setProperty('--bg-dim', String(bg.dim));
+
+    if (bg.mode === 'scene') {
+      cancelBackgroundRetry();
+      releaseBgObjectUrl();
+      video.pause();
+      video.hidden = true;
+      media.hidden = true;
+      media.style.backgroundImage = '';
+      state.bgVideoUrl = '';
+      if (sceneBox) {
+        sceneBox.hidden = false;
+        const sceneId = bg.scene === 'earth' ? 'earth' : 'blackhole';
+        if (state.sceneKey !== sceneId || !state.scenePlayer) {
+          try { state.scenePlayer?.dispose(); } catch (_) { /* ignore */ }
+          state.scenePlayer = null;
+          state.sceneKey = sceneId;
+          try {
+            state.scenePlayer = window.MypageScene?.create(sceneBox, sceneId, {
+              baseUrl: `./scene/${sceneId}/`,
+              audio: bg.sceneAudio,
+            }) || null;
+          } catch (err) {
+            sceneBox.innerHTML = `<div class="scene-error">Scene 初始化失败：${String(err?.message || err)}</div>`;
+            state.scenePlayer = null;
+          }
+        }
+        state.scenePlayer?.setPaused(paused);
+        state.scenePlayer?.setAudioEnabled?.(bg.sceneAudio && !paused);
+      }
+      return;
+    }
+
+    if (sceneBox) sceneBox.hidden = true;
+    if (state.scenePlayer) {
+      try { state.scenePlayer.dispose(); } catch (_) { /* ignore */ }
+      state.scenePlayer = null;
+      state.sceneKey = '';
+    }
 
     if (bg.mode === 'image' && bg.url) {
       video.pause();
@@ -2744,9 +2792,13 @@
 
   function syncBackgroundFields() {
     const bg = state.config?.background || {};
-    const mode = ['theme', 'image', 'video', 'none'].includes(bg.mode) ? bg.mode : 'theme';
+    const mode = ['theme', 'image', 'video', 'scene', 'none'].includes(bg.mode) ? bg.mode : 'theme';
     const modeEl = $('#cfgBgMode');
     if (modeEl) modeEl.value = mode;
+    const sceneEl = $('#cfgBgScene');
+    if (sceneEl) sceneEl.value = ['blackhole', 'earth'].includes(bg.scene) ? bg.scene : 'blackhole';
+    const sceneAudioEl = $('#cfgBgSceneAudio');
+    if (sceneAudioEl) sceneAudioEl.checked = Boolean(bg.sceneAudio);
     const urlEl = $('#cfgBgUrl');
     if (urlEl) urlEl.value = bg.url || '';
     const opacityEl = $('#cfgBgOpacity');
@@ -2771,7 +2823,9 @@
         : '尚未从壁纸库选择背景 ';
     }
     const urlField = $('#bgUrlField');
-    if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
+    if (urlField) urlField.hidden = mode === 'theme' || mode === 'none' || mode === 'scene';
+    const sceneField = $('#bgSceneField');
+    if (sceneField) sceneField.hidden = mode !== 'scene';
     syncWallpaperFormProxies();
   }
 
@@ -3467,7 +3521,7 @@
     if (e.button !== 0) return;
     const w = freeWidget(card.dataset.id);
     if (!w || w.pinned) return;
-    e.preventDefault();
+    try { card.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     // 布局切换会重置 z-index，这里在自由布局生效后再提到最上层。
     raiseWindowCard(card);
     const grid = $('#grid');
@@ -3486,6 +3540,7 @@
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) {
         moved = true;
+        ev.preventDefault();
         card.classList.add('win-dragging');
         document.body.classList.add('win-busy');
       }
@@ -3517,6 +3572,7 @@
     const w = freeWidget(card.dataset.id);
     if (!w || w.pinned) return;
     e.preventDefault();
+    try { card.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     raiseWindowCard(card);
     const gridRect = $('#grid').getBoundingClientRect();
     const rect = card.getBoundingClientRect();
@@ -3570,61 +3626,39 @@
   function startWindowMove(e, card) {
     if (e.button !== 0) return;
     if (card.dataset.pinned === '1') return;
-    // 网格布局是“自动排布”，卡片被相邻卡片占满时碰撞检测会拒绝移动，
-    // 表现就是“怎么拖都不动”。第一次拖动时转成自由窗口布局，保留当前
-    // 像素位置，之后就可以像桌面窗口一样任意拖动/缩放/重叠。
-    if (state.config?.layoutMode !== 'free') {
-      setLayoutMode('free');
-      toast('已切换为自由窗口布局，可拖动和缩放卡片');
-      startFreeWindowMove(e, card);
-      return;
-    }
     if (state.config?.layoutMode === 'free') {
       startFreeWindowMove(e, card);
       return;
     }
-    e.preventDefault();
-    const m = gridMetrics();
-    const start = {
-      x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
-      w: intOr(card.dataset.w, 1), h: intOr(card.dataset.h, WIN_MIN_H),
-    };
-    const rect = card.getBoundingClientRect();
-    const offX = e.clientX - rect.left;
-    const offY = e.clientY - rect.top;
+    // 网格布局下不要一按下就切换自由布局：那会让卡片在双击的第一下
+    // 就跳位，第二次点击落空，dblclick 永远触发不了。等指针真正移动
+    // 超过阈值再切换，单击/双击都保持原样。
     const sx = e.clientX;
     const sy = e.clientY;
     let moved = false;
-    let target = { ...start };
-    let valid = true;
-    card.style.animation = 'none';
-
-    const onMove = (ev) => {
-      const dx = ev.clientX - sx;
-      const dy = ev.clientY - sy;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved) {
-        moved = true;
-        card.classList.add('win-dragging');
-        document.body.classList.add('win-busy');
-      }
-      card.style.transform = `translate(${dx}px, ${dy}px)`;
-      const nx = clamp(Math.round((rect.left + dx - m.left) / (m.colW + m.gap)), 0, Math.max(0, m.cols - start.w));
-      const ny = Math.max(0, Math.round((rect.top + dy - m.top) / (m.rowH + m.rowGap)));
-      target = { ...start, x: nx, y: ny };
-      valid = isRectFree(target, card.dataset.id);
-      showGhost(target, !valid);
-    };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
-      document.body.classList.remove('win-busy');
-      card.classList.remove('win-dragging');
-      card.style.transform = '';
-      hideGhost();
-      if (moved && valid) applyWindowRect(card.dataset.id, target);
     };
+    const onMove = (ev) => {
+      if (moved) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      moved = true;
+      cleanup();
+      ev.preventDefault();
+      setLayoutMode('free');
+      toast('已切换为自由窗口布局，可拖动和缩放卡片');
+      // 从当前指针位置接着拖，避免切换布局时卡片出现一次跳变。
+      startFreeWindowMove({
+        button: 0,
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        pointerId: ev.pointerId,
+        preventDefault: () => {},
+      }, card);
+    };
+    const onUp = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -3644,6 +3678,7 @@
       return;
     }
     e.preventDefault();
+    try { card.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     const m = gridMetrics();
     const start = {
       x: intOr(card.dataset.x, 0), y: intOr(card.dataset.y, 0),
@@ -3696,25 +3731,51 @@
     const grid = $('#grid');
     if (!grid || grid.dataset.winBound) return;
     grid.dataset.winBound = '1';
+    // 用捕获阶段先拿到 pointerdown：第三方插件如果给卡片内容绑了
+    // stopPropagation，冒泡阶段的手势会被它截断，表现就是“拖不动”。
     grid.addEventListener('pointerdown', (e) => {
       if (document.documentElement.dataset.windows !== 'on') return;
       if (e.button !== 0 || e.isPrimary === false) return;
       const card = e.target.closest('.card');
       if (!card) return;
-      if (card.dataset.pinned === '1') return;
-      // 自由布局允许窗口重叠；被压在下面的卡片会连缩放把手都点不到。
-      // 任何一次按下都把它提到最上层，保证拖动/缩放把手始终可命中。
-      raiseWindowCard(card);
       const handle = e.target.closest('.win-handle');
       const head = e.target.closest('.card-head');
       const body = e.target.closest('.card-body');
-      const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], .pl-bar, .pd-seek, .plugin-convert-drop, iframe');
-      if (handle) { startWindowResize(e, card, handle.dataset.dir); return; }
-      if (head && !interactive) { startWindowMove(e, card); return; }
+      const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], video, audio, .pl-bar, .pd-seek, .plugin-convert-drop, iframe');
+      // 钉住的卡片只锁位置，不锁右键菜单；提示一次避免用户以为卡死。
+      if (card.dataset.pinned === '1') {
+        if (handle) toast('卡片已钉住：右键“取消钉住”后可缩放');
+        return;
+      }
+      // 自由布局允许窗口重叠；被压在下面的卡片会连缩放把手都点不到。
+      // 任何一次按下都把它提到最上层，保证拖动/缩放把手始终可命中。
+      raiseWindowCard(card);
+      if (handle) {
+        e.stopPropagation();
+        startWindowResize(e, card, handle.dataset.dir);
+        return;
+      }
+      if (head && !interactive) {
+        e.stopPropagation();
+        startWindowMove(e, card);
+        return;
+      }
       // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
       // 只要不是按钮/输入/链接/进度条等交互元素，就把卡片空白区当作拖动区。
-      if (body && !interactive) startWindowMove(e, card);
-    });
+      if (body && !interactive) {
+        e.stopPropagation();
+        startWindowMove(e, card);
+      }
+    }, true);
+
+    // 双击也用捕获：插件内部的 click/dblclick 处理器不能把“打开内容”吃掉。
+    grid.addEventListener('dblclick', (e) => {
+      if (document.documentElement.dataset.windows !== 'on') return;
+      const card = e.target.closest('.card');
+      if (!card) return;
+      if (e.target.closest('a[href], button, input, select, textarea, .win-handle')) return;
+      openCardTarget(card, e);
+    }, true);
   }
 
 
@@ -3970,6 +4031,57 @@
     return state.presets.find((p) => p.type === type);
   }
 
+  function cardOpenUrl(raw) {
+    const value = String(raw || '').trim();
+    if (!/^https?:\/\//i.test(value)) return '';
+    try { return new URL(value).href; } catch (_) { return ''; }
+  }
+
+  function markCardOpenUrl(card, data, w) {
+    if (!card) return;
+    const candidate = cardOpenUrl(
+      data?.openUrl || data?.homepage || data?.webUrl || data?.targetUrl
+      || w?.options?.openUrl,
+    );
+    if (candidate) card.dataset.openUrl = candidate;
+    else delete card.dataset.openUrl;
+  }
+
+  function firstCardLink(card) {
+    if (!card) return '';
+    const links = [...card.querySelectorAll('[data-body] a[href]')];
+    for (const link of links) {
+      try {
+        const url = new URL(link.getAttribute('href') || '', location.href);
+        if (/^https?:$/i.test(url.protocol)) return url.href;
+      } catch (_) { /* ignore */ }
+    }
+    return '';
+  }
+
+  function openCardTarget(card, event) {
+    const target = event?.target;
+    // 双击链接本身时交给链接的单击/外部链接拦截处理，避免打开两次。
+    if (target?.closest?.('a[href], button, input, select, textarea, .win-handle')) return false;
+    const url = cardOpenUrl(card?.dataset.openUrl) || firstCardLink(card);
+    if (!url) {
+      // 没配链接的组件（尤其 jsplugin）也让双击有明确反馈：打开设置，
+      // 用户可以在「双击打开地址」里补 URL。避免双击像坏掉一样无响应。
+      const id = card?.dataset?.id;
+      if (id) {
+        openEditModal(id);
+        toast('该组件未配置链接，已打开设置');
+        return true;
+      }
+      return false;
+    }
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    if (isWallpaperMode()) void openExternalFromWallpaper(url);
+    else window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+
   function buildCard(w) {
     const el = document.createElement('section');
     el.className = `card size-${w.size || 'medium'}`;
@@ -4018,6 +4130,7 @@
       bindPlayers(body);
       bindPluginActions(body);
       bindConverters(body, w);
+      markCardOpenUrl(card, null, w);
       setDot(dot, 'ok');
       state.updatedAt = Date.now();
       refreshStatus(false);
@@ -4031,6 +4144,7 @@
       bindPlayers(body);
       bindPluginActions(body);
       bindConverters(body, w);
+      markCardOpenUrl(card, data, w);
       setDot(dot, 'ok');
     } catch (err) {
       body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
@@ -5352,7 +5466,7 @@
   function syncDockProgress(st) {
     if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
     const dur = audioDurationOf(st);
-    const cur = Number(st.audio.currentTime) || 0;
+    const cur = playerLyricPosition(st);
     const fill = dockEl.querySelector('[data-pd-fill]');
     const curEl = dockEl.querySelector('[data-pd-cur]');
     const durEl = dockEl.querySelector('[data-pd-dur]');
@@ -5382,6 +5496,9 @@
     const dur = audioDurationOf(st);
     if (!dur) return false;
     const next = clamp(Number(seconds) || 0, 0, Math.max(0, dur - 0.05));
+    // 远程音频在 CEF 里 currentTime 可能过一会儿才真正跳到目标；歌词和
+    // 进度条先按目标时间走，并保留 8 秒守卫，避免回跳到旧行。
+    st.lyricSeek = { seconds: next, at: performance.now(), until: performance.now() + 8000 };
     try { st.audio.currentTime = next; } catch (_) { return false; }
     syncProgress(st);
     // 不等 seeking/seeked：CEF 远程音频可能不派发这些事件，主动让歌词
@@ -5395,6 +5512,22 @@
     return true;
   }
 
+  // 拖动过程中只更新“预览位置”，不要每个 pointermove 都去改远程音频
+  // currentTime——那会把 CEF/远程音频的 seek 队列打满，松手后要等很久
+  // 才追到目标。真正的 seek 只在 pointerup/click 提交一次。
+  function previewAudioSeek(st, seconds) {
+    if (!st) return false;
+    const dur = audioDurationOf(st);
+    if (!dur) return false;
+    const next = clamp(Number(seconds) || 0, 0, Math.max(0, dur - 0.05));
+    st.lyricSeek = { seconds: next, at: performance.now(), until: performance.now() + 8000 };
+    syncProgress(st);
+    if (lyricInst) {
+      try { lyricInst.refresh(); } catch (_) { /* ignore */ }
+    }
+    return true;
+  }
+
   function bindSeekBar(el, stRef) {
     if (!el || el.dataset.seekBound === '1') return;
     const getSt = () => (typeof stRef === 'function' ? stRef() : stRef);
@@ -5402,18 +5535,21 @@
     el.style.touchAction = 'none';
     let dragging = false;
     let lastPointer = 0;
-    const apply = (event) => {
+    const apply = (event, commit) => {
       const st = getSt();
       if (!st) return;
       const rect = el.getBoundingClientRect();
       if (!rect.width) return;
       const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1);
       const dur = audioDurationOf(st);
-      if (dur) seekAudioTo(st, ratio * dur);
+      if (!dur) return;
+      const seconds = ratio * dur;
+      if (commit) seekAudioTo(st, seconds);
+      else previewAudioSeek(st, seconds);
     };
     const move = (event) => {
       if (!dragging) return;
-      apply(event);
+      apply(event, false);
       event.preventDefault();
     };
     const end = (event) => {
@@ -5424,14 +5560,14 @@
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       try { el.releasePointerCapture(event.pointerId); } catch (_) { /* ignore */ }
-      apply(event);
+      apply(event, true);
     };
     el.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       dragging = true;
       lastPointer = Date.now();
       try { el.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
-      apply(event);
+      apply(event, false);
       event.preventDefault();
       event.stopPropagation();
       window.addEventListener('pointermove', move, { passive: false });
@@ -5440,7 +5576,7 @@
     });
     el.addEventListener('click', (event) => {
       // 旧 CEF 可能只有 click；pointerdown 已经处理时用时间戳跳过重复跳转。
-      if (Date.now() - lastPointer > 450) apply(event);
+      if (Date.now() - lastPointer > 450) apply(event, true);
     });
   }
 
@@ -5598,6 +5734,24 @@
   // 统一歌词同步：不依赖 Lyrica 的 play/seeked 启动时机 也不使用 10ms/120ms
   // 定时器 播放时用 10fps 的 rAF 检查行号 暂停时只靠 timeupdate/seeked
   // 全屏切换/窗口缩放会改变可视高度 必须重新居中 否则行号变了但滚动位置还是旧的
+  function playerLyricPosition(st) {
+    const hint = st && st.lyricSeek;
+    const audio = st && st.audio;
+    const actual = Math.max(0, Number(audio?.currentTime) || 0);
+    if (!hint) return actual;
+    const target = Math.max(0, Number(hint.seconds) || 0);
+    const now = performance.now();
+    const close = Math.abs(actual - target) < 1.2;
+    const expired = now >= Number(hint.until || hint.at + 1600);
+    if (close || expired) {
+      st.lyricSeek = null;
+      return actual;
+    }
+    // 还没追上目标时，按目标时间 + 已过去的播放时间推进；暂停则停在目标。
+    const age = Math.max(0, (now - Number(hint.at || now)) / 1000);
+    return target + (audio && !audio.paused ? age : 0);
+  }
+
   function renderDockLyricLines(box, rawLines, st) {
     const lines = rawLines.slice().sort((a, b) => a.time - b.time);
     const bilingual = lines.some((line) => line.trans);
@@ -5616,7 +5770,7 @@
 
     const scrollToActive = (forceScroll = false) => {
       if (disposed) return;
-      const current = Math.max(0, Number(st.audio.currentTime) || 0);
+      const current = playerLyricPosition(st);
       const idx = lyricIndexAt(lines, current);
       if (idx === active && !forceScroll) return;
       active = idx;
@@ -5735,8 +5889,36 @@
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
     let tlrc = String(t.tlrc || '').trim();
+    if (!lrc && !t.lyricsTried && t.name && window.MypageLyrics?.findLyrics) {
+      // companion 代理同时覆盖 LRCLIB 和网易云，CEF 里走本机 HTTP 不会
+      // 被 CORS 拦；没有 companion 时引擎自动直连 LRCLIB。
+      try { window.MypageLyricsProxy = companionEndpoint('/lyrics') || ''; } catch (_) { /* ignore */ }
+      if (empty) { empty.textContent = '正在匹配歌词…'; empty.hidden = false; }
+      try {
+        const hit = await window.MypageLyrics.findLyrics(t.name, t.artist || '', audioDurationOf(st));
+        if (seq !== lyricSeq) return;
+        t.lyricsTried = true;
+        if (hit && hit.syncedLyrics) {
+          t.lrc = hit.syncedLyrics;
+          t.lyricsSource = hit.source || 'LRCLIB';
+          lrc = String(hit.syncedLyrics).trim();
+        } else if (hit && hit.instrumental) {
+          t.lyricsInstrumental = true;
+        }
+      } catch (_) {
+        if (seq === lyricSeq) {
+          // 网络/companion 临时不可用时不要永久标记“已尝试”，
+          // 用户重新展开歌词时还能再匹配一次。
+          t.lyricsTried = false;
+          if (empty) { empty.textContent = '歌词服务未连接，收起后重试'; empty.hidden = false; }
+        }
+      }
+    }
     if (!lrc) {
-      if (empty) { empty.textContent = '未匹配到歌曲'; empty.hidden = false; }
+      if (empty) {
+        empty.textContent = t.lyricsInstrumental ? '纯音乐 请欣赏' : '未匹配到歌曲';
+        empty.hidden = false;
+      }
       return;
     }
     if (/^https?:\/\//i.test(lrc)) {
@@ -5812,6 +5994,7 @@
     const i = ((index % st.tracks.length) + st.tracks.length) % st.tracks.length;
     st.index = i;
     const t = st.tracks[i];
+    st.lyricSeek = null;
     st.audio.src = t.url;
     syncPlayer(st);
     syncProgress(st);
@@ -5874,7 +6057,7 @@
     const el = st.el;
     if (!el) return;
     const dur = audioDurationOf(st);
-    const cur = Number(st.audio.currentTime) || 0;
+    const cur = playerLyricPosition(st);
     const fill = el.querySelector('[data-pl-fill]');
     const curEl = el.querySelector('[data-pl-cur]');
     const durEl = el.querySelector('[data-pl-dur]');
@@ -7229,6 +7412,36 @@
         syncBackgroundFields();
         applyBackground();
         persistSoon();
+      });
+    }
+    const bgScene = $('#cfgBgScene');
+    if (bgScene) {
+      bgScene.addEventListener('change', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.scene = e.target.value === 'earth' ? 'earth' : 'blackhole';
+        state.config.background.mode = 'scene';
+        state.config.background.source = 'url';
+        state.bgAppliedKey = '';
+        applyBackground();
+        persistSoon();
+      });
+    }
+    const sceneAudio = $('#cfgBgSceneAudio');
+    if (sceneAudio) {
+      sceneAudio.addEventListener('change', (e) => {
+        state.config.background = state.config.background || {};
+        state.config.background.sceneAudio = Boolean(e.target.checked);
+        state.config.background.mode = 'scene';
+        state.config.background.source = 'url';
+        state.bgAppliedKey = '';
+        applyBackground();
+        persistSoon();
+      });
+    }
+    const sceneDemoBtn = $('#sceneDemoBtn');
+    if (sceneDemoBtn) {
+      sceneDemoBtn.addEventListener('click', () => {
+        try { window.open('./scene-demo.html', '_blank', 'noopener'); } catch (_) { /* ignore */ }
       });
     }
     const bgUrl = $('#cfgBgUrl');
