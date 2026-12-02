@@ -42,6 +42,8 @@ for (const rel of [
   'wallpaper_mypage/companion/main.go',
   'wallpaper_mypage/companion/library.go',
   'wallpaper_mypage/companion/webm.go',
+  'wallpaper_mypage/companion/convert.go',
+  'wallpaper_mypage/companion/convert_test.go',
   'wallpaper_mypage/companion/gui_windows.go',
   'wallpaper_mypage/companion/gui_other.go',
   'wallpaper_mypage/companion/list-shortcuts.ps1',
