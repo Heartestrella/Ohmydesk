@@ -23,9 +23,20 @@
 
 ```bash
 node scripts/check-plugins.mjs
+node scripts/test-plugins.mjs
 node scripts/check-wallpaper.mjs
 node scripts/build-wallpaper.mjs
 ```
+
+`test-plugins.mjs` 会逐个加载 `static/plugins/*.js`，检查插件导出、设置字段、`settingsHtml` / `html` 视图的 CEF 风险，并用 mock `ctx` 执行一次 `run()`：
+
+```bash
+npm run test:plugins          # 契约 + 设置 + 运行时冒烟
+npm run test:plugins:strict   # 警告也按失败处理
+node scripts/test-plugins.mjs --filter=market
+```
+
+它不能替代 Windows 实机验证：`Aw Snap! Crashpad_NotConnectedToHandler` 这类 CEF renderer 原生崩溃和外部 API 字段变化，仍需在 Wallpaper Engine 里实际打开插件设置、执行一次插件来确认。
 
 需要 Node 18+ 和 Go 1.23+。构建产物：
 

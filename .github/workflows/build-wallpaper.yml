@@ -27,6 +27,9 @@ jobs:
       - name: Static checks
         run: node scripts/check-wallpaper.mjs
 
+      - name: Plugin tests
+        run: npm run test:plugins
+
       - name: Build local import zip
         run: node scripts/build-wallpaper.mjs
 
