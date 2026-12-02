@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.4.1"
+const version = "0.4.2"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -65,6 +65,9 @@ type Server struct {
 	wallpaperSnapshot WallpaperSnapshot
 	wallpaperLoading  bool
 	wallpaperLastLoad time.Time
+
+	convertMu   sync.Mutex
+	convertJobs map[string]*convertJob
 }
 
 func main() {
@@ -149,6 +152,7 @@ func newServer(addr, token string) *Server {
 		wallpaperSnapshot: WallpaperSnapshot{
 			Items: []WallpaperItem{},
 		},
+		convertJobs: map[string]*convertJob{},
 	}
 }
 
@@ -166,6 +170,9 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/clipboard", s.handleClipboard)
 	mux.HandleFunc("/sysinfo", s.handleSysInfo)
 	mux.HandleFunc("/media-file", s.handleMediaFile)
+	mux.HandleFunc("/convert", s.handleConvertStart)
+	mux.HandleFunc("/convert/status", s.handleConvertStatus)
+	mux.HandleFunc("/convert/file", s.handleConvertFile)
 	return s.cors(mux)
 }
 

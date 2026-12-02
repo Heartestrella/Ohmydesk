@@ -44,12 +44,12 @@ var (
 	pEnableWindow          = user32.NewProc("EnableWindow")
 	pLoadCursorW           = user32.NewProc("LoadCursorW")
 	pLoadIconW             = user32.NewProc("LoadIconW")
-	pGetModuleHandleW      = user32.NewProc("GetModuleHandleW")
+	pGetModuleHandleW      = syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW")
 	pAdjustWindowRectEx    = user32.NewProc("AdjustWindowRectEx")
 	pSetProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
 	pGetDC                 = user32.NewProc("GetDC")
 	pReleaseDC             = user32.NewProc("ReleaseDC")
-	pGetDeviceCaps         = user32.NewProc("GetDeviceCaps")
+	pGetDeviceCaps         = gdi32.NewProc("GetDeviceCaps")
 	pDragAcceptFiles       = shell32.NewProc("DragAcceptFiles")
 	pDragQueryFileW        = shell32.NewProc("DragQueryFileW")
 	pDragFinish            = shell32.NewProc("DragFinish")
@@ -69,9 +69,9 @@ var (
 	pSetBkMode             = gdi32.NewProc("SetBkMode")
 	pSetTextColor          = gdi32.NewProc("SetTextColor")
 	pCreateFontW           = gdi32.NewProc("CreateFontW")
-	pDrawTextW             = gdi32.NewProc("DrawTextW")
+	pDrawTextW             = user32.NewProc("DrawTextW")
 	pRoundRect             = gdi32.NewProc("RoundRect")
-	pFillRect              = gdi32.NewProc("FillRect")
+	pFillRect              = user32.NewProc("FillRect")
 	pGetStockObject        = gdi32.NewProc("GetStockObject")
 	pCreateCompatibleDC    = gdi32.NewProc("CreateCompatibleDC")
 	pCreateCompatibleBmp   = gdi32.NewProc("CreateCompatibleBitmap")
@@ -327,17 +327,17 @@ func (g *companionGUI) layout() (client rect, header, service, convert, drop, co
 	}
 	m := g.sc(24)
 	header = rectOf(m, g.sc(20), w-m*2, g.sc(54))
-	service = rectOf(m, g.sc(84), w-m*2, g.sc(108))
-	convert = rectOf(m, g.sc(204), w-m*2, g.sc(380))
+	service = rectOf(m, g.sc(84), w-m*2, g.sc(118))
+	convert = rectOf(m, g.sc(216), w-m*2, g.sc(122))
 	copyBtn = rectOf(int(service.Right)-g.sc(132), int(service.Top)+g.sc(14), g.sc(116), g.sc(30))
-	drop = rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(56), int(convert.Right-convert.Left)-g.sc(32), g.sc(66))
-	qy := int(convert.Top) + g.sc(188)
-	qHigh = rectOf(int(convert.Left)+g.sc(16), qy, g.sc(76), g.sc(28))
-	qMid = rectOf(int(convert.Left)+g.sc(100), qy, g.sc(76), g.sc(28))
-	qLow = rectOf(int(convert.Left)+g.sc(184), qy, g.sc(76), g.sc(28))
-	progress = rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(270), int(convert.Right-convert.Left)-g.sc(32), g.sc(8))
-	convertBtn = rectOf(int(convert.Left)+g.sc(16), int(convert.Bottom)-g.sc(46), g.sc(142), g.sc(34))
-	folderBtn = rectOf(int(convert.Left)+g.sc(168), int(convert.Bottom)-g.sc(46), g.sc(132), g.sc(34))
+	// 转换 UI 已移到网页插件；这里保留空矩形，避免旧绘制/事件代码误命中。
+	drop = rect{}
+	qHigh = rect{}
+	qMid = rect{}
+	qLow = rect{}
+	convertBtn = rect{}
+	folderBtn = rect{}
+	progress = rect{}
 	return
 }
 
@@ -377,22 +377,9 @@ func (g *companionGUI) addButton(id int, text string, r rect, primary bool) {
 }
 
 func (g *companionGUI) createButtons() {
-	_, _, _, convert, _, copyBtn, qHigh, qMid, qLow, convertBtn, folderBtn, _ := g.layout()
+	_, _, _, _, _, copyBtn, _, _, _, _, _, _ := g.layout()
 	g.buttons = map[int]*guiButton{}
 	g.addButton(idCopy, "复制地址", copyBtn, false)
-	g.addButton(idQHigh, "高清 28", qHigh, false)
-	g.addButton(idQMid, "均衡 34", qMid, false)
-	g.addButton(idQLow, "小体积 40", qLow, false)
-	autoBtn := rectOf(int(qLow.Right)+g.sc(8), int(qLow.Top), g.sc(116), g.sc(28))
-	g.addButton(idAuto, "自动转码：开", autoBtn, false)
-	g.addButton(idFormat, "格式：WebM", g.formatRect(), false)
-	g.addButton(idGPU, "GPU：自动", g.gpuRect(), false)
-	g.addButton(idConvert, "开始转换", convertBtn, true)
-	g.addButton(idFolder, "打开输出目录", folderBtn, false)
-	// 选择文件由拖放区点击触发；也提供显式按钮，避免用户不知道可以点。
-	dropX := int(convert.Left) + g.sc(16) + int(dropWidth(g)) - g.sc(108)
-	dropY := int(convert.Top) + g.sc(70)
-	g.addButton(idChoose, "选择视频", rectOf(dropX, dropY, g.sc(96), g.sc(30)), false)
 	g.updateButtons()
 }
 
@@ -429,16 +416,16 @@ func (g *companionGUI) updateButtons() {
 	}
 	if btn := g.buttons[idConvert]; btn != nil {
 		if st.busy {
-			btn.text = "转码中…"
+			btn.text = "转换中…"
 		} else {
-			btn.text = "开始转码"
+			btn.text = "开始转换"
 		}
 	}
 	if btn := g.buttons[idAuto]; btn != nil {
 		if st.auto {
-			btn.text = "自动转码：开"
+			btn.text = "自动转换：开"
 		} else {
-			btn.text = "自动转码：关"
+			btn.text = "自动转换：关"
 		}
 	}
 	if btn := g.buttons[idFormat]; btn != nil {
@@ -736,9 +723,9 @@ func (g *companionGUI) handleCommand(id int) {
 		g.setState(func(s *guiState) {
 			s.auto = !s.auto
 			if s.auto {
-				s.status = "自动转码已开启 · 选择视频后立即开始"
+				s.status = "自动转换已开启 · 选择视频后立即开始"
 			} else {
-				s.status = "自动转码已关闭 · 选择后点「开始转换」"
+				s.status = "自动转换已关闭 · 选择后点「开始转换」"
 			}
 		})
 		g.updateButtons()
@@ -857,7 +844,7 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 	pFillRect.Call(uintptr(hdc), uintptr(unsafe.Pointer(&client)), brush)
 	pDeleteObject.Call(brush)
 
-	_, _, service, convert, drop, _, qHigh, qMid, qLow, _, _, progress := g.layout()
+	_, _, service, convert, _, _, _, _, _, _, _, _ := g.layout()
 	// 顶部品牌
 	g.fillRound(hdc, rectOf(g.sc(24), g.sc(20), g.sc(40), g.sc(40)), 12, colAccent, colAccent)
 	g.text(hdc, "M", rectOf(g.sc(24), g.sc(24), g.sc(40), g.sc(36)), g.fontTitle, colDark, dtCenter|dtVCenter|dtSingleLine)
@@ -871,78 +858,24 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 	g.text(hdc, addr, rectOf(int(service.Left)+g.sc(16), int(service.Top)+g.sc(28), g.sc(460), g.sc(24)), g.fontMono, colText, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	g.text(hdc, "?token=••••••••  ·  仅监听本机回环", rectOf(int(service.Left)+g.sc(16), int(service.Top)+g.sc(50), g.sc(460), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
 	g.text(hdc, "●", rectOf(int(service.Left)+g.sc(16), int(service.Top)+g.sc(72), g.sc(12), g.sc(16)), g.fontSmall, colGreen, dtLeft|dtVCenter|dtSingleLine)
-	g.text(hdc, fmt.Sprintf("运行中  ·  %d 个快捷方式  ·  媒体键 / 剪贴板 / 系统信息 / 壁纸库", g.shortcutCount()),
+	g.text(hdc, fmt.Sprintf("运行中  ·  %d 个快捷方式  ·  媒体键 / 剪贴板 / 系统信息 / 壁纸库 / 格式转换 API", g.shortcutCount()),
 		rectOf(int(service.Left)+g.sc(30), int(service.Top)+g.sc(71), g.sc(520), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
-	// 转换面板
+	// 转换 UI 在网页插件里；这里只说明后端能力，不再放拖放区和转换按钮。
 	g.fillRound(hdc, convert, 12, colPanel, colBorder)
-	g.text(hdc, "格式转换", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(10), g.sc(180), g.sc(24)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
-	g.text(hdc, "ffmpeg · 全格式 · 自动 GPU", rectOf(int(convert.Left)+g.sc(180), int(convert.Top)+g.sc(13), g.sc(300), g.sc(18)), g.fontSmall, colAccent, dtLeft|dtVCenter|dtSingleLine)
-	ff := "未找到 ffmpeg.exe · 放到 companion 同目录或 PATH"
+	g.text(hdc, "格式转换 · 网页插件", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(10), g.sc(280), g.sc(22)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "在壁纸设置 → 插件安装「格式转换」", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(38), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colAccent, dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "安装后把视频 / 音频 / 图片拖进卡片，选择格式并查看进度。", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(58), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	ff := "未找到 ffmpeg.exe · 放到 companion 同目录或 PATH 后重启"
 	ffColor := colDanger
 	if g.ffmpeg != "" {
-		ff = "ffmpeg · " + g.ffmpeg + "  ·  " + g.gpu.Summary()
+		ff = "后端 · " + g.ffmpeg + "  ·  " + g.gpu.Summary()
 		ffColor = colMuted
 	}
-	g.text(hdc, ff, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(33), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, ffColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-
-	// 拖放区
-	g.dashedRound(hdc, drop, 10, colPanel2, colBorder)
-	g.text(hdc, "把媒体文件拖到这里", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(12), int(drop.Right-drop.Left)-g.sc(120), g.sc(22)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
-	g.text(hdc, "MP4 / MKV / MP3 / 图片… 或点击选择文件", rectOf(int(drop.Left)+g.sc(14), int(drop.Top)+g.sc(34), int(drop.Right-drop.Left)-g.sc(120), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-
-	st := g.snapshot()
-	inText := "输入 · 尚未选择媒体文件"
-	outText := "输出 · 自动生成同名 ." + strings.ToLower(g.format)
-	if st.file != "" {
-		inText = "输入 · " + filepath.Base(st.file)
-		outText = "输出 · " + st.output
-	}
-	g.text(hdc, inText, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(128), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colText, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	g.text(hdc, outText, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(146), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	g.text(hdc, "画质 / 体积（CRF 越小画质越高）", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(168), g.sc(360), g.sc(16)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	_ = qHigh
-	_ = qMid
-	_ = qLow
-
-	// 进度条
-	g.fillRound(hdc, progress, 4, colPanel2, colBorder)
-	if st.progress > 0 {
-		pw := int(float64(progress.Right-progress.Left) * st.progress)
-		if pw > 0 {
-			g.fillRound(hdc, rect{progress.Left, progress.Top, progress.Left + int32(pw), progress.Bottom}, 4, colAccent, colAccent)
-		}
-	} else if st.busy {
-		span := g.sc(46)
-		maxW := int(progress.Right - progress.Left)
-		x := (g.spin * g.sc(9)) % (maxW + span)
-		left := int(progress.Left) + x - span
-		right := left + span
-		if left < int(progress.Left) {
-			left = int(progress.Left)
-		}
-		if right > int(progress.Right) {
-			right = int(progress.Right)
-		}
-		if right > left {
-			g.fillRound(hdc, rect{int32(left), progress.Top, int32(right), progress.Bottom}, 4, colAccent, colAccent)
-		}
-	}
-	status := st.status
-	if status == "" {
-		status = "等待选择媒体文件"
-	}
-	statusColor := colMuted
-	if st.lastErr != "" {
-		statusColor = colDanger
-	}
-	if strings.HasPrefix(status, "完成") {
-		statusColor = colGreen
-	}
-	g.text(hdc, status, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(284), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, statusColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	g.text(hdc, ff, rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(84), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, ffColor, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	// 底部
-	g.text(hdc, "原生 Win32 GUI · 不使用 WebView / 浏览器 · 格式转换在本机完成", rectOf(g.sc(24), int(client.Bottom)-g.sc(22), int(client.Right)-g.sc(48), g.sc(16)), g.fontSmall, rgb(91, 103, 120), dtLeft|dtVCenter|dtSingleLine)
+	g.text(hdc, "原生 Win32 GUI · 只做本机后端 · 转换界面在壁纸网页里", rectOf(g.sc(24), int(client.Bottom)-g.sc(22), int(client.Right)-g.sc(48), g.sc(16)), g.fontSmall, rgb(91, 103, 120), dtLeft|dtVCenter|dtSingleLine)
 }
 
 func (g *companionGUI) handleDrawItem(lparam uintptr) uintptr {
@@ -970,7 +903,7 @@ func (g *companionGUI) clickDrop(x, y int) {
 
 func (g *companionGUI) handleClose() {
 	if g.snapshot().busy {
-		r, _, _ := pMessageBoxW.Call(uintptr(g.hwnd), u16("正在转码，确定要退出并终止 ffmpeg 吗？"), u16("wallpaper_mypage companion"), mbYesNo|mbIconQuestion)
+		r, _, _ := pMessageBoxW.Call(uintptr(g.hwnd), u16("正在转换，确定要退出并终止 ffmpeg 吗？"), u16("wallpaper_mypage companion"), mbYesNo|mbIconQuestion)
 		if int(r) != idYes {
 			return
 		}
@@ -1035,12 +968,12 @@ func guiWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmAppDone:
 		st := g.snapshot()
-		g.message("转码完成", "已生成："+st.output, mbOK|mbIconInformation)
+		g.message("转换完成", "已生成："+st.output, mbOK|mbIconInformation)
 		g.updateButtons()
 		return 0
 	case wmAppFailed:
 		st := g.snapshot()
-		g.message("转码失败", st.lastErr, mbOK|mbIconError)
+		g.message("转换失败", st.lastErr, mbOK|mbIconError)
 		g.updateButtons()
 		return 0
 	case wmClose:
@@ -1104,7 +1037,7 @@ func runGUI(s *Server) error {
 		return fmt.Errorf("RegisterClassExW 失败：%v", err)
 	}
 	style := uintptr(wsOverlapped | wsCaption | wsSysMenu | wsMinimizeBox | wsClipChildren)
-	wr := rect{0, 0, int32(g.sc(780)), int32(g.sc(650))}
+	wr := rect{0, 0, int32(g.sc(720)), int32(g.sc(376))}
 	pAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&wr)), style, 0, 0)
 	hwnd, _, err := pCreateWindowExW.Call(
 		0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), style,
@@ -1128,7 +1061,7 @@ func runGUI(s *Server) error {
 	g.fontButton = g.createFont(12, 600, "Microsoft YaHei UI")
 	g.fontMono = g.createFont(12, 400, "Consolas")
 	g.createButtons()
-	pDragAcceptFiles.Call(hwnd, 1)
+	pDragAcceptFiles.Call(hwnd, 0)
 	pShowWindow.Call(hwnd, swShow)
 	pUpdateWindow.Call(hwnd)
 	g.timer, _, _ = pSetTimer.Call(hwnd, 1, 120, 0)

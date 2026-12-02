@@ -56,7 +56,7 @@ if (-not $NoCompanion) {
   $companion = Join-Path $dest 'companion\wallpaper_mypage-companion.exe'
   if (Test-Path -LiteralPath $companion) {
     Write-Host '启动 companion（原生窗口里可复制带 token 的地址）...'
-    Start-Process -FilePath $companion -WorkingDirectory (Split-Path -Parent $companion)
+    Start-Process -FilePath $companion -ArgumentList '-token','gh039test' -WorkingDirectory (Split-Path -Parent $companion)
   } else {
     Write-Warning '没有找到 companion\wallpaper_mypage-companion.exe，桌面快捷方式 Dock 将不可用。'
   }

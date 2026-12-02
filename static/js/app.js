@@ -182,6 +182,7 @@
     wallpaperFormsReady: false,
     wpKeyboardEl: null,
     wpKeyboardTarget: null,
+    converterJobs: new Map(),
   };
 
   let confirmResolver = null;
@@ -3546,6 +3547,7 @@
       body.innerHTML = renderByType(w, null);
       bindPlayers(body);
       bindPluginActions(body);
+      bindConverters(body, w);
       setDot(dot, 'ok');
       state.updatedAt = Date.now();
       refreshStatus(false);
@@ -3558,6 +3560,7 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
+      bindConverters(body, w);
       setDot(dot, 'ok');
     } catch (err) {
       body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
@@ -3949,12 +3952,57 @@
       </div>`;
   }
 
-  function renderPlugin(d) {
+  function renderConverter(d, w) {
+    const endpoint = companionEndpoint('/convert');
+    const statusEndpoint = companionEndpoint('/convert/status');
+    const fileEndpoint = companionEndpoint('/convert/file');
+    if (!endpoint) {
+      return `<div class="converter-plugin"><div class="converter-empty"><b>还没有连接 companion</b><span>先在「设置 → 背景」或壁纸属性里填写 companion 地址（带 token），再刷新本页。</span></div></div>`;
+    }
+    const formats = Array.isArray(d && d.formats) && d.formats.length
+      ? d.formats.filter((f) => f && f.value)
+      : [{ value: 'webm', label: 'WebM · VP9 / Opus' }];
+    const current = formats.some((f) => f.value === (d && d.format)) ? d.format : formats[0].value;
+    const crf = Number.isFinite(Number(d && d.crf)) ? Number(d.crf) : 34;
+    return `
+      <div class="converter-plugin" data-converter
+        data-convert-endpoint="${esc(endpoint)}"
+        data-convert-status="${esc(statusEndpoint)}"
+        data-convert-file="${esc(fileEndpoint)}"
+        data-convert-crf="${crf}">
+        <div class="converter-drop" data-converter-drop tabindex="0" role="button" aria-label="拖入媒体文件">
+          <input type="file" data-converter-input hidden
+            accept="video/*,audio/*,image/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.wmv,.flv,.ts,.mp3,.wav,.flac,.m4a,.ogg,.opus,.png,.jpg,.jpeg,.webp,.gif">
+          <span class="converter-drop-icon">⇄</span>
+          <span class="converter-drop-title">拖入文件，或点击选择</span>
+          <span class="converter-drop-hint">视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理</span>
+          <span class="converter-file" data-converter-file-label>尚未选择文件</span>
+        </div>
+        <div class="converter-row">
+          <label class="converter-field"><span>输出格式</span>
+            <select data-converter-format>
+              ${formats.map((f) => `<option value="${esc(f.value)}"${f.value === current ? ' selected' : ''}>${esc(f.label || f.value)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="converter-check"><input type="checkbox" data-converter-gpu ${d && d.gpu === false ? '' : 'checked'}><span>允许 GPU 编码</span></label>
+        </div>
+        <div class="converter-actions">
+          <button type="button" class="btn primary" data-converter-start disabled>开始转换</button>
+          <button type="button" class="btn tiny" data-converter-reset hidden>重新选择</button>
+          <a class="btn tiny converter-download" data-converter-download hidden target="_blank" rel="noopener noreferrer">下载结果</a>
+        </div>
+        <div class="converter-progress" data-converter-progress hidden><i data-converter-bar style="width:0%"></i></div>
+        <div class="converter-status" data-converter-status>等待选择文件</div>
+      </div>`;
+  }
+
+  function renderPlugin(d, w) {
     if (!d) return '';
-    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html'].includes(d.view)
+    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html', 'converter'].includes(d.view)
       ? d.view
-      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.html ? 'html' : d.text ? 'text' : 'raw');
+      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.converter ? 'converter' : d.html ? 'html' : d.text ? 'text' : 'raw');
     const foot = pluginActionsBar(d) + pluginFoot(d);
+    if (view === 'converter') return renderConverter(d, w) + foot;
     if (view === 'kv') {
       let vals = Array.isArray(d.values) ? d.values : [];
       if (!vals.length) {
@@ -4063,11 +4111,214 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
+      bindConverters(body, w);
     } catch (err) {
       toast(err.message || '操作失败', 'err');
     } finally {
       body.classList.remove('busy');
     }
+  }
+
+  function converterBytes(n) {
+    const v = Number(n) || 0;
+    if (v < 1024) return `${v} B`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+    if (v < 1024 * 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB`;
+    return `${(v / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+
+  function converterSetStatus(box, progress, text, isError) {
+    const wrap = $('[data-converter-progress]', box);
+    const bar = $('[data-converter-bar]', box);
+    const status = $('[data-converter-status]', box);
+    if (wrap) wrap.hidden = false;
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, progress * 100)).toFixed(1)}%`;
+    if (status) {
+      status.textContent = text || '';
+      status.classList.toggle('err', Boolean(isError));
+      status.classList.toggle('ok', !isError && progress >= 1);
+    }
+  }
+
+  function converterPick(box, file) {
+    if (!box || !file) return;
+    box._converterFile = file;
+    const label = $('[data-converter-file-label]', box);
+    if (label) label.textContent = `${file.name} · ${converterBytes(file.size)}`;
+    const start = $('[data-converter-start]', box);
+    if (start) start.disabled = false;
+    const reset = $('[data-converter-reset]', box);
+    if (reset) reset.hidden = false;
+    const download = $('[data-converter-download]', box);
+    if (download) download.hidden = true;
+    converterSetStatus(box, 0, '已选择文件，点击开始转换');
+  }
+
+  function bindConverters(root, w) {
+    root.querySelectorAll('[data-converter]').forEach((box) => {
+      if (box.dataset.converterBound === '1') return;
+      box.dataset.converterBound = '1';
+      const drop = $('[data-converter-drop]', box);
+      const input = $('[data-converter-input]', box);
+      const start = $('[data-converter-start]', box);
+      const reset = $('[data-converter-reset]', box);
+      const download = $('[data-converter-download]', box);
+      if (!drop || !input || !start) return;
+
+      const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+      drop.addEventListener('click', (e) => {
+        if (e.target.closest('input,button,a,select')) return;
+        input.click();
+      });
+      drop.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          input.click();
+        }
+      });
+      input.addEventListener('change', () => converterPick(box, input.files && input.files[0]));
+      ['dragenter', 'dragover'].forEach((name) => drop.addEventListener(name, (e) => {
+        stop(e);
+        drop.classList.add('over');
+      }));
+      ['dragleave', 'dragend'].forEach((name) => drop.addEventListener(name, (e) => {
+        stop(e);
+        drop.classList.remove('over');
+      }));
+      drop.addEventListener('drop', (e) => {
+        stop(e);
+        drop.classList.remove('over');
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) converterPick(box, file);
+      });
+      start.addEventListener('click', () => startConverter(box, w));
+      if (reset) reset.addEventListener('click', () => {
+        box._converterFile = null;
+        input.value = '';
+        start.disabled = true;
+        reset.hidden = true;
+        if (download) download.hidden = true;
+        const label = $('[data-converter-file-label]', box);
+        if (label) label.textContent = '尚未选择文件';
+        converterSetStatus(box, 0, '等待选择文件');
+      });
+    });
+  }
+
+  function startConverter(box, w) {
+    const file = box && box._converterFile;
+    if (!file) {
+      toast('先选择要转换的文件', 'err');
+      return;
+    }
+    const start = $('[data-converter-start]', box);
+    const reset = $('[data-converter-reset]', box);
+    const download = $('[data-converter-download]', box);
+    const format = ($('[data-converter-format]', box) || {}).value || 'webm';
+    const gpu = Boolean(($('[data-converter-gpu]', box) || {}).checked);
+    const crf = Number(box.dataset.convertCrf) || 34;
+    const prev = state.converterJobs.get(w.id);
+    if (prev) clearInterval(prev.timer);
+    state.converterJobs.delete(w.id);
+    if (start) start.disabled = true;
+    if (reset) reset.hidden = true;
+    if (download) download.hidden = true;
+    converterSetStatus(box, 0.01, '正在上传…');
+
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('format', format);
+    form.append('crf', String(crf));
+    form.append('gpu', gpu ? '1' : '0');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', box.dataset.convertEndpoint, true);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable || !e.total) return;
+      converterSetStatus(box, 0.02 + (e.loaded / e.total) * 0.28, `正在上传 ${Math.round((e.loaded / e.total) * 100)}%`);
+    };
+    xhr.onerror = () => {
+      converterSetStatus(box, 0, '上传失败：companion 没有响应', true);
+      if (start) start.disabled = false;
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) { /* ignore */ }
+      if (xhr.status < 200 || xhr.status >= 300 || !data || !data.id) {
+        const msg = (data && (data.error || data.message)) || `上传失败（HTTP ${xhr.status}）`;
+        converterSetStatus(box, 0, msg, true);
+        if (start) start.disabled = false;
+        return;
+      }
+      converterSetStatus(box, 0.3, '已上传，ffmpeg 正在处理…');
+      pollConverter(box, w, data.id);
+    };
+    xhr.send(form);
+  }
+
+  function pollConverter(box, w, id) {
+    const statusUrl = new URL(box.dataset.convertStatus);
+    statusUrl.searchParams.set('id', id);
+    const fileUrl = new URL(box.dataset.convertFile);
+    fileUrl.searchParams.set('id', id);
+    let ticking = false;
+    const tick = async () => {
+      if (!document.body.contains(box)) {
+        const cur = state.converterJobs.get(w.id);
+        if (cur && cur.id === id) {
+          clearInterval(cur.timer);
+          state.converterJobs.delete(w.id);
+        }
+        return;
+      }
+      if (ticking) return;
+      ticking = true;
+      try {
+        const res = await fetch(statusUrl.toString(), { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `状态查询失败（HTTP ${res.status}）`);
+        if (data.state === 'done') {
+          const cur = state.converterJobs.get(w.id);
+          if (cur && cur.id === id) clearInterval(cur.timer);
+          state.converterJobs.delete(w.id);
+          converterSetStatus(box, 1, `完成 · ${data.filename || ''}`, false);
+          const start = $('[data-converter-start]', box);
+          const reset = $('[data-converter-reset]', box);
+          const download = $('[data-converter-download]', box);
+          if (start) start.disabled = false;
+          if (reset) reset.hidden = false;
+          if (download) {
+            download.href = fileUrl.toString();
+            download.setAttribute('download', data.filename || 'converted');
+            download.hidden = false;
+          }
+          return;
+        }
+        if (data.state === 'error') {
+          const cur = state.converterJobs.get(w.id);
+          if (cur && cur.id === id) clearInterval(cur.timer);
+          state.converterJobs.delete(w.id);
+          converterSetStatus(box, 0, data.error || '转换失败', true);
+          const start = $('[data-converter-start]', box);
+          if (start) start.disabled = false;
+          return;
+        }
+        const p = Number(data.progress) || 0;
+        converterSetStatus(box, 0.3 + p * 0.7, `${data.stage || '正在转换'} ${Math.round(p * 100)}%`);
+      } catch (err) {
+        const cur = state.converterJobs.get(w.id);
+        if (cur && cur.id === id) clearInterval(cur.timer);
+        state.converterJobs.delete(w.id);
+        converterSetStatus(box, 0, err.message || '转换状态查询失败', true);
+        const start = $('[data-converter-start]', box);
+        if (start) start.disabled = false;
+      } finally {
+        ticking = false;
+      }
+    };
+    const timer = setInterval(tick, 800);
+    state.converterJobs.set(w.id, { timer, id, box });
+    tick();
   }
 
   function pluginFoot(d) {

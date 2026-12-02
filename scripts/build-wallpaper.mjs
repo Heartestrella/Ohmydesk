@@ -65,10 +65,10 @@ function writeInstallGuide() {
 -「歌词组件」可设置独立显示不随组件淡出；开启待机展开后，桌面无操作默认 10 秒，歌词和歌曲信息从底部向上展开，鼠标移动或按键恢复。
 -「性能监控」组件显示 CPU、内存、系统盘、运行时长和壁纸帧率，可在组件设置里逐项开关；CPU 内存磁盘经 companion 的 /sysinfo 读取，帧率来自 Wallpaper Engine API。
 -「任务栏安全区」默认自动读取 Windows 任务栏高度；侧栏、Dock、状态条、播放条、Toast 和设置窗会停在任务栏上方。自动值不合适时可在 外观 → 任务栏安全区 手动调 0–120px。
-- Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可先用 ffmpeg 转成 WebM：
+- Web 壁纸的视频背景只保证 WebM / OGV / OGG；MP4、MOV、MKV 等格式不能直接播放（文件选择器也可能直接过滤掉）。可直接用网页插件「格式转换」转成 WebM，或命令行：
   ffmpeg -i input.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -c:a libopus output.webm
 - 本地路径背景需要 companion 运行：WE 的 CEF 直接播放 file:/// 视频会报 Format error；会自动把本地 WebM/OGV/图片改写成 companion 的 /media-file 流式地址。
-- companion 内置「格式转换」：把 MP4 / MOV / MKV / MP3 / WAV / 图片等拖进窗口，在「格式」菜单选 MP4 / MKV / WebM / MOV / AVI / GIF / MP3 / WAV / FLAC / M4A / OGG / OPUS / PNG / JPG / WebP；自动探测 GPU 硬件编码，失败回退软件编码，不调用浏览器或 WebView。
+- 格式转换是网页内置插件，不在 companion 窗口里：保持 companion 运行，打开 设置 → 插件 → 安装「格式转换」；在壁纸卡片里拖入 MP4 / MOV / MKV / MP3 / WAV / 图片，选择 MP4 / MKV / WebM / MOV / AVI / GIF / MP3 / WAV / FLAC / M4A / OGG / OPUS / PNG / JPG / WebP 即可。转换由 companion 调本机 ffmpeg 完成，带进度和下载，自动探测 GPU 硬件编码，失败回退软件编码。
 
 四、壁纸库快速选择（需要 companion）
 1. 保持 companion 运行，点窗口里的「复制地址」得到带 token 地址。

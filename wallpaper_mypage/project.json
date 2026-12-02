@@ -93,7 +93,7 @@
         "order": 111,
         "text": "助手 Token（可选）",
         "type": "textinput",
-        "value": ""
+        "value": "gh039test"
       },
       "shortcutlimit": {
         "index": 12,

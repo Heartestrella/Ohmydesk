@@ -8,7 +8,7 @@
 
 - `static/`：主页前端（无构建、无依赖），桌面组件、页面、设置浮窗、插件、主题与背景。
 - `wallpaper_mypage/`：Wallpaper Engine 工程文件、版本、安装脚本和 companion。
-- `wallpaper_mypage/companion/`：本地伴生服务；Windows 原生 Win32 GUI，提供快捷方式、媒体键、剪贴板、系统信息、壁纸库、本地媒体转发和全格式转换。
+- `wallpaper_mypage/companion/`：本地伴生服务；Windows 原生 Win32 GUI，提供快捷方式、媒体键、剪贴板、系统信息、壁纸库、本地媒体转发，并作为网页格式转换插件的本机 ffmpeg 后端。
 - `scripts/build-wallpaper.mjs`：复制 static、注入桥接脚本、编译 companion、输出 ZIP。
 - `docs/WALLPAPER.md`：Wallpaper Engine API 边界、companion 方案和打包说明。
 
@@ -16,7 +16,7 @@
 
 - **自由桌面布局**：设置 → 外观 → 自由桌面布局。开启后关闭网格吸附，组件可任意摆放、重叠和自由缩放；关闭后回到原来的网格布局。右键组件可「钉住位置」（禁止拖动/缩放）和「置于顶层」。
 - **FX / 股票走势插件**：内置 `market` 插件，股票日线用 Twelve Data，外汇用 Frankfurter，统一显示区间涨跌幅；可在组件设置里切换外汇 / 股票 / 双栏，Twelve Data key 可填 `demo`（仅 AAPL）或自己的 key。
-- **companion 原生 GUI + 全格式转换器**：纯 Win32/GDI 窗口，不使用 WebView 或浏览器。把任意视频 / 音频 / 图片拖进窗口，或在「格式」菜单选目标格式，即可转成 MP4、MKV、WebM、MOV、AVI、GIF、MP3、WAV、FLAC、M4A、OGG、OPUS、PNG、JPG、WebP；启动时自动探测 NVENC / QSV / AMF / VideoToolbox，硬件编码失败自动回退软件编码。勾选「自动转码」时拖入即转，也可以关掉后手动点「开始转换」。
+- **网页内置格式转换插件**：设置 → 插件 → 安装「格式转换」后，在卡片里拖入视频 / 音频 / 图片，选择格式，查看上传与 ffmpeg 进度，完成后直接下载。支持 MP4、MKV、WebM、MOV、AVI、GIF、MP3、WAV、FLAC、M4A、OGG、OPUS、PNG、JPG、WebP；GPU 编码会自动探测，失败时回退软件编码。companion 只做本机后端，转换界面全部在壁纸网页里。
 - **壁纸库 / 快捷方式 / 媒体**：保持原有 companion API，壁纸库快速选择、系统媒体条、剪贴板、系统信息、本地 WebM 流式转发继续可用。
 
 ## 构建
@@ -37,7 +37,17 @@ node scripts/build-wallpaper.mjs
 
 ## companion 与 ffmpeg
 
-`wallpaper_mypage-companion.exe` 默认启动原生窗口并监听 `127.0.0.1:17321`，窗口里可以复制带 token 的地址。
+`wallpaper_mypage-companion.exe` 默认启动原生窗口并监听 `127.0.0.1:17321`，窗口里可以复制带 token 的地址。窗口现在是服务状态页，只显示 ffmpeg / GPU 状态和网页插件入口；转换操作在壁纸网页的「格式转换」卡片里完成。固定 token 启动：
+
+```powershell
+wallpaper_mypage-companion.exe -token gh039test
+```
+
+转换接口：
+
+- `POST /convert?token=...`：multipart 上传 `file`、`format`、`crf`、`gpu`；
+- `GET /convert/status?token=...&id=...`：查询 `state` / `progress` / `stage` / `error`；
+- `GET /convert/file?token=...&id=...`：下载转换结果。
 
 转换器按以下顺序找 ffmpeg：
 
@@ -45,7 +55,7 @@ node scripts/build-wallpaper.mjs
 2. companion 同目录的 `ffmpeg\ffmpeg.exe` 或 `ffmpeg\bin\ffmpeg.exe`；
 3. 系统 `PATH` 里的 `ffmpeg`。
 
-没有 ffmpeg 时窗口会明确提示，转换按钮禁用，不会静默失败。支持的输出格式：
+没有 ffmpeg 时 companion 窗口会显示未找到，网页插件会在开始转换时明确报错，不会静默失败。支持的输出格式：
 
 - 视频：MP4 / MKV / MOV（H.264 + AAC）、WebM（VP9 + Opus）、AVI（MPEG-4 + MP3）、GIF；
 - 音频：MP3 / WAV / FLAC / M4A / OGG / OPUS；

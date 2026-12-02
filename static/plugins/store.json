@@ -416,6 +416,24 @@
         "days": 30,
         "refresh": 900
       }
+    },
+    {
+      "id": "converter",
+      "name": "格式转换",
+      "description": "网页内拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
+      "icon": "⇄",
+      "size": "large",
+      "url": "./plugins/converter.js",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
+      "options": {
+        "format": "webm",
+        "crf": 34,
+        "gpu": true,
+        "refresh": 3600
+      }
     }
   ],
   "specVersion": "1.0",
