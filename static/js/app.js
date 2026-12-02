@@ -13,6 +13,14 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[c]));
 
+  // 界面里只显示短标题；完整值放到 title 属性，避免歌曲名/URL 把一行撑爆。
+  const shortText = (v, max = 28) => {
+    const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    const n = Math.max(6, Number(max) || 28);
+    return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+  };
+
   // 图标全部使用 index.html 里的内联 SVG symbol 避免依赖系统 emoji 字体 
   const ICON_NAMES = new Set([
     'terminal', 'menu', 'theme', 'settings', 'chevron-left', 'chevron-right',
@@ -183,6 +191,10 @@
     wpKeyboardEl: null,
     wpKeyboardTarget: null,
     converterJobs: new Map(),
+    pluginLimit: 10,
+    alarmFired: new Set(),
+    alarmAudio: null,
+    windowZ: 40,
   };
 
   let confirmResolver = null;
@@ -476,6 +488,28 @@
       defaultOptions: { columns: 3, links: [] },
     },
     {
+      type: 'alarm',
+      name: '闹钟提醒',
+      description: '每日/工作日/周末定时提醒，带倒计时与提示音',
+      defaultTitle: '闹钟',
+      defaultSize: 'small',
+      defaultTtl: 0,
+      clientOnly: true,
+      fields: [
+        { key: 'time', label: '时间（HH:MM）', type: 'text', default: '07:30', placeholder: '07:30' },
+        { key: 'label', label: '提醒文字', type: 'text', default: '起床', placeholder: '起床 / 喝水 / 开会' },
+        { key: 'days', label: '重复', type: 'select', default: 'daily', options: [
+          { value: 'daily', label: '每天' },
+          { value: 'weekdays', label: '工作日' },
+          { value: 'weekends', label: '周末' },
+          { value: 'once', label: '仅一次' },
+        ] },
+        { key: 'enabled', label: '启用', type: 'switch', default: true },
+        { key: 'sound', label: '提示音', type: 'switch', default: true },
+      ],
+      defaultOptions: { time: '07:30', label: '起床', days: 'daily', enabled: true, sound: true },
+    },
+    {
       type: 'browser',
       name: '浏览器环境',
       description: '当前时区、屏幕、语言与网络信息',
@@ -568,6 +602,7 @@
     },
     ui: {
       sidebarCollapsed: false,
+      widgets043: false,
     },
     search: {
       engine: 'bing',
@@ -727,6 +762,27 @@
     out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
     out.ui = Object.assign(deepClone(DEFAULT_CONFIG.ui), (cfg && cfg.ui) || {});
     out.ui.sidebarCollapsed = Boolean(out.ui.sidebarCollapsed);
+
+    // 0.4.3：用户明确要求补上“书签/闹钟”组件。只迁移一次，避免每次启动
+    // 都往布局里塞卡片；已有同类型组件时不再重复添加。
+    if (!out.ui.widgets043) {
+      const present = new Set(out.widgets.map((w) => w.type));
+      if (!present.has('bookmarks')) {
+        const preset = deepClone(DEFAULT_CONFIG.widgets.find((w) => w.type === 'bookmarks'));
+        if (preset) out.widgets.push(preset);
+      }
+      if (!present.has('alarm')) {
+        out.widgets.push({
+          id: 'alarm',
+          type: 'alarm',
+          title: '闹钟',
+          size: 'small',
+          options: { time: '07:30', label: '起床', days: 'daily', enabled: true, sound: true },
+        });
+      }
+      out.ui.widgets043 = true;
+    }
+    state._configMigrated = true;
 
     if (Number((cfg && cfg.schemaVersion) || 0) < 2) {
       const present = new Set(out.widgets.map((w) => w.type));
@@ -1252,6 +1308,78 @@
       el.style.transform = 'translateY(8px)';
     }, 2200);
     setTimeout(() => el.remove(), 2600);
+  }
+
+  // ---------------------------------------------------------
+  // 页面级错误兜底：CEF/脚本异常时至少给一个可操作的页面提示，
+  // 不再把整个界面换成一整页 Chromium 错误或空白。
+  // ---------------------------------------------------------
+  function pageErrorText(err) {
+    if (!err) return '未知错误';
+    if (typeof err === 'string') return err;
+    if (err.message) return String(err.message);
+    try { return JSON.stringify(err); } catch (_) { return String(err); }
+  }
+
+  function showPageError(err, context = '页面运行异常') {
+    const msg = pageErrorText(err);
+    if (/ResizeObserver loop|Script error\.?$/i.test(msg)) return;
+    let panel = $('#appError');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'appError';
+      panel.className = 'app-error';
+      panel.setAttribute('role', 'alert');
+      panel.innerHTML = `
+        <div class="app-error-head">
+          <strong id="appErrorTitle"></strong>
+          <button class="app-error-close" type="button" aria-label="关闭错误提示">×</button>
+        </div>
+        <p id="appErrorMessage"></p>
+        <pre id="appErrorDetail" hidden></pre>
+        <div class="app-error-actions">
+          <button class="btn ghost tiny" type="button" data-app-error-close>收起</button>
+          <button class="btn tiny" type="button" data-app-error-reload>刷新页面</button>
+        </div>`;
+      (document.body || document.documentElement).appendChild(panel);
+      panel.addEventListener('click', (event) => {
+        if (event.target.closest('[data-app-error-reload]')) { location.reload(); return; }
+        if (event.target.closest('[data-app-error-close]') || event.target.closest('.app-error-close')) {
+          panel.remove();
+        }
+      });
+    }
+    const title = $('#appErrorTitle', panel);
+    const body = $('#appErrorMessage', panel);
+    const detail = $('#appErrorDetail', panel);
+    if (title) title.textContent = context;
+    if (body) {
+      body.textContent = msg;
+      body.title = msg;
+    }
+    if (detail) {
+      const extra = err && err.stack ? String(err.stack) : '';
+      detail.textContent = extra;
+      detail.hidden = !extra;
+    }
+    panel.hidden = false;
+    // 只在第一次异常时弹提示，后续异常更新面板即可，避免刷屏。
+    if (!window.__mypageErrorToastShown) {
+      window.__mypageErrorToastShown = true;
+      toast(`页面异常：${shortText(msg, 80)}`, 'err');
+    }
+  }
+
+  function installGlobalErrorGuard() {
+    if (window.__mypageErrorGuard) return;
+    window.__mypageErrorGuard = true;
+    window.addEventListener('error', (event) => {
+      if (!event || (event.target && event.target !== window && !event.error)) return;
+      showPageError(event.error || event.message, '脚本错误');
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+      showPageError(event.reason || '未处理的异步异常', '异步错误');
+    });
   }
 
   // 壁纸模式的 CEF 对原生 confirm 支持很差 统一走页面内确认框 
@@ -2044,10 +2172,15 @@
   // 启动
   // =========================================================
   async function boot() {
+    installGlobalErrorGuard();
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
-      state.version = '0.4.2';
+      if (state._configMigrated) {
+        state._configMigrated = false;
+        persistConfig();
+      }
+      state.version = '0.4.3';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2072,13 +2205,18 @@
       window.addEventListener('visibilitychange', onVisibility);
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+      document.documentElement.dataset.mypageBooted = '1';
     } catch (err) {
-      document.body.innerHTML = `
-        <div class="fatal">
-          <h2>加载失败</h2>
-          <p>${esc(err.message || '未知错误')}</p>
-          <p>请检查浏览器是否允许 localStorage 或刷新页面重试</p>
-        </div>`;
+      showPageError(err, '主页加载失败');
+      // 保留原始页面骨架，允许用户重试；只在完全没有 DOM 时给最小提示。
+      if (!document.body || !document.body.children.length) {
+        document.body.innerHTML = `
+          <div class="fatal">
+            <h2>加载失败</h2>
+            <p>${esc(err.message || '未知错误')}</p>
+            <p>请检查浏览器是否允许 localStorage 或刷新页面重试</p>
+          </div>`;
+      }
     }
   }
 
@@ -2341,6 +2479,63 @@
     });
     if (c.token) q.set('token', c.token);
     return u.toString();
+  }
+
+  // 壁纸里 window.open / target=_blank 会把壁纸本身导走；统一交给本机
+  // companion 调用系统默认浏览器。没有配置或服务未启动时返回明确原因。
+  async function openExternalViaCompanion(rawUrl) {
+    let target = '';
+    try { target = new URL(String(rawUrl || ''), location.href).href; } catch (_) { target = ''; }
+    if (!/^https?:\/\//i.test(target)) {
+      return { ok: false, reason: 'invalid', message: '只支持 http(s) 链接' };
+    }
+    const endpoint = companionEndpoint('/open-url');
+    if (!endpoint) {
+      return { ok: false, reason: 'not-configured', message: '未配置 companion 服务' };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: target }),
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) { /* ignore */ }
+      if (!res.ok) {
+        return {
+          ok: false,
+          reason: res.status === 401 ? 'unauthorized' : 'http',
+          message: data && data.error ? data.error : `HTTP ${res.status}`,
+        };
+      }
+      return { ok: true, url: target };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err && err.name === 'AbortError' ? 'timeout' : 'offline',
+        message: err && err.message ? err.message : '无法连接 companion',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function openExternalFromWallpaper(rawUrl) {
+    const result = await openExternalViaCompanion(rawUrl);
+    if (result.ok) {
+      toast('已通过 companion 在浏览器中打开', 'ok');
+      return true;
+    }
+    if (result.reason === 'invalid') {
+      toast(result.message || '链接格式不支持', 'err');
+      return false;
+    }
+    toast('请先启动 companion（本地伴生服务）后再打开链接', 'err');
+    return false;
   }
 
   function resolveLibraryAsset(id, kind) {
@@ -2744,10 +2939,11 @@
   }
 
   function windowMode() {
-    const canHover = window.matchMedia('(hover: hover)').matches;
-    const noTouch = !navigator.maxTouchPoints;
-    if (state.config?.layoutMode === 'free') return window.innerWidth > 760 && (canHover || noTouch);
-    return state.cols >= 2 && window.innerWidth > 760 && (canHover || noTouch);
+    // 不再用 hover/maxTouchPoints 排除触屏本：Wallpaper Engine 在部分
+    // Windows 触屏设备/远程桌面里会报告 hover:none，但鼠标拖动仍然可用。
+    // 只要桌面宽度足够就启用窗口式布局，触摸指针也能走 pointer 事件。
+    if (state.config?.layoutMode === 'free') return window.innerWidth > 760;
+    return state.cols >= 2 && window.innerWidth > 760;
   }
 
   function defaultRect(w, cols) {
@@ -2911,6 +3107,8 @@
   function applyWindowLayout() {
     const grid = $('#grid');
     if (!grid) return;
+    // 拖动/缩放期间不要被 persistSoon 触发的 applyConfig 重置几何和 z-index。
+    if (document.body.classList.contains('win-busy')) return;
     const on = windowMode();
     const freeMode = state.config?.layoutMode === 'free';
     if (freeMode) initFreeRects();
@@ -2922,7 +3120,7 @@
       const w = widgets.find((item) => item.id === card.dataset.id);
       card.dataset.pinned = w?.pinned ? '1' : '0';
       card.dataset.topmost = w?.topmost ? '1' : '0';
-      card.style.zIndex = on && w?.topmost ? '30' : '';
+      card.style.zIndex = on && w?.topmost ? '30' : (on && w?.z ? String(w.z) : '');
     });
     if (!on) {
       cards.forEach((card) => {
@@ -3027,11 +3225,20 @@
     return (state.config?.widgets || []).find((w) => w.id === id);
   }
 
+  function raiseWindowCard(card) {
+    state.windowZ = Math.max(40, Number(state.windowZ) || 40) + 1;
+    card.style.zIndex = String(state.windowZ);
+    const w = freeWidget(card.dataset.id);
+    if (w) w.z = state.windowZ;
+  }
+
   function startFreeWindowMove(e, card) {
     if (e.button !== 0) return;
     const w = freeWidget(card.dataset.id);
     if (!w || w.pinned) return;
     e.preventDefault();
+    // 布局切换会重置 z-index，这里在自由布局生效后再提到最上层。
+    raiseWindowCard(card);
     const grid = $('#grid');
     const gridRect = grid.getBoundingClientRect();
     const rect = card.getBoundingClientRect();
@@ -3079,6 +3286,7 @@
     const w = freeWidget(card.dataset.id);
     if (!w || w.pinned) return;
     e.preventDefault();
+    raiseWindowCard(card);
     const gridRect = $('#grid').getBoundingClientRect();
     const rect = card.getBoundingClientRect();
     const start = {
@@ -3130,8 +3338,20 @@
 
   function startWindowMove(e, card) {
     if (e.button !== 0) return;
-    if (state.config?.layoutMode === 'free') { startFreeWindowMove(e, card); return; }
     if (card.dataset.pinned === '1') return;
+    // 网格布局是“自动排布”，卡片被相邻卡片占满时碰撞检测会拒绝移动，
+    // 表现就是“怎么拖都不动”。第一次拖动时转成自由窗口布局，保留当前
+    // 像素位置，之后就可以像桌面窗口一样任意拖动/缩放/重叠。
+    if (state.config?.layoutMode !== 'free') {
+      setLayoutMode('free');
+      toast('已切换为自由窗口布局，可拖动和缩放卡片');
+      startFreeWindowMove(e, card);
+      return;
+    }
+    if (state.config?.layoutMode === 'free') {
+      startFreeWindowMove(e, card);
+      return;
+    }
     e.preventDefault();
     const m = gridMetrics();
     const start = {
@@ -3181,8 +3401,17 @@
 
   function startWindowResize(e, card, dir) {
     if (e.button !== 0) return;
-    if (state.config?.layoutMode === 'free') { startFreeWindowResize(e, card, dir); return; }
     if (card.dataset.pinned === '1') return;
+    if (state.config?.layoutMode !== 'free') {
+      setLayoutMode('free');
+      toast('已切换为自由窗口布局，可拖动和缩放卡片');
+      startFreeWindowResize(e, card, dir);
+      return;
+    }
+    if (state.config?.layoutMode === 'free') {
+      startFreeWindowResize(e, card, dir);
+      return;
+    }
     e.preventDefault();
     const m = gridMetrics();
     const start = {
@@ -3238,13 +3467,22 @@
     grid.dataset.winBound = '1';
     grid.addEventListener('pointerdown', (e) => {
       if (document.documentElement.dataset.windows !== 'on') return;
+      if (e.button !== 0 || e.isPrimary === false) return;
       const card = e.target.closest('.card');
       if (!card) return;
       if (card.dataset.pinned === '1') return;
+      // 自由布局允许窗口重叠；被压在下面的卡片会连缩放把手都点不到。
+      // 任何一次按下都把它提到最上层，保证拖动/缩放把手始终可命中。
+      raiseWindowCard(card);
       const handle = e.target.closest('.win-handle');
       const head = e.target.closest('.card-head');
+      const body = e.target.closest('.card-body');
+      const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], .pl-bar, .pd-seek, .plugin-convert-drop, iframe');
       if (handle) { startWindowResize(e, card, handle.dataset.dir); return; }
-      if (head && !e.target.closest('button, input, select, a')) startWindowMove(e, card);
+      if (head && !interactive) { startWindowMove(e, card); return; }
+      // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
+      // 只要不是按钮/输入/链接/进度条等交互元素，就把卡片空白区当作拖动区。
+      if (body && !interactive) startWindowMove(e, card);
     });
   }
 
@@ -3436,6 +3674,7 @@
     if (g) g.textContent = isWallpaperMode()
       ? `${auto} · Wallpaper API`
       : (state.config?.subtitle ? `${state.config.subtitle} · ${auto}` : auto);
+    updateAlarms();
     if (state.editing) renderAbout();
   }
 
@@ -3611,6 +3850,7 @@
     custom: renderCustom,
     chart: renderChart,
     bookmarks: renderBookmarks,
+    alarm: renderAlarm,
     browser: renderBrowser,
     runtime: renderRuntime,
     jsplugin: renderPlugin,
@@ -4371,6 +4611,134 @@
       </div>`;
   }
 
+  // ---------- 闹钟组件 ----------
+  const ALARM_DAY_LABELS = {
+    daily: '每天', weekdays: '工作日', weekends: '周末', once: '仅一次',
+  };
+
+  function parseAlarmTime(raw) {
+    const m = String(raw || '').trim().match(/^(\d{1,2})\s*[:：]\s*(\d{1,2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return { h, min };
+  }
+
+  function alarmDayAllowed(kind, day) {
+    if (kind === 'weekdays') return day >= 1 && day <= 5;
+    if (kind === 'weekends') return day === 0 || day === 6;
+    return true;
+  }
+
+  function nextAlarmDate(h, min, kind, now) {
+    if (kind === 'once') {
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min, 0, 0);
+      return today > now ? today : null;
+    }
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, h, min, 0, 0);
+      if (d <= now) continue;
+      if (alarmDayAllowed(kind, d.getDay())) return d;
+    }
+    return null;
+  }
+
+  function formatAlarmCountdown(ms) {
+    const sec = Math.max(0, Math.round(ms / 1000));
+    if (sec < 60) return `${sec} 秒后`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} 分钟后`;
+    const h = Math.floor(min / 60);
+    const rest = min % 60;
+    if (h < 24) return `${h} 小时 ${rest} 分后`;
+    const d = Math.floor(h / 24);
+    return `${d} 天 ${h % 24} 小时后`;
+  }
+
+  function playAlarmTone() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = state.alarmAudio || new AC();
+      state.alarmAudio = ctx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      [0, 0.28, 0.56].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = i === 1 ? 660 : 880;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + offset + 0.22);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.25);
+      });
+    } catch (_) { /* 音频被 CEF 拦截时仍然保留页面提示 */ }
+  }
+
+  function renderAlarm(_data, w) {
+    const o = w?.options || {};
+    const time = parseAlarmTime(o.time) ? String(o.time).replace('：', ':') : '07:30';
+    const kind = ALARM_DAY_LABELS[o.days] ? o.days : 'daily';
+    const enabled = o.enabled !== false;
+    const label = shortText(o.label || '提醒', 24);
+    return `
+      <div class="alarm-widget" data-alarm-id="${esc(w.id)}" data-alarm-time="${esc(time)}"
+        data-alarm-days="${esc(kind)}" data-alarm-enabled="${enabled ? '1' : '0'}"
+        data-alarm-sound="${o.sound === false ? '0' : '1'}" data-alarm-label="${esc(label)}"
+        data-alarm-state="${enabled ? 'active' : 'off'}">
+        <div class="alarm-main">
+          <span class="alarm-time">${esc(time)}</span>
+          <span class="alarm-label" title="${esc(o.label || '')}">${esc(label)}</span>
+        </div>
+        <div class="alarm-foot">
+          <span class="alarm-count">${enabled ? '计算中…' : '已关闭'}</span>
+          <span class="alarm-badge">${ALARM_DAY_LABELS[kind]}</span>
+        </div>
+      </div>`;
+  }
+
+  function updateAlarms() {
+    const now = new Date();
+    $$('.alarm-widget').forEach((el) => {
+      const enabled = el.dataset.alarmEnabled === '1';
+      const count = $('.alarm-count', el);
+      if (!enabled) {
+        el.dataset.alarmState = 'off';
+        if (count) count.textContent = '已关闭';
+        return;
+      }
+      const parts = parseAlarmTime(el.dataset.alarmTime);
+      if (!parts) {
+        el.dataset.alarmState = 'error';
+        if (count) count.textContent = '时间格式应为 HH:MM';
+        return;
+      }
+      const kind = ALARM_DAY_LABELS[el.dataset.alarmDays] ? el.dataset.alarmDays : 'daily';
+      const id = el.dataset.alarmId || el.closest('.card')?.dataset.id || 'alarm';
+      const todayTarget = new Date(now.getFullYear(), now.getMonth(), now.getDate(), parts.h, parts.min, 0, 0);
+      const todayAllowed = kind === 'once' || alarmDayAllowed(kind, now.getDay());
+      const fireKey = `${id}|${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}|${parts.h}:${parts.min}`;
+      const inFireWindow = todayAllowed && now >= todayTarget && (now - todayTarget) < 60000;
+      if (inFireWindow && !state.alarmFired.has(fireKey)) {
+        state.alarmFired.add(fireKey);
+        el.dataset.alarmState = 'done';
+        if (el.dataset.alarmSound === '1') playAlarmTone();
+        toast(`闹钟：${el.dataset.alarmLabel || '提醒'}`, 'ok');
+      }
+      const next = nextAlarmDate(parts.h, parts.min, kind, now);
+      if (!next) {
+        el.dataset.alarmState = 'done';
+        if (count) count.textContent = '本次已过';
+        return;
+      }
+      if (el.dataset.alarmState === 'done' && !inFireWindow) el.dataset.alarmState = 'active';
+      if (count) count.textContent = formatAlarmCountdown(next - now);
+    });
+  }
+
   // 链接没写协议时补 https:// 否则 favicon 推导和跳转都会失效
   function normalizeUrl(url) {
     const raw = String(url || '').trim();
@@ -4567,8 +4935,8 @@
               data-artist="${esc(t.artist || '')}" data-cover="${esc(t.cover || '')}"
               data-lrc="${esc(t.lrc || '')}" data-tlrc="${esc(t.tlrc || '')}">
             <span class="pl-idx">${i + 1}</span>
-            <span class="pl-name-cell">${esc(t.name || '未知曲目')}</span>
-            <span class="pl-artist-cell">${esc(t.artist || '')}</span>
+            <span class="pl-name-cell" title="${esc(t.name || '未知曲目')}">${esc(shortText(t.name || '未知曲目', 28))}</span>
+            <span class="pl-artist-cell" title="${esc(t.artist || '')}">${esc(shortText(t.artist || '', 20))}</span>
           </li>`).join('')}
       </ol>`;
     const art = first.cover
@@ -4580,8 +4948,8 @@
         <div class="pl-main">
           <div class="pl-top">
             <div class="pl-now">
-              <div class="pl-name" data-pl-name>${esc(first.name || '未知曲目')}</div>
-              <div class="pl-artist" data-pl-artist>${esc(first.artist || '')}</div>
+              <div class="pl-name" data-pl-name title="${esc(first.name || '未知曲目')}">${esc(shortText(first.name || '未知曲目', 34))}</div>
+              <div class="pl-artist" data-pl-artist title="${esc(first.artist || '')}">${esc(shortText(first.artist || '', 24))}</div>
             </div>
             <div class="pl-ctrl">
               <button type="button" class="pl-btn" data-pl-prev title="上一首" aria-label="上一首">${icon('prev')}</button>
@@ -4616,7 +4984,7 @@
           <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">${icon('close')}</button>
         </div>
         <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
-        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>暂无歌词</div>
+        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>未匹配到歌曲</div>
       </section>
       <div class="pd-bar">
         <button type="button" class="pd-art" data-pd-art title="展开歌词" aria-label="展开歌词">
@@ -4698,16 +5066,7 @@
     q('[data-pd-lyrics-close]').onclick = () => toggleDockLyrics(false);
     q('[data-pd-close]').onclick = () => dropDock(st());
     const seek = q('[data-pd-seek]');
-    if (seek) {
-      seek.onclick = (e) => {
-        const s = st();
-        if (!s) return;
-        const r = seek.getBoundingClientRect();
-        if (!r.width || !s.audio.duration) return;
-        s.audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * s.audio.duration;
-        syncProgress(s);
-      };
-    }
+    if (seek) bindSeekBar(seek, st);
   }
 
   function syncDock(st) {
@@ -4723,8 +5082,14 @@
     const title = dockEl.querySelector('[data-pd-title]');
     const artist = dockEl.querySelector('[data-pd-artist]');
     const btn = dockEl.querySelector('[data-pd-toggle]');
-    if (title) title.textContent = t.name || '未知曲目';
-    if (artist) artist.textContent = t.artist || '';
+    if (title) {
+      title.textContent = shortText(t.name || '未知曲目', 34);
+      title.title = t.name || '未知曲目';
+    }
+    if (artist) {
+      artist.textContent = shortText(t.artist || '', 24);
+      artist.title = t.artist || '';
+    }
     if (btn) {
       const playing = !st.audio.paused;
       btn.innerHTML = playPauseIcon(playing);
@@ -4739,8 +5104,14 @@
     }
     const ltitle = dockEl.querySelector('[data-pd-lyrics-title]');
     const lartist = dockEl.querySelector('[data-pd-lyrics-artist]');
-    if (ltitle) ltitle.textContent = t.name || '未知曲目';
-    if (lartist) lartist.textContent = t.artist || '';
+    if (ltitle) {
+      ltitle.textContent = shortText(t.name || '未知曲目', 34);
+      ltitle.title = t.name || '未知曲目';
+    }
+    if (lartist) {
+      lartist.textContent = shortText(t.artist || '', 24);
+      lartist.title = t.artist || '';
+    }
     const lbtn = dockEl.querySelector('[data-pd-lyrics-toggle]');
     const lyrics = dockEl.querySelector('[data-pd-lyrics]');
     if (lbtn && lyrics) lbtn.classList.toggle('active', !lyrics.hidden);
@@ -4749,7 +5120,7 @@
 
   function syncDockProgress(st) {
     if (!dockEl || dockEl._st !== st || dockEl.hidden) return;
-    const dur = Number(st.audio.duration) || 0;
+    const dur = audioDurationOf(st);
     const cur = Number(st.audio.currentTime) || 0;
     const fill = dockEl.querySelector('[data-pd-fill]');
     const curEl = dockEl.querySelector('[data-pd-cur]');
@@ -4757,6 +5128,100 @@
     if (fill) fill.style.width = `${dur ? Math.min(100, (cur / dur) * 100) : 0}%`;
     if (curEl) curEl.textContent = fmtClock(cur);
     if (durEl) durEl.textContent = dur ? fmtClock(dur) : '--:--';
+  }
+
+  function audioDurationOf(st) {
+    if (!st || !st.audio) return 0;
+    const d = Number(st.audio.duration);
+    if (Number.isFinite(d) && d > 0) return d;
+    // 远程音频在 CEF 里有时 duration 一直是 Infinity/NaN；从 seekable
+    // 区间取一个可用终点，至少让进度条和拖动可用。
+    try {
+      const s = st.audio.seekable;
+      if (s && s.length) {
+        const end = Number(s.end(s.length - 1));
+        if (Number.isFinite(end) && end > 0 && end < 86400) return end;
+      }
+    } catch (_) { /* ignore */ }
+    return 0;
+  }
+
+  function seekAudioTo(st, seconds) {
+    if (!st || !st.audio) return false;
+    const dur = audioDurationOf(st);
+    if (!dur) return false;
+    const next = clamp(Number(seconds) || 0, 0, Math.max(0, dur - 0.05));
+    try { st.audio.currentTime = next; } catch (_) { return false; }
+    syncProgress(st);
+    // 不等 seeking/seeked：CEF 远程音频可能不派发这些事件，主动让歌词
+    // 实例按新的 currentTime 重新定位。
+    requestAnimationFrame(() => {
+      syncProgress(st);
+      if (lyricInst) {
+        try { lyricInst.refresh(); } catch (_) { /* ignore */ }
+      }
+    });
+    return true;
+  }
+
+  function bindSeekBar(el, stRef) {
+    if (!el || el.dataset.seekBound === '1') return;
+    const getSt = () => (typeof stRef === 'function' ? stRef() : stRef);
+    el.dataset.seekBound = '1';
+    el.style.touchAction = 'none';
+    let dragging = false;
+    let lastPointer = 0;
+    const apply = (event) => {
+      const st = getSt();
+      if (!st) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      const dur = audioDurationOf(st);
+      if (dur) seekAudioTo(st, ratio * dur);
+    };
+    const move = (event) => {
+      if (!dragging) return;
+      apply(event);
+      event.preventDefault();
+    };
+    const end = (event) => {
+      if (!dragging) return;
+      dragging = false;
+      lastPointer = Date.now();
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      try { el.releasePointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      apply(event);
+    };
+    el.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      dragging = true;
+      lastPointer = Date.now();
+      try { el.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      apply(event);
+      event.preventDefault();
+      event.stopPropagation();
+      window.addEventListener('pointermove', move, { passive: false });
+      window.addEventListener('pointerup', end);
+      window.addEventListener('pointercancel', end);
+    });
+    el.addEventListener('click', (event) => {
+      // 旧 CEF 可能只有 click；pointerdown 已经处理时用时间戳跳过重复跳转。
+      if (Date.now() - lastPointer > 450) apply(event);
+    });
+  }
+
+  function startProgressLoop(st) {
+    if (!st || st.progressRaf) return;
+    const tick = () => {
+      st.progressRaf = 0;
+      if (!st.audio || st.audio.paused) return;
+      syncProgress(st);
+      st.progressRaf = requestAnimationFrame(tick);
+    };
+    st.progressRaf = requestAnimationFrame(tick);
   }
 
   function refreshDockLyricsLayout() {
@@ -5000,14 +5465,26 @@
   }
 
   async function fetchLyricText(url, kind) {
-    const res = await fetch(url, { mode: 'cors' });
+    const res = await fetch(url, { mode: 'cors', cache: 'no-store' });
     if (!res.ok) throw new Error(String(res.status));
     const raw = await res.text();
-    if (/^\s*\{/.test(raw)) {
+    if (!raw || raw.length > 600000) return '';
+    const text = raw.trim();
+    if (/^\s*\{/.test(text)) {
       try {
-        const data = JSON.parse(raw);
-        return String((kind === 'tlrc' ? data?.tlyric?.lyric : data?.lrc?.lyric) || '');
-      } catch (_) { return raw; }
+        const data = JSON.parse(text);
+        if (Array.isArray(data)) return '';
+        if (data?.nolyric || data?.uncollected) return '';
+        const lyric = kind === 'tlrc'
+          ? (data?.tlyric?.lyric || data?.tlyric || data?.trans)
+          : (data?.lrc?.lyric || data?.lrc || data?.lyric || data?.data?.lyric);
+        if (typeof lyric === 'string') return lyric;
+        // Meting 的错误响应通常是 { code, msg }，不要把它当歌词显示。
+        if (data?.code || data?.msg || data?.error) return '';
+        return '';
+      } catch (_) {
+        return '';
+      }
     }
     return raw;
   }
@@ -5022,20 +5499,20 @@
     if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
     lyricInst = null;
     const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
-    if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
+    if (empty) { empty.hidden = true; empty.textContent = '未匹配到歌曲'; }
     const seq = ++lyricSeq;
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
     let tlrc = String(t.tlrc || '').trim();
     if (!lrc) {
-      if (empty) { empty.textContent = '暂无歌词'; empty.hidden = false; }
+      if (empty) { empty.textContent = '未匹配到歌曲'; empty.hidden = false; }
       return;
     }
     if (/^https?:\/\//i.test(lrc)) {
       try {
         lrc = await fetchLyricText(lrc, 'lrc');
       } catch (_) {
-        if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
+        if (seq === lyricSeq && empty) { empty.textContent = '未匹配到歌曲'; empty.hidden = false; }
         return;
       }
     }
@@ -5049,14 +5526,19 @@
     lrc = cleanLrc(lrc);
     const entries = parseLrcEntries(lrc)
       .filter((entry) => !lrcCreditText(entry.text) && !/纯音乐/.test(entry.text));
-    if (!entries.length) {
-      if (/纯音乐/.test(lrc)) {
-        if (empty) { empty.textContent = '纯音乐 请欣赏'; empty.hidden = false; }
-      } else {
-        box.textContent = lrc;
+    const looksLikeHtml = /<(?:!doctype|html|head|body|script|div|p|a|meta)\b/i.test(lrc);
+    const absurdLines = entries.filter((entry) => entry.text.length > 180).length;
+    if (!entries.length || looksLikeHtml || absurdLines > Math.max(3, entries.length * 0.2)) {
+      // 接口返回 404 页面/搜索页/验证码/MSTC 文本时，绝不能把原文
+      // 当歌词铺满歌词框；统一降级成“未匹配到歌曲”。
+      box.textContent = '';
+      if (empty) {
+        empty.textContent = /纯音乐/.test(lrc) ? '纯音乐 请欣赏' : '未匹配到歌曲';
+        empty.hidden = false;
       }
       return;
     }
+    if (empty) empty.hidden = true;
     const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
     const lines = bilingualLines.some((line) => line.trans) ? bilingualLines : entries;
     renderDockLyricLines(box, lines, st);
@@ -5129,8 +5611,14 @@
     const name = el.querySelector('[data-pl-name]');
     const artist = el.querySelector('[data-pl-artist]');
     const btn = el.querySelector('[data-pl-toggle]');
-    if (name) name.textContent = t.name || '未知曲目';
-    if (artist) artist.textContent = t.artist || '';
+    if (name) {
+      name.textContent = shortText(t.name || '未知曲目', 34);
+      name.title = t.name || '未知曲目';
+    }
+    if (artist) {
+      artist.textContent = shortText(t.artist || '', 24);
+      artist.title = t.artist || '';
+    }
     const art = el.querySelector('.pl-art');
     if (art && t.cover) {
       let img = art.querySelector('img');
@@ -5154,7 +5642,7 @@
   function syncProgress(st) {
     const el = st.el;
     if (!el) return;
-    const dur = Number(st.audio.duration) || 0;
+    const dur = audioDurationOf(st);
     const cur = Number(st.audio.currentTime) || 0;
     const fill = el.querySelector('[data-pl-fill]');
     const curEl = el.querySelector('[data-pl-cur]');
@@ -5169,12 +5657,23 @@
     const audio = st.audio;
     if (!st.bound) {
       audio.addEventListener('timeupdate', () => syncProgress(st));
-      audio.addEventListener('loadedmetadata', () => { syncProgress(st); syncPlayer(st); });
-      audio.addEventListener('play', () => syncPlayer(st));
+      audio.addEventListener('loadedmetadata', () => { syncProgress(st); syncPlayer(st); startProgressLoop(st); });
+      audio.addEventListener('durationchange', () => { syncProgress(st); startProgressLoop(st); });
+      audio.addEventListener('seeking', () => {
+        syncProgress(st);
+        if (lyricInst) { try { lyricInst.refresh(); } catch (_) { /* ignore */ } }
+      });
+      audio.addEventListener('seeked', () => {
+        syncProgress(st);
+        if (lyricInst) { try { lyricInst.refresh(); } catch (_) { /* ignore */ } }
+      });
+      audio.addEventListener('play', () => { syncPlayer(st); startProgressLoop(st); });
+      audio.addEventListener('playing', () => { syncPlayer(st); startProgressLoop(st); });
       audio.addEventListener('pause', () => syncPlayer(st));
       audio.addEventListener('ended', () => loadTrack(st, st.index + 1, true));
       audio.addEventListener('error', () => showPlayerHint(st, '音频加载失败 可能被版权或防盗链拦住'));
       st.bound = true;
+      startProgressLoop(st);
     }
     const on = (sel, fn) => {
       const node = el.querySelector(sel);
@@ -5184,14 +5683,7 @@
     on('[data-pl-prev]', () => { activateDock(st); loadTrack(st, st.index - 1, true); });
     on('[data-pl-next]', () => { activateDock(st); loadTrack(st, st.index + 1, true); });
     const seek = el.querySelector('[data-pl-seek]');
-    if (seek) {
-      seek.onclick = (e) => {
-        const r = seek.getBoundingClientRect();
-        if (!r.width || !audio.duration) return;
-        audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * audio.duration;
-        syncProgress(st);
-      };
-    }
+    if (seek) bindSeekBar(seek, () => st);
     el.querySelectorAll('[data-pl-track]').forEach((li) => {
       const go = () => { activateDock(st); loadTrack(st, Number(li.dataset.plTrack), true); };
       li.onclick = go;
@@ -5326,22 +5818,42 @@
     return (state.config.widgets || []).filter((w) => w.type === 'jsplugin' && pluginKey(w.options?.pluginUrl) === key);
   }
 
+  const PLUGIN_PAGE_SIZE = 10;
+
   async function renderPluginCatalog() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
+    try {
+      await renderPluginCatalogInner();
+    } catch (err) {
+      // 插件目录是 CEF 里最容易一次性堆太多节点的区域；任何渲染异常
+      // 都降级成普通列表提示，而不是让整个设置页变成 Aw Snap/空白。
+      wrap.innerHTML = `
+        <div class="plugin-status warn"><i class="dot err"></i><span>插件页加载失败，已切换为安全模式</span></div>
+        <div class="css-block"><p class="css-hint">${esc(err?.message || err || '未知错误')}</p>
+        <button class="btn tiny" type="button" data-plugin-retry>重试</button></div>`;
+      showPageError(err, '插件页加载失败');
+    }
+  }
+
+  async function renderPluginCatalogInner() {
+    const wrap = $('#pluginCatalog');
+    if (!wrap) return;
     await ensureStore();
-    const list = state.store?.length ? state.store : BUILTIN_PLUGINS;
-    state.pluginList = list;
+    const all = state.store?.length ? state.store : BUILTIN_PLUGINS;
+    state.pluginList = all;
     const meta = state.storeMeta || {};
     const workerOk = typeof Worker !== 'undefined';
-    const installedTotal = list.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
+    const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
+    const limit = clamp(Number(state.pluginLimit) || PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
+    const list = all.slice(0, limit);
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
         <span>${workerOk ? 'Web Worker 可用 插件默认在独立线程执行' : '当前浏览器不支持 Worker 插件会退到主线程'}</span>
       </div>
       <div class="plugin-store-bar">
-        <span>官方插件列表 · ${list.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span>官方插件列表 · ${all.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
           <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
@@ -5359,7 +5871,7 @@
           <div class="plugin-card${installed.length ? ' installed' : ''}">
             <div class="plugin-card-top">
               <span class="plugin-ico">${glyphIcon(p.icon)}</span>
-              <strong>${esc(p.name)}</strong>
+              <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
               <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
               <span class="plugin-ver">v${esc(version)}</span>
             </div>
@@ -5372,7 +5884,8 @@
           </div>`;
         }).join('')}
       </div>
-      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages</span></div>
+      ${all.length > list.length ? `<div class="plugin-catalog-more"><button class="btn tiny ghost" type="button" data-plugin-more>展开更多（${list.length}/${all.length}）</button></div>` : ''}
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 每次显示 ${list.length}/${all.length}</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
@@ -6030,10 +6543,66 @@
   // =========================================================
   // 全局事件
   // =========================================================
+  // CEF/远程桌面里鼠标滚轮有时不会落到内部滚动容器。这里统一把 wheel
+  // 转发给最近的纵向可滚动祖先，没有内部容器时再滚动页面；只在壁纸模式
+  // 启用，普通浏览器保留原生滚动。
+  function bindWheelBridge() {
+    if (state.wheelBridgeBound) return;
+    state.wheelBridgeBound = true;
+    const scrollable = (el) => {
+      if (!(el instanceof Element)) return false;
+      const cs = getComputedStyle(el);
+      const oy = cs.overflowY;
+      return /(auto|scroll|overlay)/.test(oy) && el.scrollHeight > el.clientHeight + 1;
+    };
+    const scrollAmount = (event, el) => {
+      const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? el.clientHeight : 1;
+      return { x: event.deltaX * unit, y: event.deltaY * unit };
+    };
+    const onWheel = (event) => {
+      if (event.ctrlKey || event.defaultPrevented) return;
+      // 旧 CEF 可能只派发 mousewheel；把 wheelDelta 归一化后再滚动。
+      const rawY = Number(event.deltaY) || (event.wheelDelta ? -Number(event.wheelDelta) : 0);
+      const rawX = Number(event.deltaX) || 0;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest('textarea, select, input[type="range"], .code-editor')) return;
+      const deltaFor = (el) => {
+        const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? el.clientHeight : 1;
+        return { x: rawX * unit, y: rawY * unit };
+      };
+      let node = target;
+      while (node && node !== document.documentElement && node !== document.body) {
+        if (scrollable(node)) {
+          const d = deltaFor(node);
+          const canY = d.y < 0 ? node.scrollTop > 0 : node.scrollTop < node.scrollHeight - node.clientHeight - 1;
+          const canX = d.x < 0 ? node.scrollLeft > 0 : node.scrollLeft < node.scrollWidth - node.clientWidth - 1;
+          if (canY || canX) {
+            if (canY) node.scrollTop += d.y;
+            if (canX) node.scrollLeft += d.x;
+            event.preventDefault();
+            return;
+          }
+        }
+        node = node.parentElement;
+      }
+      const page = document.scrollingElement || document.documentElement;
+      if (!page || page.scrollHeight <= page.clientHeight + 1) return;
+      const d = deltaFor(page);
+      const canY = d.y < 0 ? page.scrollTop > 0 : page.scrollTop < page.scrollHeight - page.clientHeight - 1;
+      if (!canY) return;
+      page.scrollTop += d.y;
+      event.preventDefault();
+    };
+    document.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    document.addEventListener('mousewheel', onWheel, { passive: false, capture: true });
+  }
+
   function bindGlobal() {
     // 搜索
     const form = $('#searchForm');
     form.addEventListener('submit', doSearch);
+    bindWheelBridge();
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && confirmResolver) {
         settleConfirm(false);
@@ -6064,7 +6633,7 @@
     const editorBody = $('.editor-body');
     if (editorBody) {
       editorBody.addEventListener('wheel', (event) => {
-        if (!isWallpaperMode() || event.ctrlKey) return;
+        if (!isWallpaperMode() || event.ctrlKey || event.defaultPrevented) return;
         if (event.target?.closest?.('textarea, select, input[type="range"], .code-editor')) return;
         const max = editorBody.scrollHeight - editorBody.clientHeight;
         if (max <= 1) return;
@@ -6120,6 +6689,14 @@
     const pluginCatalog = $('#pluginCatalog');
     if (pluginCatalog) {
       pluginCatalog.addEventListener('click', (e) => {
+        const moreBtn = e.target.closest('[data-plugin-more]');
+        if (moreBtn) {
+          state.pluginLimit = clamp((Number(state.pluginLimit) || PLUGIN_PAGE_SIZE) + PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
+          void renderPluginCatalog();
+          return;
+        }
+        const retryBtn = e.target.closest('[data-plugin-retry]');
+        if (retryBtn) { void renderPluginCatalog(); return; }
         const btn = e.target.closest('[data-add-plugin]');
         if (btn) { installPlugin(Number(btn.dataset.addPlugin)); return; }
         const updateBtn = e.target.closest('[data-update-plugin]');
@@ -6498,20 +7075,25 @@
       const link = event.target?.closest?.('a[href]');
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走 
+      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走
       if (!/^(https?:)?\/\//i.test(href) && link.target !== '_blank') return;
       if (!isWallpaperMode()) return;
       event.preventDefault();
       event.stopPropagation();
-      toast('壁纸模式下不打开外部链接；请在浏览器里打开', 'err');
+      let absolute = '';
+      try { absolute = new URL(href, location.href).href; } catch (_) { absolute = ''; }
+      if (!/^https?:\/\//i.test(absolute)) return;
+      // 先在桌面模式里尝试 companion；连接不上再提示用户启动它。
+      // 不能在这里直接 window.open，否则 CEF 会把壁纸自己导航走。
+      void openExternalFromWallpaper(absolute);
     }, true);
     const nativeOpen = window.open.bind(window);
-    window.open = (...args) => {
+    window.open = (url, ...args) => {
       if (isWallpaperMode()) {
-        toast('壁纸模式下不打开外部链接；请在浏览器里打开', 'err');
+        if (url) void openExternalFromWallpaper(url);
         return null;
       }
-      return nativeOpen(...args);
+      return nativeOpen(url, ...args);
     };
   }
 
@@ -6520,20 +7102,22 @@
     const input = $('#searchInput');
     const q = input.value.trim();
     if (!q) return;
+    let target = '';
+    if (/^https?:\/\//i.test(q)) target = q;
+    else if (!/\s/.test(q) && /^[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(q)) target = `https://${q}`;
+    else {
+      const key = $('#searchEngine').value;
+      const engines = state.config?.search?.engines || [];
+      const engine = engines.find((x) => x.key === key) || engines[0];
+      if (!engine) return;
+      target = engine.url.replace('{q}', encodeURIComponent(q));
+    }
     if (isWallpaperMode()) {
-      toast('壁纸模式下不跳转搜索页；请在浏览器里搜索', 'err');
+      // 搜索也走 companion，不再提示“桌面模式无法搜索”。
+      void openExternalFromWallpaper(target);
       return;
     }
-    if (/^https?:\/\//i.test(q)) { window.location.href = q; return; }
-    if (!/\s/.test(q) && /^[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(q)) {
-      window.location.href = `https://${q}`;
-      return;
-    }
-    const key = $('#searchEngine').value;
-    const engines = state.config?.search?.engines || [];
-    const engine = engines.find((x) => x.key === key) || engines[0];
-    if (!engine) return;
-    window.location.href = engine.url.replace('{q}', encodeURIComponent(q));
+    window.location.href = target;
   }
 
   // =========================================================

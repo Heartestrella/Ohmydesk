@@ -274,6 +274,37 @@
       .replace(/[\s\-_/\\·•,，.。!！?？:：;；'"“”‘’()（）\[\]【】<>《》]/g, '');
   }
 
+  function shortMediaText(value, max = 42) {
+    const s = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    const n = Math.max(8, Number(max) || 42);
+    return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+  }
+
+  const MEDIA_SITE_NAMES = 'YouTube|Bilibili|哔哩哔哩|网易云音乐|QQ音乐|Spotify|Netflix|Chrome|Edge|Microsoft';
+
+  function cleanMediaTitle(value) {
+    return String(value || '')
+      .replace(new RegExp(`^(?:${MEDIA_SITE_NAMES})\\s*[-—|]\\s*`, 'i'), '')
+      .replace(new RegExp(`\\s*[-—|]\\s*(?:${MEDIA_SITE_NAMES}).*$`, 'i'), '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isLikelyMusicTitle(value) {
+    const s = String(value || '').trim();
+    if (!s || s.length > 120) return false;
+    if (/^https?:\/\//i.test(s) || /<[^>]+>/.test(s)) return false;
+    // SMTC 会被浏览器/视频网站占用，这些标题通常带站点后缀或“正在播放”；
+    // 不把整段网页标题当作歌曲名去搜歌词。
+    const withSitePrefix = new RegExp(`^(?:${MEDIA_SITE_NAMES})\\s*[-—|]`, 'i').test(s);
+    const withSiteSuffix = new RegExp(`[-—|]\\s*(?:${MEDIA_SITE_NAMES})\\s*$`, 'i').test(s);
+    if (withSitePrefix || withSiteSuffix) return false;
+    if (new RegExp(`^(?:${MEDIA_SITE_NAMES})$`, 'i').test(s)) return false;
+    if (/(?:Microsoft Edge|Google Chrome|新标签页|新建标签页|正在播放|播放列表|推荐视频)/.test(s)) return false;
+    return true;
+  }
+
   function formatClock(value) {
     const total = Math.max(0, Math.floor(Number(value) || 0));
     const minutes = Math.floor(total / 60);
@@ -290,10 +321,22 @@
     };
   }
 
+  function effectiveMediaDuration() {
+    const real = Number(state.media.duration) || 0;
+    if (real > 0) return real;
+    // 部分播放器不向 SMTC 提供 duration；用最后一句歌词估一个可拖动范围，
+    // 至少让进度条和歌词跟随可见，总比永远 0% 好。
+    const lines = state.lyrics.lines || [];
+    if (state.lyrics.status === 'ready' && lines.length) {
+      return Math.max(1, Number(lines[lines.length - 1].time) + 8);
+    }
+    return 0;
+  }
+
   function getPlaybackPosition() {
     const m = state.media;
     const playback = playbackConstants();
-    const duration = Number(m.duration) || 0;
+    const duration = effectiveMediaDuration();
     let position = Number(m.position) || 0;
     // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值 避免没有 Timeline 的实现停住 
     if ((m.state === playback.playing || m.state === -1) && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
@@ -419,6 +462,77 @@
     }).catch(() => { /* companion 未启动时静默 */ });
   }
 
+  async function mediaSeek(seconds) {
+    const u = companionURL('/media/seek');
+    if (!u) { state.media.seekError = '请先启动 companion 后拖动'; return false; }
+    try {
+      const res = await fetch(u.toString(), {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seconds }),
+      });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { const data = await res.json(); if (data && data.error) msg = data.error; } catch (_) { /* ignore */ }
+        state.media.seekError = `无法拖动：${msg}`;
+        window.setTimeout(() => { state.media.seekError = ''; renderLyricsPreview(); }, 3200);
+        renderLyricsPreview();
+        return false;
+      }
+      state.media.seekError = '';
+      return true;
+    } catch (_) {
+      state.media.seekError = '无法连接 companion，拖动未生效';
+      window.setTimeout(() => { state.media.seekError = ''; renderLyricsPreview(); }, 3200);
+      renderLyricsPreview();
+      return false;
+    }
+  }
+
+  function bindMediaSeek() {
+    if (state.mediaSeekBound) return;
+    state.mediaSeekBound = true;
+    document.addEventListener('pointerdown', (event) => {
+      const bar = event.target.closest?.('.we-np-progress');
+      if (!bar) return;
+      const m = state.media;
+      const duration = effectiveMediaDuration();
+      if (!duration) return;
+      const rect = bar.getBoundingClientRect();
+      if (!rect.width) return;
+      event.preventDefault();
+      event.stopPropagation();
+      let dragging = true;
+      const setRatio = (clientX) => {
+        const ratio = clampValue((clientX - rect.left) / rect.width, 0, 1);
+        m.position = ratio * duration;
+        m.positionAt = performance.now();
+        renderLyricsPreview();
+        return m.position;
+      };
+      setRatio(event.clientX);
+      try { bar.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      const onMove = (ev) => {
+        if (!dragging) return;
+        setRatio(ev.clientX);
+        ev.preventDefault();
+      };
+      const onUp = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        const seconds = setRatio(ev.clientX);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        void mediaSeek(seconds);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  }
+
   function bindMediaControls() {
     if (state.mediaControlsBound) return;
     state.mediaControlsBound = true;
@@ -448,10 +562,13 @@
     const cover = el.querySelector('.we-np-cover');
     const fill = el.querySelector('.we-np-progress > i');
     if (title) {
-      title.textContent = m.title || '正在播放';
+      title.textContent = shortMediaText(cleanMediaTitle(m.title) || '正在播放', 30);
       title.title = m.title || '';
     }
-    if (artist) artist.textContent = m.artist || m.album || '系统媒体';
+    if (artist) {
+      artist.textContent = shortMediaText(cleanMediaTitle(m.artist || m.album) || '系统媒体', 20);
+      artist.title = m.artist || m.album || '';
+    }
     if (cover) {
       if (m.thumbnail) {
         cover.src = m.thumbnail;
@@ -463,7 +580,8 @@
     }
     if (fill) {
       const position = getPlaybackPosition();
-      const pct = m.duration > 0 ? Math.max(0, Math.min(100, (position / m.duration) * 100)) : 0;
+      const dur = effectiveMediaDuration();
+      const pct = dur > 0 ? Math.max(0, Math.min(100, (position / dur) * 100)) : 0;
       fill.style.width = `${pct}%`;
     }
     if (visible) ensureLyricsForMedia();
@@ -487,6 +605,14 @@
     const title = String(m.title || '').trim();
     const artist = String(m.artist || '').trim();
     if (!title) return;
+    if (!isLikelyMusicTitle(title)) {
+      state.lyrics.key = `${title}\u0000${artist}`;
+      state.lyrics.lines = [];
+      state.lyrics.status = 'none';
+      state.lyrics.source = '';
+      renderLyricsPreview();
+      return;
+    }
     const key = `${title}\u0000${artist}`;
     if (state.lyrics.key === key) return;
 
@@ -613,7 +739,9 @@
       if (best && bestScore >= 165) break;
     }
     if (!best && !hadResponse && lastError) throw lastError;
-    return bestScore > 30 ? best : null;
+    // 只接受标题高度相似、且歌手基本对得上的结果；模糊包含（45 分）
+    // 在歌手为空时很容易把视频/播客/其他 SMTC 内容当成歌曲，宁可不显示。
+    return bestScore > 100 ? best : null;
   }
 
   function scoreLyricCandidate(candidate, title, artist, duration) {
@@ -631,7 +759,7 @@
       const candidateArtist = normalizeLyricText(candidate.artistName);
       if (candidateArtist && candidateArtist === targetArtist) score += 80;
       else if (candidateArtist && (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))) score += 30;
-      else score -= 15;
+      else score -= 55;
     }
 
     if (duration > 0 && Number(candidate.duration) > 0) {
@@ -733,20 +861,22 @@
       current = '纯音乐 请欣赏';
       next = '';
     } else if (lyrics.status === 'error') {
-      current = '歌词加载失败';
-      next = '请检查网络后重试';
+      current = '未匹配到歌曲';
+      next = 'LRCLIB 暂不可用，可稍后重试';
     } else if (m.title) {
-      current = '暂无同步歌词';
+      current = '未匹配到歌曲';
       next = 'LRCLIB 未找到逐行歌词';
     }
 
+    if (m.seekError) next = m.seekError;
     setLyricLine(currentEl, current);
     setLyricLine(nextEl, next, true);
     const position = getPlaybackPosition();
     if (elapsedEl) elapsedEl.textContent = formatClock(position);
-    if (durationEl) durationEl.textContent = m.duration ? formatClock(m.duration) : '--:--';
-    if (fill && m.duration > 0) {
-      fill.style.width = `${clampValue((position / m.duration) * 100, 0, 100)}%`;
+    const visualDuration = effectiveMediaDuration();
+    if (durationEl) durationEl.textContent = visualDuration ? `${m.duration ? '' : '~'}${formatClock(visualDuration)}` : '--:--';
+    if (fill && visualDuration > 0) {
+      fill.style.width = `${clampValue((position / visualDuration) * 100, 0, 100)}%`;
     }
   }
 
@@ -1030,6 +1160,7 @@
   function init() {
     buildUi();
     bindMediaControls();
+    bindMediaSeek();
     setupMedia();
     setupAudio();
     applyProperties();

@@ -1148,3 +1148,52 @@ html.we-wallpaper .wp-kb-actions {
 }
 html.we-wallpaper .wp-kb-actions .wp-kb-key { height: 30px; font-size: 10px; }
 html.we-wallpaper .wp-kb-actions .wp-kb-space { flex: 2; }
+
+/* 0.4.3：提示统一右上角；壁纸模式保留侧栏折叠动画 */
+html.we-wallpaper .toast-wrap {
+  top: 58px;
+  right: 18px;
+  bottom: auto;
+  left: auto;
+  transform: none;
+  align-items: flex-end;
+}
+html.we-wallpaper .toast-wrap .toast {
+  animation: none !important;
+}
+html.we-wallpaper .rail,
+html.we-wallpaper .rail-item,
+html.we-wallpaper .rail-item .rail-ico,
+html.we-wallpaper .rail-collapse {
+  transition-duration: 280ms !important;
+}
+
+/* 媒体长条进度条：把 2px 线扩大成可抓取的 14px 命中区 */
+.we-np-progress {
+  position: relative;
+  height: 14px;
+  margin-top: 0;
+  overflow: visible;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.we-np-progress::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+.we-np-progress > i {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+}
+.we-np-progress:hover::before { background: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border)); }

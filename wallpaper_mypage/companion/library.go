@@ -334,7 +334,7 @@ func discoverSteamRoots() []string {
 }
 
 func readRegistryValue(key, name string) string {
-	out, err := exec.Command("reg", "query", key, "/v", name).Output()
+	out, err := hideCommand(exec.Command("reg", "query", key, "/v", name)).Output()
 	if err != nil {
 		return ""
 	}

@@ -64,7 +64,7 @@ func DefaultWebMPath(input string) string {
 }
 
 func probeDuration(ffmpeg, input string) float64 {
-	cmd := exec.Command(ffmpeg, "-hide_banner", "-i", input)
+	cmd := hideCommand(exec.Command(ffmpeg, "-hide_banner", "-i", input))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	_ = cmd.Run()
@@ -110,7 +110,7 @@ func ConvertToWebM(ctx context.Context, ffmpeg, input, output string, crf int, p
 		"-progress", "pipe:1", "-nostats",
 		output,
 	}
-	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd := hideCommand(exec.CommandContext(ctx, ffmpeg, args...))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("启动 ffmpeg 失败：%w", err)

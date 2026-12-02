@@ -3,8 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
+	"strings"
 	"syscall"
+	"time"
 )
 
 const (
@@ -38,5 +42,42 @@ func sendMediaAction(action string) error {
 	}
 	keybdEventProc.Call(vk, 0, 0, 0)
 	keybdEventProc.Call(vk, 0, keyeventfKeyup, 0)
+	return nil
+}
+
+// seekMedia 通过 SMTC 的 TryChangePlaybackPositionAsync 让当前播放器跳转。
+// 不同播放器对该 API 的支持不一致，失败时由调用方提示“当前播放器不支持拖动”。
+func seekMedia(seconds float64) error {
+	script := fmt.Sprintf(`$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation__1' })[0]
+function Await($WinRtTask, $ResultType) {
+  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  $netTask.Wait(-1) | Out-Null
+  $netTask.Result
+}
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
+$manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+$session = $manager.GetCurrentSession()
+if ($null -eq $session) { Write-Error 'no media session'; exit 3 }
+$ok = Await ($session.TryChangePlaybackPositionAsync([TimeSpan]::FromSeconds(%.3f))) ([bool])
+if (-not $ok) { Write-Error 'seek unsupported'; exit 4 }
+`, seconds)
+	script = strings.ReplaceAll(script, "__1", "`1")
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	cmd := hideCommand(exec.CommandContext(ctx, "powershell.exe",
+		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-Command", script,
+	))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("当前播放器不支持拖动：%s", msg)
+	}
 	return nil
 }

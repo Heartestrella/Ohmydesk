@@ -143,7 +143,7 @@ func detectGPUEncoders(ffmpeg string) []string {
 	if ffmpeg == "" {
 		return nil
 	}
-	out, _ := exec.Command(ffmpeg, "-hide_banner", "-encoders").CombinedOutput()
+	out, _ := hideCommand(exec.Command(ffmpeg, "-hide_banner", "-encoders")).CombinedOutput()
 	known := map[string]bool{
 		"h264_nvenc": true, "hevc_nvenc": true, "av1_nvenc": true,
 		"h264_qsv": true, "hevc_qsv": true, "av1_qsv": true, "vp9_qsv": true,
@@ -168,7 +168,7 @@ func detectHwAccels(ffmpeg string) []string {
 	if ffmpeg == "" {
 		return nil
 	}
-	out, _ := exec.Command(ffmpeg, "-hide_banner", "-hwaccels").CombinedOutput()
+	out, _ := hideCommand(exec.Command(ffmpeg, "-hide_banner", "-hwaccels")).CombinedOutput()
 	found := []string{}
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -194,7 +194,7 @@ func detectGPUNames() []string {
 		names = append(names, value)
 	}
 	// nvidia-smi 在所有平台都能给出最可靠的 NVIDIA 型号。
-	if out, err := exec.Command("nvidia-smi", "-L").Output(); err == nil {
+	if out, err := hideCommand(exec.Command("nvidia-smi", "-L")).Output(); err == nil {
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.Contains(line, "GPU") {
 				add(line)
@@ -203,15 +203,15 @@ func detectGPUNames() []string {
 	}
 	switch runtime.GOOS {
 	case "windows":
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-			"Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name")
+		cmd := hideCommand(exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+			"Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"))
 		if out, err := cmd.Output(); err == nil {
 			for _, line := range strings.Split(string(out), "\n") {
 				add(line)
 			}
 		}
 		if len(names) == 0 {
-			cmd = exec.Command("wmic.exe", "path", "win32_VideoController", "get", "name")
+			cmd = hideCommand(exec.Command("wmic.exe", "path", "win32_VideoController", "get", "name"))
 			if out, err := cmd.Output(); err == nil {
 				for _, line := range strings.Split(string(out), "\n") {
 					if !strings.EqualFold(strings.TrimSpace(line), "Name") {
@@ -221,7 +221,7 @@ func detectGPUNames() []string {
 			}
 		}
 	case "darwin":
-		cmd := exec.Command("system_profiler", "SPDisplaysDataType")
+		cmd := hideCommand(exec.Command("system_profiler", "SPDisplaysDataType"))
 		if out, err := cmd.Output(); err == nil {
 			for _, line := range strings.Split(string(out), "\n") {
 				if strings.Contains(line, "Chipset Model:") {
@@ -230,7 +230,7 @@ func detectGPUNames() []string {
 			}
 		}
 	case "linux":
-		cmd := exec.Command("sh", "-c", "lspci 2>/dev/null | grep -Ei 'VGA|3D|Display'")
+		cmd := hideCommand(exec.Command("sh", "-c", "lspci 2>/dev/null | grep -Ei 'VGA|3D|Display'"))
 		if out, err := cmd.Output(); err == nil {
 			for _, line := range strings.Split(string(out), "\n") {
 				if idx := strings.LastIndex(line, ": "); idx >= 0 {
@@ -238,7 +238,7 @@ func detectGPUNames() []string {
 				}
 			}
 		}
-		if out, err := exec.Command("sh", "-c", "nvidia-smi -L 2>/dev/null | head -1").Output(); err == nil {
+		if out, err := hideCommand(exec.Command("sh", "-c", "nvidia-smi -L 2>/dev/null | head -1")).Output(); err == nil {
 			add(strings.TrimSpace(string(out)))
 		}
 	}
@@ -268,7 +268,7 @@ func probeHardwareEncoder(ffmpeg, enc string) bool {
 		"-frames:v", "1", "-c:v", enc, "-f", "null", "-")
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, ffmpeg, args...).Run() == nil
+	return hideCommand(exec.CommandContext(ctx, ffmpeg, args...)).Run() == nil
 }
 
 // DetectGPU 只做能力探测，不强行测试编码；真正转换失败时会自动回退软件编码。
@@ -403,7 +403,7 @@ func buildConvertArgs(input, output string, f TargetFormat, crf int, gpu GPUInfo
 
 func runFFmpeg(ctx context.Context, ffmpeg, input, output string, args []string, progress func(float64, string)) error {
 	duration := probeDuration(ffmpeg, input)
-	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd := hideCommand(exec.CommandContext(ctx, ffmpeg, args...))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("启动 ffmpeg 失败：%w", err)

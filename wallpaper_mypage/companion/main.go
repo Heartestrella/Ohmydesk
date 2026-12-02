@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.4.2"
+const version = "0.4.3"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -162,11 +162,13 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)
+	mux.HandleFunc("/open-url", s.handleOpenURL)
 	mux.HandleFunc("/icon/", s.handleIcon)
 	mux.HandleFunc("/wallpapers", s.handleWallpapers)
 	mux.HandleFunc("/wallpaper-cover", s.handleWallpaperCover)
 	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
 	mux.HandleFunc("/media", s.handleMedia)
+	mux.HandleFunc("/media/seek", s.handleMediaSeek)
 	mux.HandleFunc("/clipboard", s.handleClipboard)
 	mux.HandleFunc("/sysinfo", s.handleSysInfo)
 	mux.HandleFunc("/media-file", s.handleMediaFile)
@@ -229,10 +231,10 @@ func readShortcuts(script string) ([]Shortcut, error) {
 	if script == "" {
 		return []Shortcut{}, errors.New("找不到 list-shortcuts.ps1")
 	}
-	cmd := exec.Command("powershell.exe",
+	cmd := hideCommand(exec.Command("powershell.exe",
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", script,
-	)
+	))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -425,6 +427,63 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": item.ID})
 }
 
+// handleOpenURL opens http(s) links in the default browser. Web wallpapers
+// cannot call ShellExecute directly, and window.open() would replace the
+// wallpaper, so navigation links go through this local endpoint instead.
+func (s *Server) handleOpenURL(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
+		return
+	}
+	raw := strings.TrimSpace(req.URL)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "只允许 http(s) 链接"})
+		return
+	}
+	if err := openExternalURL(u.String()); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": u.String()})
+}
+
+func openExternalURL(raw string) error {
+	switch runtime.GOOS {
+	case "windows":
+		// rundll32 不会经过 cmd.exe 的参数解析，避免 URL 里的 & 等字符被当成命令。
+		cmd := hideCommand(exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", raw))
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("打开浏览器失败：%w", err)
+		}
+		return nil
+	case "darwin":
+		cmd := hideCommand(exec.Command("open", raw))
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("打开浏览器失败：%w", err)
+		}
+		return nil
+	default:
+		cmd := hideCommand(exec.Command("xdg-open", raw))
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("打开浏览器失败：%w", err)
+		}
+		return nil
+	}
+}
+
 func launchShortcut(item Shortcut) error {
 	if runtime.GOOS != "windows" {
 		return errors.New("仅支持 Windows")
@@ -436,7 +495,7 @@ func launchShortcut(item Shortcut) error {
 	if target == "" {
 		return errors.New("快捷方式没有可启动目标")
 	}
-	cmd := exec.Command("cmd", "/c", "start", "", target)
+	cmd := hideCommand(exec.Command("cmd", "/c", "start", "", target))
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动失败：%w", err)
 	}
@@ -471,6 +530,37 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": action})
 }
 
+// handleMediaSeek 让当前 SMTC 会话跳转到指定秒数。不是所有播放器都实现
+// TryChangePlaybackPositionAsync，失败时返回 502 让前端降级提示。
+func (s *Server) handleMediaSeek(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	var req struct {
+		Seconds float64 `json:"seconds"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
+		return
+	}
+	if req.Seconds < 0 || req.Seconds > 86400 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "seconds out of range"})
+		return
+	}
+	log.Printf("media seek: %.2fs", req.Seconds)
+	if err := seekMedia(req.Seconds); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seconds": req.Seconds})
+}
+
 // handleClipboard 读取 Windows 剪贴板，供壁纸设置里的“粘贴”按钮使用。
 // Wallpaper Engine 不转发物理键盘，用户可以先在桌面复制 URL，再点按钮填入。
 func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
@@ -489,10 +579,10 @@ func (s *Server) handleClipboard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe",
+	cmd := hideCommand(exec.CommandContext(ctx, "powershell.exe",
 		"-NoProfile", "-NonInteractive", "-Command",
 		"[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
-	)
+	))
 	out, err := cmd.Output()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("读取剪贴板失败：%v", err)})
