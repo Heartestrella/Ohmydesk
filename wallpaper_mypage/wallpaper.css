@@ -1223,4 +1223,16 @@ html.we-wallpaper .rail-collapse {
   height: 2px;
   border-radius: 2px;
 }
+/* SMTC / 播放器没有给 duration 时，不要永远停在 0% */
+.we-np-progress.is-live {
+  overflow: hidden;
+}
+.we-np-progress.is-live > i {
+  width: 32% !important;
+  animation: we-np-progress-live 1.8s ease-in-out infinite;
+}
+@keyframes we-np-progress-live {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(360%); }
+}
 .we-np-progress:hover::before { background: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border)); }

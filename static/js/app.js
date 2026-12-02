@@ -2179,7 +2179,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.4.6';
+      state.version = '0.4.7';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2548,7 +2548,11 @@
     const host = hostActive ? (state.wallpaperHost?.props || {}) : {};
     const hostType = String(host.backgroundtype || '').trim();
     const hostRawUrl = String(host.backgroundurl || host.backgroundfile || '').trim();
-    const hostExplicit = hostActive && Boolean(hostRawUrl || (hostType && hostType !== 'theme'));
+    // 用户在设置里明确从壁纸库选过背景时，以这次选择为准。
+    // WE 属性里可能还残留上一次的 backgroundurl（例如 output.webm），
+    // 旧逻辑会让它压过壁纸库选择，表现为“点了壁纸但桌面没变”。
+    const cfgLibrarySelection = Boolean(cfg.source === 'library' && cfg.libraryId);
+    const hostExplicit = hostActive && !cfgLibrarySelection && Boolean(hostRawUrl || (hostType && hostType !== 'theme'));
     let hostMode = hostType;
     if (hostRawUrl && (!hostMode || hostMode === 'theme')) {
       hostMode = inferBackgroundMode(hostRawUrl) || hostMode;
@@ -2759,8 +2763,11 @@
     if (libUrlEl) libUrlEl.value = bg.libraryUrl || '';
     const libCurrent = $('#bgLibraryCurrent');
     if (libCurrent) {
+      const kindLabel = bg.libraryKind === 'video' ? '视频' : '封面图';
+      const noteText = String(bg.libraryNote || '').replace(/[，,]?使用封面图/g, '');
+      const note = bg.source === 'library' && noteText ? `，${noteText}` : '';
       libCurrent.textContent = bg.source === 'library' && bg.libraryId
-        ? `当前壁纸库背景：${bg.libraryTitle || bg.libraryId}（${bg.libraryKind === 'video' ? '视频' : '封面图'}）`
+        ? `当前壁纸库背景：${bg.libraryTitle || bg.libraryId}（${kindLabel}${note}）`
         : '尚未从壁纸库选择背景 ';
     }
     const urlField = $('#bgUrlField');
@@ -2834,7 +2841,9 @@
     const card = $('#modalCard');
     if (card) card.classList.add('library-modal');
     $('#modalTitle').textContent = 'Wallpaper Engine 壁纸库';
-    $('#modalBody').innerHTML = `
+    // 壁纸模式下弹窗里也有搜索框等原生控件，必须先套安全代理再挂入文档，
+    // 否则可能像 0.4.6 的 FX 设置一样把 CEF renderer 打崩。
+    mountFormHtml($('#modalBody'), `
       <div class="library-picker">
         <div class="library-tools">
           <input id="librarySearch" class="library-search" type="search" placeholder="搜索壁纸标题…" autocomplete="off" spellcheck="false">
@@ -2842,7 +2851,7 @@
         </div>
         <div class="library-status" id="libraryStatus">正在读取…</div>
         <div class="library-grid" id="libraryGrid"></div>
-      </div>`;
+      </div>`);
     $('#modalOk').style.display = 'none';
     $('#modalCancel').textContent = '关闭';
     showModal();
@@ -2870,6 +2879,13 @@
       toast('这张壁纸没有可用的封面或视频', 'err');
       return;
     }
+    const statusEl = $('#libraryStatus');
+    const currentEl = $('#bgLibraryCurrent');
+    const applying = kind === 'video'
+      ? `正在应用视频背景：${item.title || '未命名'}…`
+      : `正在应用封面图：${item.title || '未命名'}…`;
+    if (statusEl) statusEl.textContent = applying;
+    if (currentEl) currentEl.textContent = applying;
     const bg = state.config.background = state.config.background || {};
     bg.mode = kind;
     bg.url = url;
@@ -2877,11 +2893,23 @@
     bg.libraryId = item.id;
     bg.libraryKind = kind;
     bg.libraryTitle = item.title || '';
+    bg.libraryNote = item.type === 'video' && kind === 'image'
+      ? '原视频不是 WebM / OGV，未转码'
+      : '';
     applyBackground();
     syncBackgroundFields();
     persistConfig();
+    // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
+    if (currentEl) currentEl.textContent = applying;
     closeModal();
-    toast(`已应用壁纸背景：${item.title || '未命名'}`);
+    setTimeout(() => syncBackgroundFields(), 600);
+    if (item.type === 'video' && kind === 'image') {
+      toast(`已应用「${item.title || '未命名'}」的封面图：原视频不是 WebM/OGV，未做转码`, 'err');
+    } else if (kind === 'video') {
+      toast(`已应用视频背景：${item.title || '未命名'}`);
+    } else {
+      toast(`已应用壁纸背景：${item.title || '未命名'}`);
+    }
   }
 
   function renderAbout() {
@@ -6789,6 +6817,25 @@
         }
       }, { passive: false });
     }
+
+    // Wallpaper Engine 出于安全考虑只向 Web 壁纸转发鼠标移动/点击，
+    // 不转发滚轮。滚轮监听在真实 CEF 里收不到事件，这里给一个
+    // 点击可用的替代滚动入口，避免设置页下半部分无法到达。
+    const settingsScrollTarget = () => {
+      const modal = $('#modal');
+      if (modal && !modal.hidden) return $('#modalBody');
+      return $('.editor-body');
+    };
+    const stepSettingsScroll = (direction) => {
+      const el = settingsScrollTarget();
+      if (!el) return;
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 1) return;
+      const step = Math.max(120, Math.round(el.clientHeight * 0.72));
+      el.scrollTop = clamp(el.scrollTop + direction * step, 0, max);
+    };
+    $('#editorScrollUp')?.addEventListener('click', () => stepSettingsScroll(-1));
+    $('#editorScrollDown')?.addEventListener('click', () => stepSettingsScroll(1));
 
     // 顶栏
     $('#themeBtn').addEventListener('click', () => {

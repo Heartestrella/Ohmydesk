@@ -75,6 +75,9 @@
       timer: 0,
       controller: null,
       source: '',
+      // SMTC 不一定提供 duration；LRCLIB 命中项的时长可以兜底，
+      // 这样即使没有逐行歌词，进度条也有可用的时间基准。
+      duration: 0,
     },
     lyricsView: { ...DEFAULT_LYRICS_VIEW },
     ambientTimer: 0,
@@ -274,6 +277,36 @@
       .replace(/[\s\-_/\\·•,，.。!！?？:：;；'"“”‘’()（）\[\]【】<>《》]/g, '');
   }
 
+  // SMTC 的 artist 可能是日文/中文，而 LRCLIB 同一首歌常用罗马字；
+  // 这不是“歌手对不上”，不能按普通不一致重罚。
+  function lyricScript(value) {
+    const s = String(value || '');
+    if (/[\u3040-\u30ff\u3400-\u9fff]/.test(s)) return 'cjk';
+    if (/[a-z]/i.test(s)) return 'latin';
+    if (/[\u0400-\u04ff]/.test(s)) return 'cyrillic';
+    if (/[\uac00-\ud7af]/.test(s)) return 'hangul';
+    return 'other';
+  }
+
+  function mediaIsPlaying() {
+    const playback = playbackConstants();
+    return state.media.state === playback.playing || state.media.state === -1;
+  }
+
+  // 有 duration 时画确定进度；没有 duration 时不要卡死在 0%，
+  // 用一条“正在播放”的流动条表示进度未知。
+  function syncNowPlayingProgress(fill, position, duration) {
+    if (!fill) return;
+    const bar = fill.parentElement;
+    const live = !(duration > 0) && Boolean(state.media.title) && mediaIsPlaying() && !state.paused;
+    if (bar) bar.classList.toggle('is-live', live);
+    if (duration > 0) {
+      fill.style.width = `${clampValue((position / duration) * 100, 0, 100)}%`;
+    } else {
+      fill.style.width = live ? '' : '0%';
+    }
+  }
+
   function shortMediaText(value, max = 42) {
     const s = String(value || '').replace(/\s+/g, ' ').trim();
     if (!s) return '';
@@ -314,16 +347,21 @@
 
   function playbackConstants() {
     const api = window.wallpaperMediaIntegration || {};
+    // WE 实际常量：STOPPED=0、PLAYING=1、PAUSED=2（不同版本可能暴露不同字段，
+    // 这里用实际 API 优先，普通浏览器预览按同一顺序兜底）。
     return {
-      playing: Number(api.PLAYBACK_PLAYING ?? 0),
-      paused: Number(api.PLAYBACK_PAUSED ?? 1),
-      stopped: Number(api.PLAYBACK_STOPPED ?? 2),
+      playing: Number(api.PLAYBACK_PLAYING ?? 1),
+      paused: Number(api.PLAYBACK_PAUSED ?? 2),
+      stopped: Number(api.PLAYBACK_STOPPED ?? 0),
     };
   }
 
   function effectiveMediaDuration() {
     const real = Number(state.media.duration) || 0;
     if (real > 0) return real;
+    // LRCLIB 命中项即使没有逐行歌词，也常带 duration；先用它兜底。
+    const lyricDuration = Number(state.lyrics.duration) || 0;
+    if (lyricDuration > 0) return lyricDuration;
     // 部分播放器不向 SMTC 提供 duration；用最后一句歌词估一个可拖动范围，
     // 至少让进度条和歌词跟随可见，总比永远 0% 好。
     const lines = state.lyrics.lines || [];
@@ -338,7 +376,7 @@
     const playback = playbackConstants();
     const duration = effectiveMediaDuration();
     let position = Number(m.position) || 0;
-    // PLAYBACK_PLAYING = 0；状态未知（-1）时也允许按时间插值 避免没有 Timeline 的实现停住 
+    // 状态未知（-1）时也允许按时间插值 避免没有 Timeline 的实现停住
     if ((m.state === playback.playing || m.state === -1) && !state.paused && Number.isFinite(m.positionAt) && m.positionAt > 0) {
       position += (performance.now() - m.positionAt) / 1000;
     }
@@ -579,10 +617,7 @@
       }
     }
     if (fill) {
-      const position = getPlaybackPosition();
-      const dur = effectiveMediaDuration();
-      const pct = dur > 0 ? Math.max(0, Math.min(100, (position / dur) * 100)) : 0;
-      fill.style.width = `${pct}%`;
+      syncNowPlayingProgress(fill, getPlaybackPosition(), effectiveMediaDuration());
     }
     if (visible) ensureLyricsForMedia();
     renderLyricsPreview();
@@ -610,6 +645,7 @@
       state.lyrics.lines = [];
       state.lyrics.status = 'none';
       state.lyrics.source = '';
+      state.lyrics.duration = 0;
       renderLyricsPreview();
       return;
     }
@@ -627,12 +663,15 @@
     state.lyrics.lines = [];
     state.lyrics.status = 'loading';
     state.lyrics.source = '';
+    state.lyrics.duration = 0;
 
     const cached = lyricsCache.get(lyricsCacheKey(title, artist));
     if (cached) {
       state.lyrics.lines = cached.lines.slice();
       state.lyrics.status = cached.status;
       state.lyrics.source = cached.source;
+      state.lyrics.duration = Number(cached.duration) || 0;
+      renderLyricsPreview();
       return;
     }
 
@@ -657,31 +696,38 @@
       if (!hit) {
         state.lyrics.lines = [];
         state.lyrics.status = 'none';
-        cacheLyrics(title, artist, 'none', []);
+        state.lyrics.duration = 0;
+        cacheLyrics(title, artist, 'none', [], 0);
         renderLyricsPreview();
         return;
       }
+      const hitDuration = Number(hit.duration) || 0;
+      state.lyrics.duration = hitDuration;
       const parsed = parseSyncedLyrics(hit.syncedLyrics);
+      // LRCLIB 对纯音乐通常只返回 instrumental:true + duration，
+      // 不一定有 syncedLyrics；不能因为歌词为空就当成“未匹配”。
+      if (hit.instrumental) parsed.instrumental = true;
       if (seq !== state.lyrics.requestSeq) return;
       if (parsed.instrumental) {
         state.lyrics.lines = [];
         state.lyrics.status = 'instrumental';
-        cacheLyrics(title, artist, 'instrumental', []);
+        cacheLyrics(title, artist, 'instrumental', [], hitDuration);
       } else if (!parsed.lines.length) {
         state.lyrics.lines = [];
         state.lyrics.status = 'none';
-        cacheLyrics(title, artist, 'none', []);
+        cacheLyrics(title, artist, 'none', [], hitDuration);
       } else {
         state.lyrics.lines = parsed.lines;
         state.lyrics.source = 'LRCLIB';
         state.lyrics.status = 'ready';
-        cacheLyrics(title, artist, 'ready', parsed.lines);
+        cacheLyrics(title, artist, 'ready', parsed.lines, hitDuration);
       }
       renderLyricsPreview();
     } catch (err) {
       if (seq !== state.lyrics.requestSeq) return;
       state.lyrics.lines = [];
       state.lyrics.status = 'error';
+      state.lyrics.duration = 0;
       renderLyricsPreview();
     } finally {
       window.clearTimeout(timeout);
@@ -692,14 +738,15 @@
   async function findLyrics(title, artist, duration, signal) {
     const queries = [];
     const seen = new Set();
-    const addQuery = (queryTitle, queryArtist) => {
+    const addQuery = (queryTitle, queryArtist, queryText = '') => {
       const cleanTitle = String(queryTitle || '').trim();
       const cleanArtist = String(queryArtist || '').trim();
-      if (!cleanTitle) return;
-      const key = `${cleanTitle.toLowerCase()}\u0000${cleanArtist.toLowerCase()}`;
+      const cleanText = String(queryText || '').trim();
+      if (!cleanTitle && !cleanText) return;
+      const key = `${cleanTitle.toLowerCase()}\u0000${cleanArtist.toLowerCase()}\u0000${cleanText.toLowerCase()}`;
       if (seen.has(key)) return;
       seen.add(key);
-      queries.push({ title: cleanTitle, artist: cleanArtist });
+      queries.push({ title: cleanTitle, artist: cleanArtist, text: cleanText });
     };
 
     addQuery(title, artist);
@@ -709,6 +756,9 @@
       addQuery(stripped, artist);
       if (artist) addQuery(stripped, '');
     }
+    // 部分 Unicode 曲名用 track_name 精确查询会返回空，但 LRCLIB 的 q
+    // 全文检索能命中；把它作为最后兜底，不替代精确查询。
+    addQuery('', '', title);
 
     let best = null;
     let bestScore = -Infinity;
@@ -716,8 +766,12 @@
     let lastError = null;
     for (const query of queries) {
       const url = new URL(LRCLIB_SEARCH_URL);
-      url.searchParams.set('track_name', query.title);
-      if (query.artist) url.searchParams.set('artist_name', query.artist);
+      if (query.text) {
+        url.searchParams.set('q', query.text);
+      } else {
+        url.searchParams.set('track_name', query.title);
+        if (query.artist) url.searchParams.set('artist_name', query.artist);
+      }
       let results;
       try {
         results = await fetchLyricsJson(url.toString(), signal);
@@ -729,7 +783,7 @@
       hadResponse = true;
       if (!Array.isArray(results)) continue;
       for (const item of results) {
-        if (!item || !item.syncedLyrics) continue;
+        if (!item) continue;
         const score = scoreLyricCandidate(item, title, artist, duration);
         if (score > bestScore) {
           best = item;
@@ -750,15 +804,22 @@
     if (!targetTitle || !candidateTitle) return -Infinity;
 
     let score = 0;
-    if (candidateTitle === targetTitle) score += 120;
+    const exactTitle = candidateTitle === targetTitle;
+    if (exactTitle) score += 120;
     else if (candidateTitle.includes(targetTitle) || targetTitle.includes(candidateTitle)) score += 45;
     else score -= 60;
 
     if (artist) {
       const targetArtist = normalizeLyricText(artist);
       const candidateArtist = normalizeLyricText(candidate.artistName);
+      const scriptMismatch = targetArtist && candidateArtist
+        && lyricScript(targetArtist) !== lyricScript(candidateArtist)
+        && lyricScript(candidateArtist) !== 'other';
       if (candidateArtist && candidateArtist === targetArtist) score += 80;
       else if (candidateArtist && (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))) score += 30;
+      // 日文歌名 + 罗马字歌手（或反过来）是同一首歌的常见写法；
+      // 只在标题完全一致时放行，避免模糊标题被错误匹配。
+      else if (exactTitle && scriptMismatch) score += 5;
       else score -= 55;
     }
 
@@ -783,10 +844,10 @@
     return `${normalizeLyricText(title)}\u0000${normalizeLyricText(artist)}`;
   }
 
-  function cacheLyrics(title, artist, status, lines) {
+  function cacheLyrics(title, artist, status, lines, duration = 0) {
     const key = lyricsCacheKey(title, artist);
     if (!key) return;
-    lyricsCache.set(key, { status, lines: lines.slice(), source: status === 'ready' ? 'LRCLIB' : '' });
+    lyricsCache.set(key, { status, lines: lines.slice(), source: status === 'ready' ? 'LRCLIB' : '', duration: Number(duration) || 0 });
     while (lyricsCache.size > LYRICS_CACHE_LIMIT) {
       const oldest = lyricsCache.keys().next().value;
       if (oldest === undefined) break;
@@ -864,8 +925,12 @@
       current = '未匹配到歌曲';
       next = 'LRCLIB 暂不可用，可稍后重试';
     } else if (m.title) {
-      current = '未匹配到歌曲';
-      next = 'LRCLIB 未找到逐行歌词';
+      // 已拿到 LRCLIB 元数据（可能只有时长）时，不要再说“未匹配到歌曲”；
+      // 没有逐行歌词和没有找到歌曲是两件事。
+      current = lyrics.duration > 0 ? '暂无逐行歌词' : '未匹配到歌曲';
+      next = lyrics.duration > 0
+        ? (m.artist ? `${m.artist} · LRCLIB 未提供逐行歌词` : 'LRCLIB 未提供逐行歌词')
+        : 'LRCLIB 未找到逐行歌词';
     }
 
     if (m.seekError) next = m.seekError;
@@ -875,9 +940,7 @@
     if (elapsedEl) elapsedEl.textContent = formatClock(position);
     const visualDuration = effectiveMediaDuration();
     if (durationEl) durationEl.textContent = visualDuration ? `${m.duration ? '' : '~'}${formatClock(visualDuration)}` : '--:--';
-    if (fill && visualDuration > 0) {
-      fill.style.width = `${clampValue((position / visualDuration) * 100, 0, 100)}%`;
-    }
+    if (fill) syncNowPlayingProgress(fill, position, visualDuration);
   }
 
   // ---------------------------------------------------------

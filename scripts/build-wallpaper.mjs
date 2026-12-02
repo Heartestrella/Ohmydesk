@@ -55,11 +55,11 @@ function writeInstallGuide() {
 6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
-8. 0.4.6 起，从 Wallpaper Engine 工程目录里的 exe 启动时，会自动在当前用户 Startup 写入 wallpaper_mypage-companion.vbs，重启后最小化拉起 companion；不想自启可运行：
+8. 0.4.6 起，更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后最小化拉起 companion；不想自启可运行：
    companion\\wallpaper_mypage-companion.exe -remove-autostart
 9. 已有工程更新（保留 project.json 和配置）：
    powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
-   更新脚本会备份旧文件、覆盖页面与 companion、注册开机启动并启动新版。
+   更新脚本会备份旧文件、覆盖页面与 companion、写开机启动并启动新版。
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。
@@ -131,7 +131,7 @@ function writeUpdatePackage() {
   const updateZip = path.join(distDir, `${projectName}-${version}-update.zip`);
   fs.rmSync(updateRoot, { recursive: true, force: true });
   fs.mkdirSync(updateRoot, { recursive: true });
-  for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'install-update.ps1']) {
+  for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'version.json', 'install-update.ps1']) {
     const source = path.join(projectDir, item);
     if (fs.existsSync(source)) {
       fs.cpSync(source, path.join(updateRoot, item), { recursive: true });
@@ -179,6 +179,7 @@ function main() {
   fs.copyFileSync(path.join(root, 'wallpaper_mypage/wallpaper.css'), path.join(projectDir, 'wallpaper.css'));
   fs.copyFileSync(path.join(root, 'wallpaper_mypage/wallpaper-bridge.js'), path.join(projectDir, 'wallpaper-bridge.js'));
   fs.copyFileSync(path.join(root, 'wallpaper_mypage/project.json'), path.join(projectDir, 'project.json'));
+  fs.copyFileSync(path.join(root, 'wallpaper_mypage/version.json'), path.join(projectDir, 'version.json'));
 
   const preview = path.join(root, 'wallpaper_mypage/preview.png');
   const fallbackPreview = path.join(root, 'docs/preview.png');

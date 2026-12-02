@@ -6,8 +6,9 @@
   <meta name="color-scheme" content="dark light">
   <title>Mypage（UI）</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./css/style.css?v=0.4.6">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.7">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
+  <link rel="stylesheet" href="./wallpaper.css?v=0.4.7">
 </head>
 <body>
 <svg class="ui-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -17,6 +18,8 @@
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
   <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -169,6 +172,14 @@
     <div class="editor-title">
       <h2>设置</h2>
       <p>页面、组件、背景与运行时信息</p>
+    </div>
+    <div class="editor-scroll-tools" aria-label="滚动设置面板">
+      <button class="tb-btn icon" id="editorScrollUp" type="button" title="向上滚动（壁纸模式下滚轮不生效）" aria-label="向上滚动">
+        <svg class="ui-icon" aria-hidden="true"><use href="#i-chevron-up"></use></svg>
+      </button>
+      <button class="tb-btn icon" id="editorScrollDown" type="button" title="向下滚动（壁纸模式下滚轮不生效）" aria-label="向下滚动">
+        <svg class="ui-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+      </button>
     </div>
     <button class="tb-btn icon" id="editorClose" aria-label="关闭设置"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
   </div>
@@ -403,8 +414,8 @@
         <input id="cfgBgDim" type="checkbox" checked>
       </label>
       <div class="css-block">
-        <div class="css-head"><span>Wallpaper Engine</span><span class="hint">属性优先</span></div>
-        <p class="css-hint">壁纸模式下 右键壁纸 打开属性可设置背景类型、文件地址、不透明度与模糊；这里的值作为普通浏览器预览的默认值 </p>
+        <div class="css-head"><span>Wallpaper Engine</span><span class="hint">壁纸库选择优先</span></div>
+        <p class="css-hint">从壁纸库选过背景后，会覆盖壁纸属性里残留的旧背景地址；右键壁纸 打开属性仍可设置背景类型、文件地址、不透明度与模糊，未从壁纸库选择时属性优先</p>
       </div>
     </div>
 
@@ -485,7 +496,8 @@
   }, 5000);
 })();
 </script>
-<script src="./js/app.js?v=0.4.6"></script>
+<script src="./js/app.js?v=0.4.7"></script>
+  <script src="./wallpaper-bridge.js?v=0.4.7"></script>
 </body>
 </html>
 

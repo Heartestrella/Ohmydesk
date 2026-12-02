@@ -1,5 +1,5 @@
 ﻿<#
-  wallpaper_mypage 0.4.6 更新脚本
+  wallpaper_mypage 0.4.7 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
   不动 project.json、壁纸库列表和 localStorage 配置。
@@ -10,7 +10,7 @@
 
   说明：
   - 默认 token 为 gh039test，与现有壁纸属性里的助手地址一致。
-  - 更新后会调用 companion 的 -install-autostart，写入当前用户启动目录。
+  - 更新脚本直接写 HKCU Run 注册表，避免 VBS 被安全软件拦截。
   - 旧文件备份在目标工程的 _update-backup-时间戳 目录。
 #>
 [CmdletBinding()]
@@ -23,6 +23,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# 递归复制目录内容到已存在的目标目录，避免 Copy-Item 目录到已存在目录时
+# 生成 js\js、css\css、companion\companion 这样的嵌套副本。
+function Copy-Tree {
+  param([string]$Source, [string]$Destination)
+  if (Test-Path -LiteralPath $Source -PathType Container) {
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    Get-ChildItem -LiteralPath $Source -Force | ForEach-Object {
+      Copy-Tree -Source $_.FullName -Destination (Join-Path $Destination $_.Name)
+    }
+    return
+  }
+  $parent = Split-Path -Parent $Destination
+  if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+  }
+  Copy-Item -LiteralPath $Source -Destination $Destination -Force
+}
 
 function Find-WallpaperEngine {
   $candidates = New-Object System.Collections.Generic.List[string]
@@ -89,10 +107,10 @@ Write-Host "Wallpaper Engine：$weRoot"
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $target "_update-backup-$stamp"
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
-foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
+foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
   $source = Join-Path $target $item
   if (Test-Path -LiteralPath $source) {
-    Copy-Item -LiteralPath $source -Destination (Join-Path $backup $item) -Recurse -Force
+    Copy-Tree -Source $source -Destination (Join-Path $backup $item)
   }
 }
 Write-Host "旧文件已备份：$backup"
@@ -108,10 +126,10 @@ foreach ($proc in @($running)) {
 }
 Start-Sleep -Milliseconds 400
 
-foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
+foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
   $source = Join-Path $here $item
   if (Test-Path -LiteralPath $source) {
-    Copy-Item -LiteralPath $source -Destination (Join-Path $target $item) -Recurse -Force
+    Copy-Tree -Source $source -Destination (Join-Path $target $item)
     Write-Host "已更新：$item"
   }
 }
@@ -121,10 +139,21 @@ if (-not (Test-Path -LiteralPath $companion)) {
 }
 
 Write-Host '注册开机启动...'
-Start-Process -FilePath $companion -ArgumentList @('-token', $Token, '-install-autostart') -Wait -WindowStyle Hidden
+$companionDir = Split-Path -Parent $companion
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runValue = '"' + $companion + '" -token "' + $Token + '" -minimized'
+try {
+  New-Item -Path $runKey -Force | Out-Null
+  Set-ItemProperty -Path $runKey -Name 'wallpaper_mypage-companion' -Value $runValue -Type String
+  $saved = (Get-ItemProperty -Path $runKey -Name 'wallpaper_mypage-companion').'wallpaper_mypage-companion'
+  if ($saved -ne $runValue) { throw '注册表值校验失败' }
+  Write-Host "开机启动已写入 HKCU Run：wallpaper_mypage-companion"
+} catch {
+  Write-Warning "开机启动写入失败：$($_.Exception.Message)"
+}
 if (-not $NoStart) {
   Write-Host '启动 companion（最小化）...'
-  Start-Process -FilePath $companion -ArgumentList @('-token', $Token, '-minimized') -WorkingDirectory (Split-Path -Parent $companion)
+  Start-Process -FilePath $companion -ArgumentList @('-token', $Token, '-minimized') -WorkingDirectory $companionDir
 }
 
 if (-not $NoLaunch -and $weRoot) {
@@ -137,5 +166,5 @@ if (-not $NoLaunch -and $weRoot) {
 }
 
 Write-Host ''
-Write-Host '更新完成。开机启动已注册到当前用户 Startup：wallpaper_mypage-companion.vbs'
+Write-Host '更新完成。开机启动已注册到当前用户 HKCU Run：wallpaper_mypage-companion'
 Write-Host '如果壁纸没有立即刷新，请重新选择一次 Mypage（UI），或重启验证。'

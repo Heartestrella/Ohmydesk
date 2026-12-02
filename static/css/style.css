@@ -3048,6 +3048,8 @@ html[data-rail="collapsed"] .rail-collapse { margin-left: 0; }
 .settings-window .editor-title { min-width: 0; flex: 1; }
 .settings-window .editor-head h2 { font-size: 13px; letter-spacing: 0.01em; }
 .settings-window .editor-head p { font-size: 10px; }
+.editor-scroll-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.editor-scroll-tools .tb-btn { width: 24px; height: 24px; }
 .settings-window .tabs {
   flex: none;
   overflow-x: auto;
