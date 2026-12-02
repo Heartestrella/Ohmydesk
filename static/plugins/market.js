@@ -58,8 +58,8 @@ async function loadStock(ctx, provider, symbol, key, days) {
   return { rows, label: String(symbol || 'AAPL').toUpperCase(), kind: 'stock' };
 }
 
-async function loadFx(ctx, base, quote) {
-  const start = isoDay(-45);
+async function loadFx(ctx, base, quote, days = 45) {
+  const start = isoDay(-(Math.max(30, days) * 2 + 10));
   const url = `${FX_API}/${start}..?base=${encodeURIComponent(base)}&symbols=${encodeURIComponent(quote)}`;
   const data = await ctx.fetchJson(url, { timeout: 15000 });
   const rates = data && data.rates;
@@ -128,7 +128,7 @@ export default {
 
     if (mode !== 'stock') {
       try {
-        items.push(await loadFx(ctx, base, quote));
+        items.push(await loadFx(ctx, base, quote, days));
       } catch (err) {
         errors.push(`外汇：${err.message || err}`);
       }
@@ -144,7 +144,7 @@ export default {
       return {
         view: 'kv',
         values: [{ label: '市场走势', value: '数据读取失败' }],
-        hint: errors.join('；') || '检查网络、代码或 Alpha Vantage key',
+        hint: errors.join('；') || '检查网络、代码或股票 API key',
       };
     }
 
