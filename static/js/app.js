@@ -2626,7 +2626,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.6';
+      state.version = '0.5.7';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
@@ -3314,15 +3314,16 @@
     grid.innerHTML = items.map((item) => {
       const cover = companionAssetUrl(item.coverUrl);
       const scenePreset = item.type === 'scene' ? nativeScenePresetForLibrary(item.id, item.title) : '';
+      const unsupportedScene = item.type === 'scene' && !scenePreset;
       const kind = item.kind === 'video'
         ? (item.converted ? '视频（已转码）' : '视频')
         : (scenePreset ? '原生 Scene（可播放）'
-          : item.type === 'scene' ? 'Scene · 仅封面（暂不支持）'
+          : unsupportedScene ? 'Scene · 封面 / 用 WE 打开'
             : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图')));
       const note = item.note ? ` title="${esc(item.note)}"` : '';
       return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
         <span class="library-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>'}</span>
-        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}</span>
+        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}${unsupportedScene ? `<span class="library-scene-open" data-library-open="${esc(item.id)}" role="button" tabindex="0">用 WE 打开</span>` : ''}</span>
       </button>`;
     }).join('');
   }
@@ -3381,6 +3382,14 @@
     }, 100));
     $('#libraryRefresh').addEventListener('click', () => loadWallpaperLibrary(true));
     $('#libraryGrid').addEventListener('click', (e) => {
+      const openBtn = e.target.closest('[data-library-open]');
+      if (openBtn && state.library) {
+        e.preventDefault();
+        e.stopPropagation();
+        const scene = state.library.items.find((x) => x.id === openBtn.dataset.libraryOpen);
+        if (scene) openLibraryScene(scene);
+        return;
+      }
       const btn = e.target.closest('[data-library-id]');
       if (!btn || !state.library) return;
       const item = state.library.items.find((x) => x.id === btn.dataset.libraryId);
@@ -3398,7 +3407,7 @@
     if (currentEl) currentEl.textContent = text;
   }
 
-  function applyLibraryItem(item, kind, url, applying, scenePreset) {
+  function applyLibraryItem(item, kind, url, applying, scenePreset, finalStatusOverride) {
     const bg = state.config.background = state.config.background || {};
     bg.mode = kind;
     bg.url = url;
@@ -3421,11 +3430,11 @@
     // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
     setLibraryStatus(applying);
     closeModal();
-    const finalStatus = kind === 'scene'
+    const finalStatus = finalStatusOverride || (kind === 'scene'
       ? `已应用原生 Scene：${item.title || '未命名'}`
       : item.converted
         ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
-        : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`);
+        : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`));
     setTimeout(() => {
       syncBackgroundFields();
       setLibraryStatus(finalStatus);
@@ -3496,6 +3505,29 @@
     }
   }
 
+  async function openLibraryScene(item) {
+    const url = companionEndpoint('/wallpaper-open', { id: item.id });
+    if (!url) {
+      toast('请先启动 companion 后再打开 Scene', 'err');
+      return;
+    }
+    setLibraryStatus(`正在让 Wallpaper Engine 打开：${item.title || '未命名'}…`);
+    try {
+      const res = await fetch(url, { method: 'POST', cache: 'no-store' });
+      let data = {};
+      try { data = await res.json(); } catch (_) { data = {}; }
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const message = `已在 Wallpaper Engine 中打开「${item.title || '未命名'}」；Mypage 会被暂时替换`;
+      setLibraryStatus(message);
+      toast(message, 'ok');
+      setTimeout(() => closeModal(), 900);
+    } catch (err) {
+      const message = `打开 Scene 失败：${err && err.message ? err.message : String(err)}`;
+      setLibraryStatus(message);
+      toast(message, 'err');
+    }
+  }
+
   async function chooseLibraryWallpaper(item) {
     if (item.type === 'scene') {
       const preset = nativeScenePresetForLibrary(item.id, item.title);
@@ -3503,9 +3535,19 @@
         applyLibraryItem(item, 'scene', '', `正在应用原生 Scene：${item.title || '未命名'}…`, preset);
         return;
       }
-      const message = `「${item.title || '未命名'}」是 Scene 类型，当前只能显示封面，暂不支持直接播放`;
+      // 原生 Scene 不能在 Web 壁纸里播放；先应用封面作为可见兜底，
+      // 同时保留「用 WE 打开」按钮让用户真正加载原场景。
+      const cover = companionAssetUrl(item.coverUrl);
+      if (cover) {
+        const fallback = Object.assign({}, item, { note: '原生 Scene 封面；原场景需用 WE 打开' });
+        const message = `「${item.title || '未命名'}」是原生 Scene，Web 壁纸内只能显示封面；要用原场景请点卡片里的「用 WE 打开」`;
+        applyLibraryItem(fallback, 'image', cover, `正在应用 Scene 封面：${item.title || '未命名'}…`, '', message);
+        toast(message);
+        return;
+      }
+      const message = `「${item.title || '未命名'}」是原生 Scene，Web 壁纸无法内嵌渲染；点卡片里的「用 WE 打开」可让 Wallpaper Engine 直接播放`;
       setLibraryStatus(message);
-      toast(message, 'err');
+      toast(message);
       return;
     }
     if (item.needsConvert) {
@@ -5319,17 +5361,29 @@
       if (!id) return;
       runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '');
     };
+    // CEF（Wallpaper Engine）在部分版本不会给 button 合成 dblclick，
+    // 因此桌面图标用两次 click 的时间差判断双击，不依赖原生 dblclick。
+    // 即使 CEF 缓存了旧版 1.0.0 shortcuts 插件（item 上没有 activate:"double"），
+    // 只要卡片是 card-shortcuts，也强制走双击，避免旧缓存退回单击启动。
+    const shortcutsCard = !!root.closest('.card.card-shortcuts');
+    let lastTap = null;
     root.addEventListener('click', (e) => {
       const btn = actionButton(e);
-      if (!btn || btn.dataset.pluginActivate === 'double') return;
+      if (!btn) return;
+      const double = btn.dataset.pluginActivate === 'double'
+        || (shortcutsCard && btn.classList.contains('plugin-list-item'));
+      if (double) {
+        const now = Date.now();
+        if (lastTap && lastTap.btn === btn && now - lastTap.at <= 480) {
+          lastTap = null;
+          e.preventDefault();
+          run(btn);
+        } else {
+          lastTap = { btn, at: now };
+        }
+        return;
+      }
       e.preventDefault();
-      run(btn);
-    });
-    root.addEventListener('dblclick', (e) => {
-      const btn = actionButton(e);
-      if (!btn || btn.dataset.pluginActivate !== 'double') return;
-      e.preventDefault();
-      e.stopPropagation();
       run(btn);
     });
   }

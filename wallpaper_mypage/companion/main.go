@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.6"
+const version = "0.5.7"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -209,6 +209,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/wallpaper-media", s.handleWallpaperMedia)
 	mux.HandleFunc("/wallpaper-convert", s.handleWallpaperConvert)
 	mux.HandleFunc("/wallpaper-convert/status", s.handleWallpaperConvertStatus)
+	mux.HandleFunc("/wallpaper-open", s.handleWallpaperOpen)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/media/seek", s.handleMediaSeek)
 	mux.HandleFunc("/lyrics", s.handleLyrics)

@@ -215,8 +215,10 @@ dist/wallpaper_mypage-0.4.1.zip
 - 新增接口：
   - `GET /wallpapers?token=...`：返回项目标题、类型、来源、封面 URL、可用视频 URL；
   - `GET /wallpaper-cover?id=...&token=...`：封面图；
-  - `GET /wallpaper-media?id=...&token=...`：WebM / OGV 视频，支持 Range。
-- 设置 → 背景 → “从壁纸库选择”打开封面网格，支持搜索和刷新。图片项目/Scene/Web 项目使用 `preview` 作为静态背景；`video` 项目只有在文件为 WebM/OGV 时才直接作为视频背景，MP4 等使用封面。
+  - `GET /wallpaper-media?id=...&token=...`：WebM / OGV 视频，支持 Range；
+  - `POST /wallpaper-open?id=...&token=...`：仅对 Scene 项目开放，调用本机 `wallpaper64.exe -control openWallpaper -file ...` 让 Wallpaper Engine 真正加载该 Scene。
+- 设置 → 背景 → “从壁纸库选择”打开封面网格，支持搜索和刷新。图片项目/Web 项目使用 `preview` 作为静态背景；`video` 项目只有在文件为 WebM/OGV 时才直接作为视频背景，MP4 等使用封面。
+- 原生 Scene 使用 Wallpaper Engine 的私有场景运行时，不能嵌进 Web 壁纸的 CEF 页面渲染。未内置运行时的 Scene 会先应用 `preview` 封面，并显示「用 WE 打开」按钮；点击后会切换桌面壁纸到该 Scene（Mypage 会暂时被替换）。
 - 选择结果写入 `config.background.source = "library"` 和 `libraryId` / `libraryKind`；运行时用当前 companion 地址和 token 重新拼资源 URL，所以 companion 重启后 token 变化不会把旧 token 钉死在配置里。
 - 壁纸属性显式设置了 `backgroundtype` / `backgroundurl` / `backgroundfile` 时仍优先；否则设置页选中的壁纸库背景会生效。
 

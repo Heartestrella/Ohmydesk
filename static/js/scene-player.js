@@ -11,7 +11,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.5.6';
+  const VERSION = '0.5.7';
   // Wallpaper Engine 的 CEF 在部分机器上没有可用 GPU，WebGL 会落到软件
   // 光栅化；4K 全屏 + 60fps 的 scene 会直接吃满一两个 CPU 核。背景层
   // 本来就有模糊/透明度，不需要像素级原生分辨率，这里统一降采样并限帧。

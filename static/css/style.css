@@ -3298,6 +3298,18 @@ body.editing .player-dock { left: 224px; }
 .library-info em { color: var(--color-foreground-subtle); font-size: 9px; font-style: normal; }
 [data-motion="off"] .library-card { transition: none; }
 .library-note { line-height: 1.35; }
+.library-scene-open {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-accent, #8ab4f8);
+  font-size: 9px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.library-scene-open:hover { border-color: var(--color-accent, #8ab4f8); }
 
 /* 待机时只保留背景层，单击任意位置恢复 */
 .app,
