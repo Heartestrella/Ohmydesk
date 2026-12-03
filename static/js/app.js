@@ -1601,6 +1601,33 @@
     }
   }
 
+  // 歌词插件是唯一取词实现：壁纸媒体条和底部播放条都走这里，
+  // 页面不再保留 lyrics-engine 之类的内置模块。
+  const LYRICS_PLUGIN_URL = './plugins/lyrics.js';
+
+  async function lookupLyrics(opts = {}) {
+    const data = await fetchJsPlugin({
+      pluginUrl: LYRICS_PLUGIN_URL,
+      title: String(opts.title || '').trim(),
+      artist: String(opts.artist || '').trim(),
+      album: String(opts.album || '').trim(),
+      duration: Number(opts.duration) || 0,
+      providers: String(opts.providers || ''),
+      localLrc: String(opts.localLrc || ''),
+      showTranslation: opts.showTranslation,
+      timeout: 20000,
+    });
+    return data && typeof data === 'object' ? data : null;
+  }
+
+  // 给壁纸桥和第三方脚本的最小入口；宿主仍按 manifest 校验权限。
+  window.MypageRunPlugin = (pluginUrl, options = {}) => fetchJsPlugin({
+    pluginUrl,
+    timeout: Number(options.timeout) || 20000,
+    ...options,
+  });
+  window.MypageLyricsLookup = lookupLyrics;
+
   async function fetchWidgetData(w) {
     const opts = w.options || {};
     switch (w.type) {
@@ -6711,19 +6738,24 @@
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
     let tlrc = String(t.tlrc || '').trim();
-    if (!lrc && !t.lyricsTried && t.name && window.MypageLyrics?.findLyrics) {
-      // companion 代理同时覆盖 LRCLIB 和网易云，CEF 里走本机 HTTP 不会
-      // 被 CORS 拦；没有 companion 时引擎自动直连 LRCLIB。
-      try { window.MypageLyricsProxy = companionEndpoint('/lyrics') || ''; } catch (_) { /* ignore */ }
+    if (!lrc && !t.lyricsTried && t.name && typeof window.MypageLyricsLookup === 'function') {
+      // 取词统一交给歌词插件：连接 companion 时走多源聚合，没有时插件
+      // 自己回退 LRCLIB；播放器只消费插件返回的 LRC 文本。
       if (empty) { empty.textContent = '正在匹配歌词…'; empty.hidden = false; }
       try {
-        const hit = await window.MypageLyrics.findLyrics(t.name, t.artist || '', audioDurationOf(st));
+        const hit = await window.MypageLyricsLookup({
+          title: t.name,
+          artist: t.artist || '',
+          duration: audioDurationOf(st),
+        });
         if (seq !== lyricSeq) return;
         t.lyricsTried = true;
-        if (hit && hit.syncedLyrics) {
-          t.lrc = hit.syncedLyrics;
-          t.lyricsSource = hit.source || 'LRCLIB';
-          lrc = String(hit.syncedLyrics).trim();
+        const synced = hit && (hit.lrc || '');
+        if (hit && hit.status === 'ready' && synced) {
+          t.lrc = synced;
+          t.lyricsSource = hit.source || '歌词插件';
+          lrc = String(synced).trim();
+          tlrc = '';
         } else if (hit && hit.instrumental) {
           t.lyricsInstrumental = true;
         }

@@ -84,7 +84,7 @@ function writeInstallGuide() {
 五、可交互 API
 - 用户属性：时钟/组件/强调色/全局组件不透明度/媒体信息/音频可视化/快捷方式/背景。
 - 系统媒体：歌名、艺术家、专辑、封面、主色、播放状态、进度；底部媒体条会从 LRCLIB 获取同步歌词，显示当前句 + 下一句，并可通过 companion 控制播放。
-- 0.5.10 起 companion 常驻读取 Windows SMTC，并提供 /media/status；壁纸连上 companion 后标题、歌手、播放状态和进度优先走 companion（500ms 轮询，最多 1.2s 超时），Wallpaper Engine 只补封面。这样外部播放器拖动进度后不再等 WE 的稀疏 Timeline 回调；连接失败会自动回退 WE，恢复后自动切回。
+- 0.5.11 起 companion 常驻读取 Windows SMTC，并提供 /media/status；壁纸连上 companion 后标题、歌手、播放状态和进度优先走 companion（500ms 轮询，最多 1.2s 超时），Wallpaper Engine 只补封面。这样外部播放器拖动进度后不再等 WE 的稀疏 Timeline 回调；连接失败会自动回退 WE，恢复后自动切回。
 - 不是所有播放器都向 SMTC 提供 timeline（例如当前网易云可能 duration=0、canSeek=false）；这类播放器即使走 companion 也无法取得真实进度，只能保留 WE/歌词时长的插值兜底。
 - 键盘：WE 的 Web 壁纸物理键盘只在本地 URL + 隐藏桌面图标时实验性可用；设置里提供屏幕键盘和 companion 剪贴板粘贴作为兜底。
 - 歌词请求只使用曲名/歌手，不经过 companion；没有网络或没有同步歌词时，媒体条仍显示曲目信息，不影响播放。

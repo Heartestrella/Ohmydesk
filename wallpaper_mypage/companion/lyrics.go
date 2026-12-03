@@ -102,6 +102,12 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET only"})
 		return
 	}
+	// resolve=1 走多源聚合，直接返回已裁决的单条结果；不带时保持 0.4/0.5
+	// 的旧契约（候选数组），页面里的旧引擎和第三方脚本还能继续用。
+	if r.URL.Query().Get("resolve") == "1" {
+		s.handleResolveLyrics(w, r)
+		return
+	}
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
 	artist := strings.TrimSpace(r.URL.Query().Get("artist"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -313,4 +319,54 @@ func mergeLyricTranslation(orig, trans string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// handleResolveLyrics 是 0.5.11 起插件使用的聚合入口。
+//
+// 与旧 /lyrics 的区别：旧接口把「候选数组」交给前端自己评分，翻唱和
+// 剪辑版经常靠运气；这里在 companion 侧按统一口径裁决，只需把结果
+// 画出来。providers 仍可按逗号限定来源。
+func (s *Server) handleResolveLyrics(w http.ResponseWriter, r *http.Request) {
+	req := parseLyricsRequest(r)
+	if strings.TrimSpace(req.Title) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title required"})
+		return
+	}
+	req.Providers = filterLyricsProviders(req.Providers)
+	resp := FetchLyrics(req)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func parseLyricsRequest(r *http.Request) LyricsRequest {
+	q := r.URL.Query()
+	duration, _ := strconv.ParseFloat(strings.TrimSpace(q.Get("duration")), 64)
+	return LyricsRequest{
+		Title:     strings.TrimSpace(q.Get("title")),
+		Artist:    strings.TrimSpace(q.Get("artist")),
+		Album:     strings.TrimSpace(q.Get("album")),
+		Duration:  duration,
+		Source:    strings.TrimSpace(q.Get("source")),
+		Force:     q.Get("refresh") == "1",
+		Providers: strings.TrimSpace(q.Get("providers")),
+	}
+}
+
+func filterLyricsProviders(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	known := map[string]bool{
+		lyricsSourceLRCLIB: true, lyricsSourceNetEase: true, lyricsSourceQQMusic: true,
+		lyricsSourceKugou: true, lyricsSourceSoda: true,
+	}
+	parts := strings.Split(raw, ",")
+	kept := parts[:0]
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if known[p] {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, ",")
 }

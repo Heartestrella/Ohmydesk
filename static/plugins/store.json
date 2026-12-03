@@ -737,6 +737,33 @@
         "weapi": [],
         "risk": "medium"
       }
+    },
+    {
+      "id": "lyrics",
+      "name": "歌词",
+      "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+      "icon": "♪",
+      "size": "medium",
+      "url": "./plugins/lyrics.js",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
+      "manifestUrl": "./plugins/lyrics.manifest.json",
+      "permissions": {
+        "cors": [
+          "https://lrclib.net"
+        ],
+        "apis": [
+          "http",
+          "storage"
+        ],
+        "companion": [
+          "lyrics"
+        ],
+        "weapi": [],
+        "risk": "low"
+      }
     }
   ],
   "specVersion": "1.0",

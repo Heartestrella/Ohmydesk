@@ -27,6 +27,12 @@
 
 占位
 
+## 歌词
+
+- 歌词是标准插件 `static/plugins/lyrics.js`（`store.json` 已登记，`lyrics.manifest.json` 声明 `cors: lrclib.net`、`apis: http/storage`、`companion: lyrics`）。
+- 取词顺序：本地 LRC → companion 多源聚合（QQ / 网易云 / 酷狗 / LRCLIB，统一评分）→ 纯前端 LRCLIB。没有 companion 也能用，只是中文歌命中率明显下降。
+- 策略参考 [AF Media Bar](https://github.com/af-desktop/AF-Media-Bar)（MIT），声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
 ## 插件开发规范
 - **请参阅：占位链接**
 > **开发规范中含有专门给agent看的开发文档 便于不会编程的人也能开发出自己所需的插件**

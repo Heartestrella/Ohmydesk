@@ -110,7 +110,7 @@ dist/wallpaper_mypage-0.4.1.zip
 ## 已实现
 
 - `wallpaper_mypage/project.json`：Web 类型、私有可见性、用户属性、音频处理开关；新增背景类型、背景文件/地址、不透明度、模糊和遮罩属性。
-- `wallpaper_mypage/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
+- `wallpaper_mypage/wallpaper-bridge.js`：属性映射、系统媒体长条双行歌词（取词走标准插件）、音频可视化、暂停/FPS、快捷方式 Dock，并把 Wallpaper API 运行时数据通过 `gh-wallpaper-host` 事件交给页面。
 - `wallpaper_mypage/wallpaper.css`：保留可收缩侧栏和设置浮窗，隐藏标题栏/状态栏，提供壁纸态半透明面板、背景层和 Dock 偏移。
 - `static/index.html` / `static/js/app.js` / `static/css/style.css`：桌面壳升级——可收缩侧栏、多主页面、右上角 Q 弹设置窗、页面管理、图片/视频背景、组件与背景独立透明度、壁纸库选择、关于面板。
 - `wallpaper_mypage/companion/`：Go 本地服务 + PowerShell 枚举脚本；Windows 原生 Win32 GUI（无 WebView / 浏览器），并提供 ffmpeg 全格式媒体转换、快捷方式、媒体键、剪贴板、系统信息和壁纸库。
@@ -118,6 +118,15 @@ dist/wallpaper_mypage-0.4.1.zip
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+### 0.5.11 歌词插件化
+
+- **取词从内置模块变成标准插件**：删除 `static/js/lyrics-engine.js`，新增 `static/plugins/lyrics.js` + `lyrics.manifest.json`，登记进 `store.json`；`node scripts/check-plugins.mjs` / `test-plugins.mjs` 均通过。
+- **companion 优先、纯前端兜底**：插件先调 `ctx.companion.get('lyrics', { query: { resolve: '1' } })`；连接不上时自动直连 LRCLIB，用同一套 Jaro-Winkler 评分。调用方（壁纸桥、播放器）不需要写分支。
+- **companion 多源聚合**：`/lyrics?resolve=1` 在服务端裁决——QQ 音乐优先（逐字 + 翻译），网易云 / 酷狗 / LRCLIB 并发，统一评分（标题 0.40 / 歌手 0.40 / 专辑 0.10 / 时长 0.10），≥80 分直接采纳，128 条内存缓存（命中 1h、未命中 30s）。旧的不带 `resolve` 的数组契约保留。
+- **桥接层只负责显示**：`wallpaper-bridge.js` 的 `loadLyrics` 改为 `lookupLyrics` → 插件，媒体条文案跟随实际 `source`，不再写死 LRCLIB。
+- **宿主入口**：`app.js` 暴露 `window.MypageRunPlugin` / `window.MypageLyricsLookup`，壁纸桥与播放器复用同一套 Worker 协议和 manifest 校验。
+- **许可证**：新增 `LICENSE`（MIT）与 `THIRD-PARTY-NOTICES.md`。
 
 ### 0.4.1
 
@@ -198,10 +207,12 @@ dist/wallpaper_mypage-0.4.1.zip
 ### 系统媒体长条双行歌词
 
 - 壁纸底部的系统媒体条改为长条布局：封面、曲名/歌手、当前歌词、下一句歌词和进度时间都收在同一个长条里。
-- 歌词来源是 [LRCLIB](https://lrclib.net/) 的公开 API：用 Wallpaper Engine 提供的曲名 + 歌手搜索，优先选择曲名/歌手/时长匹配且带 `syncedLyrics` 的结果；不需要 token，不经过 companion。
+- 歌词由标准插件 `static/plugins/lyrics.js` 提供（`view: "html"` 卡片，同时把结构化的 `lines` 交给媒体条）。取词顺序是本地 LRC → companion 多源聚合 → 纯前端 [LRCLIB](https://lrclib.net/)：连接 companion 时优先走 `GET /api?op=lyrics&resolve=1`（QQ 音乐逐字 + 翻译优先，网易云 / 酷狗 / LRCLIB 并发，统一 Jaro-Winkler 评分，≥80 分直接采纳，128 条内存缓存）；没有 companion 或它没启动时，插件自己直连 LRCLIB，用同一套评分挑一条。
+- 旧版 `/lyrics` 数组契约保留：不带 `resolve=1` 时仍返回候选列表，第三方脚本和旧页面不受影响。
 - 当前句按播放进度高亮；第二行优先显示下一句，没有下一句时留空。长句在条内省略，不横向滚动。
 - 歌词请求只在曲目变化时发起，结果在内存中缓存最近 24 首；切歌会取消上一首未完成的请求。
-- 没有网络、LRCLIB 没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。
+- 没有网络、所有来源都没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。LRCLIB 对中文歌覆盖较差，纯前端模式下中文歌经常没有歌词，这是有无 companion 体验差距最大的一项。
+- `static/js/lyrics-engine.js` 已删除：页面不再有内置取词模块，壁纸桥（`loadLyrics` → `lookupLyrics`）和底部播放条都通过宿主暴露的 `window.MypageLyricsLookup` 调用同一个插件。
 - 这是壁纸内的前端请求，不读取本地音乐库、不上传音频，也不依赖 companion；Wallpaper Engine 的 CEF 网络能力受限时需要以真机为准。
 
 ### 壁纸库快速选择

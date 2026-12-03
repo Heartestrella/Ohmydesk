@@ -108,6 +108,20 @@ return {
 
 单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。`action.activate: 'double'` 表示双击才触发，适配桌面图标习惯；省略时单击触发。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，页面仍由 `style.css` 统一控制尺寸。
 
+## 参考实现：歌词插件
+
+`static/plugins/lyrics.js` 是「插件按需调用 companion，再自行降级」的最小样例：
+
+```js
+const data = await ctx.companion.get('lyrics', {
+  query: { resolve: '1', title, artist, duration: String(duration), providers },
+});
+```
+
+- manifest 只声明 `companion: ["lyrics"]` 与 `cors: ["https://lrclib.net"]`，没有 `*`；
+- companion 不可用时 `ctx.companion.get` 会抛错，插件捕获后回退到 `ctx.fetchJson` 直连 LRCLIB，页面无需知道当前是哪种模式；
+- 返回 `view: "html"` 用于卡片展示，同时保留结构化 `lines` / `lrc` / `source` 供壁纸桥和播放器消费。
+
 ## 运行时不变量
 
 - 插件只在 Worker 执行；**主线程回退已关闭**。

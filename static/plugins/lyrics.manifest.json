@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "lyrics",
+  "name": "歌词",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+  "entry": "./plugins/lyrics.js",
+  "cors": [
+    "https://lrclib.net"
+  ],
+  "apis": [
+    "http",
+    "storage"
+  ],
+  "companion": [
+    "lyrics"
+  ],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "title",
+      "label": "歌名",
+      "type": "text",
+      "hint": "留空时由壁纸媒体条 / 播放器自动填入"
+    },
+    {
+      "key": "artist",
+      "label": "歌手",
+      "type": "text"
+    },
+    {
+      "key": "album",
+      "label": "专辑",
+      "type": "text"
+    },
+    {
+      "key": "duration",
+      "label": "时长（秒）",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "key": "providers",
+      "label": "companion 来源",
+      "type": "select",
+      "default": "",
+      "hint": "只在连接 companion 时生效",
+      "options": [
+        {
+          "value": "",
+          "label": "全部（QQ 优先）"
+        },
+        {
+          "value": "qqmusic,lrclib",
+          "label": "QQ 音乐 + LRCLIB"
+        },
+        {
+          "value": "netease,lrclib",
+          "label": "网易云 + LRCLIB"
+        },
+        {
+          "value": "lrclib",
+          "label": "仅 LRCLIB"
+        }
+      ]
+    },
+    {
+      "key": "showTranslation",
+      "label": "显示译文",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "maxLines",
+      "label": "最多行数",
+      "type": "number",
+      "default": 0,
+      "hint": "0 表示全部显示"
+    },
+    {
+      "key": "localLrc",
+      "label": "本地 LRC",
+      "type": "textarea",
+      "hint": "粘贴 LRC 文本后优先使用，不联网"
+    }
+  ],
+  "settingsHtml": "",
+  "risk": "low"
+}

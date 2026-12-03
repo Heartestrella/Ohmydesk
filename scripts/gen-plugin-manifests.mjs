@@ -48,6 +48,7 @@ const PERMISSIONS = {
     cors: ['https://www.alphavantage.co', 'https://api.twelvedata.com', 'https://api.frankfurter.dev'],
     apis: ['http'],
   },
+  lyrics: { cors: ['https://lrclib.net'], apis: ['http', 'storage'], companion: ['lyrics'] },
   converter: { companion: ['convert'] },
   shortcuts: { companion: ['shortcuts', 'launch'] },
 };
