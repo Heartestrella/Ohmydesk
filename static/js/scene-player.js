@@ -11,7 +11,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.5.1';
+  const VERSION = '0.5.3';
   let THREE = null;
 
   function ensureThree() {
@@ -157,28 +157,49 @@
           return (texture2D(m, uv).rg - vec2(0.498)) * 2.0;
         }
 
+        vec2 rotate2d(vec2 p, float a) {
+          float c = cos(a);
+          float s = sin(a);
+          return mat2(c, -s, s, c) * p;
+        }
+
         void main() {
           vec2 uv = coverUv(vUv + uParallax * 0.0018);
+          vec2 rel = uv - 0.5;
+          // 原 scene 的水流是沿 mask 方向缓慢推挤；这里额外加一个极慢的整体涡旋，
+          // 让 CEF 里能明确看出黑洞在“转”，但不改变构图。
+          float swirl = 0.055 * sin(uTime * 0.14) * smoothstep(0.65, 0.08, length(rel));
+          uv = rotate2d(rel, swirl) + 0.5;
           vec4 base = texture2D(uImage, uv);
 
           float phase = texture2D(uPhase, vUv * vec2(1.0, 1.0)).r;
           vec2 f1 = flowAt(uFlowA, uv);
           vec2 f2 = flowAt(uFlowB, uv);
-          float flowAmount = clamp(length(f1) * 0.85 + length(f2) * 0.55, 0.0, 1.0);
-          float speed = 0.035;
-          float c1 = fract(uTime * speed);
-          float c2 = fract(uTime * speed + 0.5);
-          float blend = 2.0 * abs(c1 - 0.5);
-          vec2 offA = f1 * 0.018 * vec2(c1 - 0.5, c1 - 0.5);
-          vec2 offB = f2 * 0.028 * vec2(c2 - 0.5, c2 - 0.5);
-          vec4 a1 = texture2D(uImage, uv + offA);
-          vec4 a2 = texture2D(uImage, uv - offA);
-          vec4 a3 = texture2D(uImage, uv + offB);
-          vec4 a4 = texture2D(uImage, uv - offB);
-          vec4 flow1 = mix(a1, a2, blend);
-          vec4 flow2 = mix(a3, a4, 1.0 - blend);
-          vec4 flow = mix(flow1, flow2, smoothstep(0.18, 0.82, phase));
-          vec3 col = mix(base.rgb, flow.rgb, flowAmount * 0.55);
+          // 对齐 pkg 里 effects/waterflow/effect.json 的两层参数：
+          // 第一层 speed=0.1，第二层 speed=0.5；原 shader 的位移幅度是 flowMask*0.1。
+          float flowAmount = clamp(length(f1) * 0.85 + length(f2) * 0.55, 0.0, 0.92);
+          float speedA = 0.10;
+          float speedB = 0.50;
+          float c1 = fract(uTime * speedA);
+          float c2 = fract(uTime * speedA + 0.5);
+          float c3 = fract(uTime * speedB);
+          float c4 = fract(uTime * speedB + 0.5);
+          float blendA = 2.0 * abs(c1 - 0.5);
+          float blendB = 2.0 * abs(c3 - 0.5);
+          vec2 offA1 = f1 * 0.18 * vec2(c1 - 0.5, c1 - 0.5);
+          vec2 offA2 = f1 * 0.18 * vec2(c2 - 0.5, c2 - 0.5);
+          vec2 offB1 = f2 * 0.18 * vec2(c3 - 0.5, c3 - 0.5);
+          vec2 offB2 = f2 * 0.18 * vec2(c4 - 0.5, c4 - 0.5);
+          vec4 flowA = mix(texture2D(uImage, uv + offA1), texture2D(uImage, uv + offA2), blendA);
+          vec4 flowB = mix(texture2D(uImage, uv + offB1), texture2D(uImage, uv + offB2), blendB);
+          vec4 flow = mix(flowA, flowB, smoothstep(0.18, 0.82, phase));
+          vec3 col = mix(base.rgb, flow.rgb, flowAmount);
+
+          // 沿环带缓慢流动的亮度波，进一步避免“整张图钉死”的观感。
+          float radius = length(rel);
+          float ringMask = smoothstep(0.36, 0.24, radius) * smoothstep(0.10, 0.22, radius);
+          float wave = 0.5 + 0.5 * sin(atan(rel.y, rel.x) * 5.0 - uTime * 0.55);
+          col += base.rgb * ringMask * wave * 0.08;
 
           // 中心轻微呼吸，保持“活着”的观感，但不改变原图构图。
           float vignette = smoothstep(0.92, 0.18, length(vUv - 0.5));
@@ -194,7 +215,7 @@
 
     // 轻量粒子：fog / explosion / shooting star 的近似。粒子处在 NDC 空间，
     // 不会盖过主体，只在黑洞边缘做出缓慢漂浮的尘埃。
-    const count = 220;
+    const count = 420;
     const positions = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
@@ -209,7 +230,7 @@
       positions[i * 3] = Math.cos(a) * r * 1.5;
       positions[i * 3 + 1] = Math.sin(a) * r;
       positions[i * 3 + 2] = 0;
-      sizes[i] = 0.8 + rand() * 2.4;
+      sizes[i] = 1.4 + rand() * 4.2;
       phases[i] = rand() * Math.PI * 2;
     }
     const pGeo = new THREE.BufferGeometry();
@@ -230,11 +251,11 @@
         varying float vAlpha;
         void main() {
           vec3 p = position;
-          p.x += sin(uTime * 0.04 + aPhase) * 0.01;
-          p.y += cos(uTime * 0.035 + aPhase) * 0.008;
+          p.x += sin(uTime * 0.04 + aPhase) * 0.025;
+          p.y += cos(uTime * 0.035 + aPhase) * 0.020;
           gl_Position = vec4(p.xy, 0.0, 1.0);
           gl_PointSize = aSize * uPixelRatio * (1.2 + 0.4 * sin(uTime * 0.8 + aPhase));
-          vAlpha = 0.22 + 0.32 * (0.5 + 0.5 * sin(uTime * 0.9 + aPhase));
+          vAlpha = 0.18 + 0.34 * (0.5 + 0.5 * sin(uTime * 0.9 + aPhase));
         }
       `,
       fragmentShader: `
@@ -276,6 +297,27 @@
       uniforms.uParallax.value.lerp(mouse, 0.04);
       particles.rotation.z = Math.sin(t * 0.012) * 0.01;
       renderer.render(scene, camera);
+      window.__ghSceneDebug = {
+        t,
+        uniforms,
+        image: uniforms.uImage.value && uniforms.uImage.value.image,
+        flowA: uniforms.uFlowA.value && uniforms.uFlowA.value.image,
+        flowB: uniforms.uFlowB.value && uniforms.uFlowB.value.image,
+        renderer,
+      };
+      try {
+        const gl = renderer.getContext();
+        if (!window.__ghScenePixelHistory) window.__ghScenePixelHistory = [];
+        if (Math.floor(t * 30) % 15 === 0) {
+          const px = new Uint8Array(4);
+          gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const last = window.__ghScenePixelHistory[window.__ghScenePixelHistory.length - 1];
+          if (!last || last.t !== Math.floor(t * 30) / 30) {
+            window.__ghScenePixelHistory.push({ t: Math.round(t * 100) / 100, p: [...px] });
+            if (window.__ghScenePixelHistory.length > 80) window.__ghScenePixelHistory.shift();
+          }
+        }
+      } catch (_) { /* debug only */ }
     }
 
     function onPointer(e) {

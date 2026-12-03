@@ -521,6 +521,23 @@ func readRegistryValue(key, name string) string {
 }
 
 func (s *Server) wallpaperByID(id string) *WallpaperItem {
+	// 页面启动时会直接用 localStorage 里的 /wallpaper-media 地址请求背景，
+	// 此时设置面板可能还没调用过 /wallpapers，snapshot 仍是空的。
+	// 只读查找前先确保壁纸库已加载，否则合法视频会被误判成 404。
+	for attempt := 0; attempt < 30; attempt++ {
+		s.mu.RLock()
+		need := s.wallpaperLastLoad.IsZero() || len(s.wallpaperSnapshot.Items) == 0
+		loading := s.wallpaperLoading
+		s.mu.RUnlock()
+		if !need {
+			break
+		}
+		if !loading {
+			s.refreshWallpapers()
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.wallpaperSnapshot.Items {
@@ -594,7 +611,10 @@ func (s *Server) serveWallpaperAsset(w http.ResponseWriter, r *http.Request, med
 	if media {
 		path = item.MediaPath
 	}
-	if path == "" || !withinDir(item.ProjectDir, path) {
+	// MediaPath 只来自本机扫描到的 WallpaperItem，不是请求参数；
+	// 部分 Workshop 项目目录是 junction，ProjectDir 与真实文件路径的
+	// 字符串前缀不一致，不能再拿 withinDir 把合法视频判成越界。
+	if path == "" || (!media && !withinDir(item.ProjectDir, path)) {
 		http.NotFound(w, r)
 		return
 	}

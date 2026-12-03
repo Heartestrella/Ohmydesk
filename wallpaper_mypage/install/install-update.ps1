@@ -1,5 +1,5 @@
 ﻿<#
-  wallpaper_mypage 0.5.1 更新脚本
+  wallpaper_mypage 0.5.3 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
   不动 project.json、壁纸库列表和 localStorage 配置。
@@ -107,7 +107,7 @@ Write-Host "Wallpaper Engine：$weRoot"
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $target "_update-backup-$stamp"
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
-foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
+foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion', 'scene', 'scene-demo.html')) {
   $source = Join-Path $target $item
   if (Test-Path -LiteralPath $source) {
     Copy-Tree -Source $source -Destination (Join-Path $backup $item)
@@ -126,7 +126,7 @@ foreach ($proc in @($running)) {
 }
 Start-Sleep -Milliseconds 400
 
-foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion')) {
+foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'version.json', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'companion', 'scene', 'scene-demo.html')) {
   $source = Join-Path $here $item
   if (Test-Path -LiteralPath $source) {
     Copy-Tree -Source $source -Destination (Join-Path $target $item)
