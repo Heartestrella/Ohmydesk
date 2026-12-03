@@ -4085,6 +4085,48 @@
     window.addEventListener('pointercancel', onUp);
   }
 
+  function startDropWindowMove(e, card, drop) {
+    if (e.button !== 0 || card.dataset.pinned === '1') return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let started = false;
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    const onUp = () => cleanup();
+    const onMove = (ev) => {
+      if (started) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+      started = true;
+      cleanup();
+      // 拖动已经成立时吞掉随后那次 click，避免松手又弹出文件选择框。
+      const swallowClick = (ce) => {
+        ce.preventDefault();
+        ce.stopPropagation();
+        drop.removeEventListener('click', swallowClick, true);
+      };
+      drop.addEventListener('click', swallowClick, true);
+      setTimeout(() => drop.removeEventListener('click', swallowClick, true), 600);
+      ev.preventDefault();
+      if (state.config?.layoutMode !== 'free') {
+        setLayoutMode('free');
+        toast('已切换为自由窗口布局，可拖动和缩放卡片');
+      }
+      startFreeWindowMove({
+        button: 0,
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        pointerId: ev.pointerId,
+        preventDefault: () => {},
+      }, card);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
   function startWindowMove(e, card) {
     if (e.button !== 0) return;
     if (card.dataset.pinned === '1') return;
@@ -4220,6 +4262,14 @@
       if (head && !interactive) {
         e.stopPropagation();
         startWindowMove(e, card);
+        return;
+      }
+      // 上传区本身要响应点击选择文件，但用户也会直接抓住它拖卡片。
+      // 按下时先不抢点击，移动超过阈值才升级为窗口拖动。
+      const uploadDrop = e.target.closest('.plugin-upload-drop');
+      if (uploadDrop) {
+        e.stopPropagation();
+        startDropWindowMove(e, card, uploadDrop);
         return;
       }
       // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
