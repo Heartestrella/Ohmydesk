@@ -1566,6 +1566,44 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 }
 .plugin-status .dot { margin-top: 4px; flex: none; }
 .plugin-status.warn { border-color: var(--color-warning, #b7791f); }
+.plugin-search-bar { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.plugin-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-foreground-subtle);
+}
+.plugin-search:focus-within { border-color: var(--color-border-hover); }
+.plugin-search .ui-icon { width: 13px; height: 13px; flex: none; }
+.plugin-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-foreground);
+  font: inherit;
+  font-size: var(--text-ui-xs);
+}
+.plugin-search input::placeholder { color: var(--color-foreground-subtlest); }
+.plugin-search-hint { flex: none; color: var(--color-foreground-subtlest); font-size: var(--text-ui-xxs); }
+.plugin-empty {
+  padding: 18px 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+  text-align: center;
+}
 .plugin-grid { display: flex; flex-direction: column; gap: 7px; }
 .plugin-card {
   display: flex;

@@ -2626,7 +2626,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.7';
+      state.version = '0.5.8';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
@@ -7109,6 +7109,21 @@
     });
   }
 
+  function pluginMatchesSearch(entry, query) {
+    const q = String(query || '').trim();
+    if (!q) return true;
+    const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine]
+      .filter((value) => value != null && String(value).trim() !== '');
+    const matcher = window.MypagePinyin;
+    if (!matcher) {
+      const raw = q.toLowerCase();
+      return fields.some((value) => String(value).toLowerCase().includes(raw));
+    }
+    // 插件页主要面向 Wallpaper Engine：中文名通过全拼/首字母匹配，
+    // 英文名和 id 仍按原文匹配；空白输入显示全部。
+    return fields.some((value) => matcher.match(value, q));
+  }
+
   async function renderPluginCatalogInner() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -7119,21 +7134,33 @@
     const workerOk = typeof Worker !== 'undefined';
     const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
     const limit = clamp(Number(state.pluginLimit) || PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
-    const list = all.slice(0, limit);
+    const query = String(state.pluginQuery || '').trim();
+    const matched = all
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => pluginMatchesSearch(entry, query));
+    const list = matched.slice(0, limit);
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
         <span>${workerOk ? 'Web Worker 可用；插件只在 Worker 执行，主线程回退已关闭' : '当前浏览器不支持 Worker，JS 插件将无法执行'}</span>
       </div>
+      <div class="plugin-search-bar">
+        <label class="plugin-search">
+          <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg>
+          <input id="pluginSearch" data-plugin-search type="search" value="${esc(state.pluginQuery || '')}" placeholder="拼音搜索，如 wangyiyun / wyy" autocomplete="off" spellcheck="false" aria-label="搜索插件">
+        </label>
+        <span class="plugin-search-hint">全拼 / 首字母</span>
+        ${query ? `<button class="btn tiny ghost" type="button" data-plugin-search-clear>清除</button>` : ''}
+      </div>
       <div class="plugin-store-bar">
-        <span>官方插件列表 · ${all.length} 个${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span>官方插件列表 · ${all.length} 个${query ? ` · 匹配 ${matched.length} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
           <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
         </span>
       </div>
-      <div class="plugin-grid">
-        ${list.map((p, i) => {
+      ${list.length ? `<div class="plugin-grid">
+        ${list.map(({ entry: p, index }) => {
           const installed = installedPluginWidgets(p);
           const version = pluginVersionOf(p);
           const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
@@ -7152,18 +7179,22 @@
             ${pluginPermissionChips(p)}
             <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
             <div class="plugin-actions">
-              <button class="btn tiny" ${action}="${i}" type="button">${label}</button>
-              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${i}" type="button">移除</button>` : ''}
+              <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
+              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
             </div>
           </div>`;
         }).join('')}
-      </div>
-      ${all.length > list.length ? `<div class="plugin-catalog-more"><button class="btn tiny ghost" type="button" data-plugin-more>展开更多（${list.length}/${all.length}）</button></div>` : ''}
-      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 每次显示 ${list.length}/${all.length}</span></div>
+      </div>` : `<div class="plugin-empty">没有匹配「${esc(query)}」的插件</div>`}
+      ${matched.length > list.length ? `<div class="plugin-catalog-more"><button class="btn tiny ghost" type="button" data-plugin-more>展开更多（${list.length}/${matched.length}）</button></div>` : ''}
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 每次显示 ${list.length}/${query ? matched.length : all.length}</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
       </div>`;
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms(wrap);
+      syncWallpaperFormProxies();
+    }
   }
 
   async function installPlugin(index) {
@@ -8006,7 +8037,56 @@
 
     const pluginCatalog = $('#pluginCatalog');
     if (pluginCatalog) {
+      const focusPluginSearch = (pos = 0) => {
+        requestAnimationFrame(() => {
+          const native = $('#pluginSearch');
+          if (!native) return;
+          const proxy = native.dataset.wpNative === '1' ? native.nextElementSibling : null;
+          const target = proxy?.matches?.('[data-wp-proxy]') ? proxy : native;
+          target.focus({ preventScroll: true });
+          if (proxy) {
+            // 壁纸模式用 contenteditable 代理，把插入点放到末尾，和刚输入一致。
+            const range = document.createRange();
+            range.selectNodeContents(proxy);
+            range.collapse(false);
+            const sel = window.getSelection();
+            if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+            return;
+          }
+          const at = Math.min(Math.max(0, pos), native.value.length);
+          try { native.setSelectionRange(at, at); } catch (_) { /* ignore */ }
+        });
+      };
+      pluginCatalog.addEventListener('input', (e) => {
+        const input = e.target.closest('[data-plugin-search]');
+        if (!input) return;
+        const pos = input.dataset.wpNative === '1' || input.selectionStart == null
+          ? input.value.length
+          : input.selectionStart;
+        state.pluginQuery = input.value;
+        clearTimeout(state.pluginSearchTimer);
+        state.pluginSearchTimer = window.setTimeout(() => {
+          void renderPluginCatalog().then(() => focusPluginSearch(pos));
+        }, 80);
+      });
+      pluginCatalog.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const direct = e.target.closest('[data-plugin-search]');
+        const proxy = e.target.closest('[data-wp-proxy]');
+        const native = direct || (proxy?._wpNative?.matches?.('[data-plugin-search]') ? proxy._wpNative : null);
+        if (!native) return;
+        state.pluginQuery = '';
+        clearTimeout(state.pluginSearchTimer);
+        void renderPluginCatalog().then(() => focusPluginSearch(0));
+      });
       pluginCatalog.addEventListener('click', (e) => {
+        const clearBtn = e.target.closest('[data-plugin-search-clear]');
+        if (clearBtn) {
+          state.pluginQuery = '';
+          clearTimeout(state.pluginSearchTimer);
+          void renderPluginCatalog().then(() => focusPluginSearch(0));
+          return;
+        }
         const moreBtn = e.target.closest('[data-plugin-more]');
         if (moreBtn) {
           state.pluginLimit = clamp((Number(state.pluginLimit) || PLUGIN_PAGE_SIZE) + PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);

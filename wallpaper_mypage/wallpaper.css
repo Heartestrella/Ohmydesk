@@ -308,6 +308,24 @@ html.we-wallpaper .wp-safe-text {
   cursor: text;
 }
 
+/* 插件搜索：代理已经嵌在 .plugin-search 的边框里，去掉它自己的第二层边框 */
+html.we-wallpaper .plugin-search .wp-safe-text,
+html.we-wallpaper .plugin-search .wp-safe-text:focus {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--text-ui-xs);
+  line-height: 28px;
+}
+
 html.we-wallpaper .wp-safe-text.is-multiline {
   min-height: 92px;
   overflow: auto;
