@@ -88,7 +88,9 @@ export default {
 };
 ```
 
-字段类型和内置组件一致：`text` / `number` / `textarea` / `select` / `switch` / `list`。改插件地址或脚本内容后，设置面板会重新读取一遍声明。
+字段类型和内置组件一致：`text` / `number` / `textarea` / `select` / `switch` / `list` / `shortcuts`。
+
+`shortcuts` 用于选择并排序 companion 枚举出的桌面快捷方式，值是按显示顺序保存的 ID 数组；每个组件实例各自保存，互不影响。改插件地址或脚本内容后，设置面板会重新读取一遍声明。
 
 现成例子：`music.js`，填歌单 ID 就能播；浏览器直连接口要求对方允许 CORS，私密歌单建议用 Go 版。
 

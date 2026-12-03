@@ -2020,6 +2020,42 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .plugin-settings-html { font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
 .plugin-settings-html .css-hint { margin: 0; }
 
+/* 桌面应用：快捷方式勾选与排序 */
+.shortcut-picker {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-input);
+}
+.shortcut-picker-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shortcut-picker-count { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.shortcut-picker-tools-actions { display: inline-flex; gap: 6px; }
+.shortcut-picker-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.shortcut-picker-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 6px; border-radius: var(--radius-sm);
+}
+.shortcut-picker-row:hover { background: var(--color-surface); }
+.shortcut-picker-check { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; cursor: pointer; }
+.shortcut-picker-check input { flex: none; accent-color: var(--color-brand); }
+.shortcut-picker-icon { width: 24px; height: 24px; flex: none; object-fit: contain; border-radius: 5px; }
+.shortcut-picker-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--color-surface); color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs); font-weight: 600;
+}
+.shortcut-picker-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-ui-xs); color: var(--color-foreground);
+}
+.shortcut-picker-name em {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  font-style: normal; font-size: 10px; color: var(--color-foreground-subtlest);
+}
+.shortcut-picker-move { display: inline-flex; gap: 2px; flex: none; }
+.shortcut-picker-move .pa-btn { padding: 2px 4px; line-height: 1; }
+.sc-move-up svg { transform: rotate(90deg); }
+.sc-move-down svg { transform: rotate(-90deg); }
+
 /* 插件动作按钮 */
 .plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pa-btn {

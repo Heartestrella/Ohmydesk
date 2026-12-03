@@ -2639,10 +2639,10 @@
       options: {
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
-        pluginVersion: entry.version || '1.1.0',
+        pluginVersion: entry.version || '1.2.0',
         runtime: 'worker',
         timeout: 8000,
-        limit: 12,
+        limit: 0,
         refresh: 300,
       },
     });
@@ -7103,6 +7103,12 @@
     const current = String(w.options?.pluginVersion || '');
     if (current === next && String(w.options?.pluginUrl || '').includes(`v=${encodeURIComponent(next)}`)) return;
     w.options = w.options || {};
+    // 1.1.0 的桌面应用默认只显示 12 个，用户看到“数量不对”；升级时把
+    // 这个旧默认值改成“全部”，已手动选择过的卡片保持原样。
+    if (key.endsWith('/plugins/shortcuts.js') && current !== '1.2.0'
+      && Number(w.options.limit) === 12 && !Array.isArray(w.options.selection)) {
+      w.options.limit = 0;
+    }
     w.options.pluginUrl = versionedPluginUrl(entry.url, next);
     w.options.pluginVersion = next;
     if (entry.manifestUrl) w.options.manifestUrl = entry.manifestUrl;
@@ -7701,6 +7707,7 @@
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
         </div>`);
+      void hydrateShortcutPickers(slot);
     } catch (err) {
       mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">manifest 加载失败：${esc(err.message || '加载失败')}</p></div>`);
     }
@@ -7721,6 +7728,8 @@
         return `<label class="field switch-field"><span>${esc(f.label)}${hint}</span><input type="checkbox" data-field="${esc(f.key)}" ${v ? 'checked' : ''}></label>`;
       case 'list':
         return `<div class="field"><span>${esc(f.label)}${hint}</span>${renderListEditor(f, v)}</div>`;
+      case 'shortcuts':
+        return renderShortcutPicker(f, v);
       default:
         return `<label class="field"><span>${esc(f.label)}${hint}</span><input data-field="${esc(f.key)}" type="${f.secret ? 'password' : (f.type === 'number' ? 'number' : 'text')}" step="any" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
     }
@@ -7762,6 +7771,119 @@
     editor.insertBefore(row, addBtn);
   }
 
+  function renderShortcutPicker(field, value) {
+    const explicit = Array.isArray(value);
+    const selected = explicit ? value.map((id) => String(id)) : [];
+    const hint = field.hint ? `<em class="hint">${esc(field.hint)}</em>` : '';
+    return `
+      <div class="field"><span>${esc(field.label)}${hint}</span>
+        <div class="shortcut-picker" data-shortcut-picker="${esc(field.key)}" data-explicit="${explicit ? '1' : '0'}" data-selected="${esc(JSON.stringify(selected))}">
+          <div class="shortcut-picker-tools">
+            <span class="shortcut-picker-count" data-shortcut-count>正在读取…</span>
+            <span class="shortcut-picker-tools-actions">
+              <button type="button" class="pa-btn" data-shortcut-all>全选</button>
+              <button type="button" class="pa-btn" data-shortcut-none>清空</button>
+            </span>
+          </div>
+          <div class="shortcut-picker-list" data-shortcut-list>
+            <p class="css-hint">正在读取桌面快捷方式…</p>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function shortcutPickerIcon(item) {
+    if (item.icon) {
+      return `<img class="shortcut-picker-icon" src="${esc(item.icon)}" alt="" loading="lazy">`;
+    }
+    const letter = String(item.name || '?').trim().slice(0, 1).toUpperCase() || '?';
+    return `<span class="shortcut-picker-icon shortcut-picker-fallback">${esc(letter)}</span>`;
+  }
+
+  function shortcutPickerRow(item, selected) {
+    const meta = item.url || item.target || '';
+    return `
+      <div class="shortcut-picker-row" data-id="${esc(item.id)}">
+        <label class="shortcut-picker-check">
+          <input type="checkbox" data-shortcut-check ${selected ? 'checked' : ''}>
+          ${shortcutPickerIcon(item)}
+          <span class="shortcut-picker-name" title="${esc(meta)}">${esc(item.name)}<em>${esc(item.source || '')}</em></span>
+        </label>
+        <span class="shortcut-picker-move">
+          <button type="button" class="pa-btn sc-move-up" data-shortcut-up aria-label="上移">${icon('chevron-left')}</button>
+          <button type="button" class="pa-btn sc-move-down" data-shortcut-down aria-label="下移">${icon('chevron-left')}</button>
+        </span>
+      </div>`;
+  }
+
+  function updateShortcutPickerCount(picker) {
+    if (!picker) return;
+    const total = $$('.shortcut-picker-row', picker).length;
+    const chosen = $$('[data-shortcut-check]', picker).filter((el) => el.checked).length;
+    const label = picker.querySelector('[data-shortcut-count]');
+    if (label) label.textContent = `已选 ${chosen} / 共 ${total}`;
+  }
+
+  function applyShortcutPickerItems(picker, items) {
+    const list = picker.querySelector('[data-shortcut-list]');
+    if (!list) return;
+    let saved = [];
+    try { saved = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
+    const byId = new Map(items.map((item) => [String(item.id), item]));
+    const ordered = [];
+    const seen = new Set();
+    saved.forEach((id) => {
+      const item = byId.get(String(id));
+      if (item && !seen.has(String(item.id))) {
+        seen.add(String(item.id));
+        ordered.push(item);
+      }
+    });
+    items.forEach((item) => {
+      if (!seen.has(String(item.id))) {
+        seen.add(String(item.id));
+        ordered.push(item);
+      }
+    });
+    if (!ordered.length) {
+      list.innerHTML = '<p class="css-hint">没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行。</p>';
+      updateShortcutPickerCount(picker);
+      return;
+    }
+    const explicit = picker.dataset.explicit === '1';
+    list.innerHTML = ordered.map((item) => shortcutPickerRow(item, !explicit || saved.includes(String(item.id)))).join('');
+    picker.dataset.loaded = '1';
+    updateShortcutPickerCount(picker);
+  }
+
+  async function hydrateShortcutPickers(root) {
+    const pickers = $$('[data-shortcut-picker]', root || $('#modalBody'));
+    if (!pickers.length) return;
+    const endpoint = companionEndpoint('/shortcuts');
+    if (!endpoint) {
+      pickers.forEach((picker) => {
+        const list = picker.querySelector('[data-shortcut-list]');
+        if (list) list.innerHTML = '<p class="css-hint">未配置 companion 服务，无法读取桌面快捷方式。</p>';
+      });
+      return;
+    }
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      const items = Array.isArray(data?.items)
+        ? data.items.filter((item) => item && item.id && item.name)
+        : [];
+      pickers.forEach((picker) => applyShortcutPickerItems(picker, items));
+    } catch (err) {
+      pickers.forEach((picker) => {
+        const list = picker.querySelector('[data-shortcut-list]');
+        if (list) list.innerHTML = `<p class="css-hint">读取失败：${esc(err.message || 'companion 没有响应')}</p>`;
+      });
+    }
+  }
+
   function collectForm() {
     const preset = state.modal.preset;
     const opts = {};
@@ -7781,6 +7903,19 @@
         })
         .filter((r) => Object.values(r).some((x) => x !== ''));
       opts[key] = rows;
+    });
+    $$('[data-shortcut-picker]', $('#modalBody')).forEach((picker) => {
+      const key = picker.dataset.shortcutPicker;
+      if (!key) return;
+      if (picker.dataset.loaded !== '1') {
+        if (picker.dataset.explicit === '1') {
+          try { opts[key] = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { opts[key] = []; }
+        }
+        return;
+      }
+      opts[key] = $$('.shortcut-picker-row', picker)
+        .filter((row) => row.querySelector('[data-shortcut-check]')?.checked)
+        .map((row) => row.dataset.id);
     });
     return {
       title: $('#fTitle').value.trim() || preset.defaultTitle || preset.name,
@@ -8541,6 +8676,31 @@
         state.modal = { mode: 'add', step: 2, preset };
         renderWidgetForm(preset, null);
         return;
+      }
+      const shortcutPicker = e.target.closest('[data-shortcut-picker]');
+      if (shortcutPicker) {
+        if (e.target.closest('[data-shortcut-all]') || e.target.closest('[data-shortcut-none]')) {
+          const checked = !!e.target.closest('[data-shortcut-all]');
+          $$('[data-shortcut-check]', shortcutPicker).forEach((el) => { el.checked = checked; });
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
+        const move = e.target.closest('[data-shortcut-up], [data-shortcut-down]');
+        if (move) {
+          const row = move.closest('.shortcut-picker-row');
+          const up = !!move.closest('[data-shortcut-up]');
+          if (row && up && row.previousElementSibling) {
+            row.parentElement.insertBefore(row, row.previousElementSibling);
+          } else if (row && !up && row.nextElementSibling) {
+            row.parentElement.insertBefore(row.nextElementSibling, row);
+          }
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
+        if (e.target.closest('[data-shortcut-check]')) {
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
       }
       if (e.target.closest('[data-add-row]')) {
         addListRow(e.target.closest('.list-editor'));
