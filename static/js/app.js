@@ -2636,7 +2636,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.9';
+      state.version = '0.5.10';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;

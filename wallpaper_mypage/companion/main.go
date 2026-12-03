@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.9"
+const version = "0.5.10"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -69,6 +69,8 @@ type Server struct {
 	convertMu            sync.Mutex
 	convertJobs          map[string]*convertJob
 	wallpaperConvertJobs map[string]*convertJob
+
+	mediaStatus *mediaStatusService
 }
 
 func main() {
@@ -180,7 +182,7 @@ func main() {
 }
 
 func newServer(addr, token string) *Server {
-	return &Server{
+	s := &Server{
 		addr:   addr,
 		token:  token,
 		script: findScript(),
@@ -193,6 +195,9 @@ func newServer(addr, token string) *Server {
 		convertJobs:          map[string]*convertJob{},
 		wallpaperConvertJobs: map[string]*convertJob{},
 	}
+	s.mediaStatus = newMediaStatusService()
+	s.mediaStatus.Start()
+	return s
 }
 
 func (s *Server) handler() http.Handler {
@@ -212,6 +217,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/wallpaper-open", s.handleWallpaperOpen)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/media/seek", s.handleMediaSeek)
+	mux.HandleFunc("/media/status", s.handleMediaStatus)
 	mux.HandleFunc("/lyrics", s.handleLyrics)
 	mux.HandleFunc("/clipboard", s.handleClipboard)
 	mux.HandleFunc("/sysinfo", s.handleSysInfo)
@@ -407,13 +413,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	errText := s.snapshot.Error
 	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"version":   version,
-		"count":     count,
-		"error":     errText,
-		"media":     runtime.GOOS == "windows",
-		"clipboard": runtime.GOOS == "windows",
-		"sysinfo":   runtime.GOOS == "windows",
+		"ok":          true,
+		"version":     version,
+		"count":       count,
+		"error":       errText,
+		"media":       runtime.GOOS == "windows",
+		"mediaStatus": s.mediaStatus != nil,
+		"clipboard":   runtime.GOOS == "windows",
+		"sysinfo":     runtime.GOOS == "windows",
 	})
 }
 

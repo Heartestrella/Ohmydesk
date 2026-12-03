@@ -52,12 +52,13 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	op := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("op")))
 	handlers := map[string]http.HandlerFunc{
-		"health":     s.handleHealth,
-		"sysinfo":    s.handleSysInfo,
-		"shortcuts":  s.handleShortcuts,
-		"wallpapers": s.handleWallpapers,
-		"lyrics":     s.handleLyrics,
-		"clipboard":  s.handleClipboard,
+		"health":       s.handleHealth,
+		"sysinfo":      s.handleSysInfo,
+		"shortcuts":    s.handleShortcuts,
+		"wallpapers":   s.handleWallpapers,
+		"lyrics":       s.handleLyrics,
+		"clipboard":    s.handleClipboard,
+		"media-status": s.handleMediaStatus,
 	}
 	handler, ok := handlers[op]
 	if !ok {

@@ -71,6 +71,14 @@
       seekGuardUntil: 0,
       seekGuardTarget: 0,
       seekGuardAt: 0,
+      // 连接 companion 后，媒体信息、播放状态和进度优先从 SMTC 直读；
+      // Wallpaper Engine 只保留封面事件，避免两份时间轴互相覆盖。
+      companion: false,
+      companionAt: 0,
+      companionError: '',
+      source: 'we',
+      canSeek: true,
+      timelineKnown: false,
     },
     lyrics: {
       key: '',
@@ -96,6 +104,15 @@
     lastAudioFrame: 0,
     audioReady: false,
     mediaReady: false,
+    companionMedia: {
+      timer: 0,
+      inFlight: false,
+      failures: 0,
+      emptyPolls: 0,
+      capable: true,
+      lastPollAt: 0,
+      urlKey: '',
+    },
   };
 
   // Wallpaper Engine 要求监听器尽早挂到 window 上 不能等 onload 
@@ -187,6 +204,7 @@
       window.clearTimeout(state.dockTimer);
     }
 
+    startCompanionMediaWatch();
     emitHost();
   }
 
@@ -204,6 +222,8 @@
     state.mediaReady = true;
     if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
       window.wallpaperRegisterMediaPropertiesListener((event) => {
+        // companion 增强模式接管标题/歌手/专辑，避免 WE 的慢回调把新值覆盖。
+        if (companionMediaActive()) return;
         const nextTitle = event.title || '';
         if (nextTitle !== state.media.title) {
           state.media.position = 0;
@@ -231,6 +251,7 @@
     }
     if (typeof window.wallpaperRegisterMediaPlaybackListener === 'function') {
       window.wallpaperRegisterMediaPlaybackListener((event) => {
+        if (companionMediaActive()) return;
         const nextState = Number(event.state);
         const playback = playbackConstants();
         const frozenPosition = getPlaybackPosition();
@@ -253,6 +274,7 @@
     }
     if (typeof window.wallpaperRegisterMediaTimelineListener === 'function') {
       window.wallpaperRegisterMediaTimelineListener((event) => {
+        if (companionMediaActive()) return;
         const now = performance.now();
         const incoming = Number(event.position) || 0;
         state.media.duration = Number(event.duration) || 0;
@@ -277,6 +299,213 @@
         state.media.enabled = event.enabled !== false;
         renderNowPlaying();
       });
+    }
+  }
+
+  // ---------------------------------------------------------
+  // companion SMTC 增强模式
+  // ---------------------------------------------------------
+  const COMPANION_MEDIA_POLL_MS = 500;
+
+  function companionMediaActive() {
+    return state.media.companion === true;
+  }
+
+  function companionPlaybackState(raw) {
+    const value = String(raw || '').toLowerCase();
+    const playback = playbackConstants();
+    if (value === 'playing') return playback.playing;
+    if (value === 'paused') return playback.paused;
+    if (value === 'stopped' || value === 'closed') return playback.stopped;
+    return playback.paused;
+  }
+
+  function startCompanionMediaWatch() {
+    const watch = state.companionMedia;
+    const endpoint = companionURL('/media/status');
+    if (!endpoint) return;
+    const key = endpoint.toString();
+    // companion 地址/token 变了就重新探测；旧版 companion 的 404 不能让新地址
+    // 永久停在 WE 模式。
+    if (watch.urlKey !== key) {
+      watch.urlKey = key;
+      watch.capable = true;
+      watch.failures = 0;
+    }
+    if (!watch.capable) return;
+    if (!watch.timer) {
+      watch.timer = window.setInterval(pollCompanionMedia, COMPANION_MEDIA_POLL_MS);
+    }
+    // 后台标签页会节流 setInterval；属性变化时补一次立即轮询，避免刚连上
+    // companion 后要等几十秒才切到增强模式。
+    const now = Date.now();
+    if (!watch.lastPollAt || now - watch.lastPollAt > 1000) {
+      watch.lastPollAt = now;
+      void pollCompanionMedia();
+    }
+  }
+
+  function stopCompanionMediaWatch() {
+    const watch = state.companionMedia;
+    if (watch.timer) {
+      window.clearInterval(watch.timer);
+      watch.timer = 0;
+    }
+  }
+
+  function companionMediaFailure(message) {
+    const watch = state.companionMedia;
+    watch.failures += 1;
+    state.media.companionError = String(message || 'companion 不可用');
+    // 前两次失败先保留 companion 状态，避免偶发超时把歌词时间轴切回 WE；
+    // 连续失败才回退，等下一次成功轮询会自动恢复增强模式。
+    if (watch.failures >= 3 && state.media.companion) {
+      state.media.companion = false;
+      state.media.source = 'we';
+      state.media.companionAt = 0;
+      renderNowPlaying();
+    }
+  }
+
+  function companionMediaEmpty() {
+    const watch = state.companionMedia;
+    watch.emptyPolls += 1;
+    if (watch.emptyPolls < 2 || !state.media.companion) return;
+    const m = state.media;
+    const playback = playbackConstants();
+    m.title = '';
+    m.artist = '';
+    m.album = '';
+    m.thumbnail = '';
+    m.state = playback.stopped;
+    m.position = 0;
+    m.positionAt = performance.now();
+    m.duration = 0;
+    m.seekGuardUntil = 0;
+    m.timelineKnown = false;
+    m.source = 'companion';
+    renderNowPlaying();
+  }
+
+  function applyCompanionMedia(data) {
+    const m = state.media;
+    const watch = state.companionMedia;
+    const nextTitle = String(data.title || '').trim();
+    const nextArtist = String(data.artist || '').trim();
+    const nextAlbum = String(data.album || '').trim();
+    if (!nextTitle && !nextArtist) {
+      companionMediaEmpty();
+      return;
+    }
+
+    const nextState = companionPlaybackState(data.state);
+    const now = performance.now();
+    const incoming = Math.max(0, Number(data.position) || 0);
+    const duration = Math.max(0, Number(data.duration) || 0);
+    const hasTimeline = duration > 0 || incoming > 0;
+    const previousState = m.state;
+    const previousPosition = getPlaybackPosition();
+    const titleChanged = nextTitle !== m.title || nextArtist !== m.artist;
+
+    if (titleChanged) {
+      m.title = nextTitle;
+      m.artist = nextArtist;
+      m.album = nextAlbum;
+      m.thumbnail = '';
+      m.primaryColor = '';
+      m.position = incoming;
+      m.positionAt = now;
+      m.duration = duration;
+      m.timelineKnown = hasTimeline;
+      m.seekGuardUntil = 0;
+    } else {
+      m.album = nextAlbum;
+      m.duration = duration;
+      m.state = nextState;
+      if (hasTimeline) m.timelineKnown = true;
+      else m.timelineKnown = false;
+      if (m.timelineKnown) {
+        if (m.seekGuardUntil > now) {
+          const expected = m.seekGuardTarget
+            + (mediaIsPlaying() ? (now - m.seekGuardAt) / 1000 : 0);
+          // 播放器真正完成 seek 之前，轮询仍会读到旧位置；只接受已经追上目标的值。
+          if (Math.abs(incoming - expected) <= 1.2) {
+            m.seekGuardUntil = 0;
+            m.position = incoming;
+            m.positionAt = now;
+          }
+        } else {
+          m.position = incoming;
+          m.positionAt = now;
+        }
+      } else if (nextState !== previousState) {
+        // 网易云等播放器不向 SMTC 提供 timeline：不能每 500ms 把 position 重置成 0，
+        // 否则歌词会永远停在第 1 句。播放状态变化时只冻结/重启本地插值。
+        m.position = previousPosition;
+        m.positionAt = now;
+      }
+    }
+
+    m.state = nextState;
+    m.canSeek = data.canSeek !== false;
+    m.companion = true;
+    m.companionAt = now;
+    m.companionError = '';
+    m.source = 'companion';
+    m.enabled = true;
+    watch.failures = 0;
+    watch.emptyPolls = 0;
+    renderNowPlaying();
+  }
+
+  async function pollCompanionMedia() {
+    const watch = state.companionMedia;
+    if (watch.inFlight) return;
+    const url = companionURL('/media/status');
+    if (!url) return;
+    watch.lastPollAt = Date.now();
+    watch.inFlight = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 1200);
+    try {
+      const res = await fetch(url.toString(), { cache: 'no-store', signal: controller.signal });
+      if (res.status === 404 || res.status === 501) {
+        // 旧版 companion 没有这个接口；保持 WE 模式，并隔一段时间重试，
+        // 以便用户只更新 companion 而不重载壁纸时也能自动切到增强模式。
+        watch.capable = false;
+        stopCompanionMediaWatch();
+        if (state.media.companion) {
+          state.media.companion = false;
+          state.media.source = 'we';
+          state.media.companionError = 'companion 版本不支持 SMTC 状态';
+          renderNowPlaying();
+        }
+        window.setTimeout(() => {
+          watch.capable = true;
+          startCompanionMediaWatch();
+        }, 10000);
+        return;
+      }
+      if (!res.ok) {
+        companionMediaFailure(`companion HTTP ${res.status}`);
+        return;
+      }
+      const data = await res.json();
+      if (!data || data.ok !== true) {
+        const error = String(data && data.error || '');
+        if (/no media session/i.test(error)) {
+          companionMediaEmpty();
+          return;
+        }
+        companionMediaFailure(error || 'SMTC 不可用');
+        return;
+      }
+      applyCompanionMedia(data);
+    } catch (error) {
+      companionMediaFailure(error && error.name === 'AbortError' ? 'companion 超时' : 'companion 未连接');
+    } finally {
+      window.clearTimeout(timeout);
+      watch.inFlight = false;
     }
   }
 
@@ -519,18 +748,24 @@
     }).catch(() => { /* companion 未启动时静默 */ });
   }
 
-  async function mediaSeek(seconds) {
+  async function mediaSeek(seconds, previous) {
     const now = performance.now();
     // 先做乐观更新：拖动松手后歌词立即按目标时间重排；随后忽略
     // 播放器/WE 回传的旧 Timeline，直到真实位置追上或守卫超时。
+    const fallback = previous && Number.isFinite(previous.position) ? previous : null;
     state.media.position = Math.max(0, Number(seconds) || 0);
     state.media.positionAt = now;
     state.media.seekGuardTarget = state.media.position;
     state.media.seekGuardAt = now;
-    state.media.seekGuardUntil = now + 2400;
+    state.media.seekGuardUntil = now + 4000;
     renderNowPlaying();
     const u = companionURL('/media/seek');
     if (!u) {
+      if (fallback) {
+        state.media.position = fallback.position;
+        state.media.positionAt = fallback.positionAt || now;
+      }
+      state.media.seekGuardUntil = 0;
       state.media.seekError = '请先启动 companion 后拖动';
       renderLyricsPreview();
       return false;
@@ -544,6 +779,10 @@
       });
       if (!res.ok) {
         state.media.seekGuardUntil = 0;
+        if (fallback) {
+          state.media.position = fallback.position;
+          state.media.positionAt = fallback.positionAt || now;
+        }
         let msg = `HTTP ${res.status}`;
         try { const data = await res.json(); if (data && data.error) msg = data.error; } catch (_) { /* ignore */ }
         state.media.seekError = `无法拖动：${msg}`;
@@ -555,6 +794,10 @@
       return true;
     } catch (_) {
       state.media.seekGuardUntil = 0;
+      if (fallback) {
+        state.media.position = fallback.position;
+        state.media.positionAt = fallback.positionAt || now;
+      }
       state.media.seekError = '无法连接 companion，拖动未生效';
       window.setTimeout(() => { state.media.seekError = ''; renderLyricsPreview(); }, 3200);
       renderLyricsPreview();
@@ -571,6 +814,7 @@
       const m = state.media;
       const duration = effectiveMediaDuration();
       if (!duration) return;
+      const beforeSeek = { position: getPlaybackPosition(), positionAt: performance.now() };
       const rect = bar.getBoundingClientRect();
       if (!rect.width) return;
       event.preventDefault();
@@ -597,7 +841,7 @@
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
-        void mediaSeek(seconds);
+        void mediaSeek(seconds, beforeSeek);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -1261,6 +1505,7 @@
     setupMedia();
     setupAudio();
     applyProperties();
+    startCompanionMediaWatch();
     applyLyricsView(readLyricsView());
     ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((name) => {
       window.addEventListener(name, noteAmbientActivity, { passive: true, capture: true });
