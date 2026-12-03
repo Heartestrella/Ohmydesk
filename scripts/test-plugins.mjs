@@ -44,7 +44,7 @@ const pass = (id, msg) => passes.push(`[${id}] ${msg}`);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const FIELD_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const SETTING_TYPES = new Set(['text', 'number', 'textarea', 'select', 'switch', 'list']);
-const VIEWS = new Set(['kv', 'chart', 'table', 'list', 'text', 'audio', 'html', 'raw', 'converter']);
+const VIEWS = new Set(['kv', 'chart', 'table', 'list', 'text', 'audio', 'html', 'raw', 'upload', 'converter']);
 const UNSAFE_HTML = [
   [/<script\b/i, 'script 标签'],
   [/<iframe\b/i, 'iframe 标签'],
@@ -348,11 +348,21 @@ function validateResult(id, data) {
     if (NATIVE_FORM_CONTROL.test(data.html)) {
       fail(id, 'html 视图含原生 input/select/textarea/form；卡片区域不在安全代理范围内，WE CEF 可能崩溃');
     }
-  } else if (view === 'converter') {
-    if (!assertArray(id, 'formats', data.formats)) return;
-    if (!data.formats.length) fail(id, 'converter.formats 不能为空');
-    for (const [i, format] of data.formats.entries()) {
-      if (!isPlainObject(format) || !format.value) fail(id, `formats[${i}] 需要 value`);
+  } else if (view === 'upload' || view === 'converter') {
+    const upload = view === 'upload' ? data.upload : data;
+    if (!isPlainObject(upload)) { fail(id, 'upload 视图缺少 upload 描述'); return; }
+    if (!upload.companion) fail(id, 'upload.companion 不能为空');
+    for (const key of ['submitPath', 'statusPath', 'filePath']) {
+      if (upload[key] != null && typeof upload[key] !== 'string') fail(id, `upload.${key} 必须是字符串`);
+    }
+    if (upload.maxBytes != null && (!Number.isFinite(Number(upload.maxBytes)) || Number(upload.maxBytes) <= 0)) {
+      fail(id, 'upload.maxBytes 必须是正数');
+    }
+    if (upload.formats != null) {
+      if (!assertArray(id, 'upload.formats', upload.formats)) return;
+      for (const [i, format] of upload.formats.entries()) {
+        if (!isPlainObject(format) || !format.value) fail(id, `upload.formats[${i}] 需要 value`);
+      }
     }
   }
   checkActions(id, data.actions, 'result');

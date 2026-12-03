@@ -1008,9 +1008,9 @@ a { color: inherit; text-decoration: none; }
 .plugin-list-item:hover .plugin-list-title { color: var(--color-brand); }
 
 /* 格式转换插件 */
-.converter-plugin { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.converter-plugin [hidden] { display: none !important; }
-.converter-empty {
+.plugin-upload { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.plugin-upload [hidden] { display: none !important; }
+.plugin-upload-empty {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1020,8 +1020,8 @@ a { color: inherit; text-decoration: none; }
   color: var(--color-foreground-muted);
   font-size: var(--text-ui-sm);
 }
-.converter-empty b { color: var(--color-foreground); font-weight: 600; }
-.converter-drop {
+.plugin-upload-empty b { color: var(--color-foreground); font-weight: 600; }
+.plugin-upload-drop {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1036,14 +1036,14 @@ a { color: inherit; text-decoration: none; }
   text-align: center;
   transition: border-color 140ms ease, background 140ms ease;
 }
-.converter-drop:hover, .converter-drop.over {
+.plugin-upload-drop:hover, .plugin-upload-drop.over {
   border-color: var(--color-brand);
   background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface-hover));
 }
-.converter-drop-icon { font-size: 22px; line-height: 1; color: var(--color-brand); }
-.converter-drop-title { font-size: var(--text-ui-sm); color: var(--color-foreground); font-weight: 500; }
-.converter-drop-hint { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
-.converter-file {
+.plugin-upload-drop-icon { font-size: 22px; line-height: 1; color: var(--color-brand); }
+.plugin-upload-drop-title { font-size: var(--text-ui-sm); color: var(--color-foreground); font-weight: 500; }
+.plugin-upload-drop-hint { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.plugin-upload-file {
   max-width: 100%;
   margin-top: 1px;
   overflow: hidden;
@@ -1053,10 +1053,10 @@ a { color: inherit; text-decoration: none; }
   font-size: var(--text-ui-xs);
   color: var(--color-foreground-muted);
 }
-.converter-row { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
-.converter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 150px; }
-.converter-field > span { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
-.converter-field select {
+.plugin-upload-row { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+.plugin-upload-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 150px; }
+.plugin-upload-field > span { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.plugin-upload-field select {
   width: 100%;
   height: 28px;
   padding: 0 8px;
@@ -1066,8 +1066,8 @@ a { color: inherit; text-decoration: none; }
   color: var(--color-foreground);
   font-size: var(--text-ui-sm);
 }
-.converter-select { position: relative; min-width: 0; }
-.converter-select-btn {
+.plugin-upload-select { position: relative; min-width: 0; }
+.plugin-upload-select-btn {
   width: 100%;
   height: 28px;
   display: flex;
@@ -1084,10 +1084,10 @@ a { color: inherit; text-decoration: none; }
   text-align: left;
   cursor: pointer;
 }
-.converter-select-btn:hover { border-color: var(--color-border-hover); }
-.converter-select-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
-.converter-select-chevron { width: 10px; height: 6px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; opacity: 0.7; }
-.converter-select-menu {
+.plugin-upload-select-btn:hover { border-color: var(--color-border-hover); }
+.plugin-upload-select-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.plugin-upload-select-chevron { width: 10px; height: 6px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; opacity: 0.7; }
+.plugin-upload-select-menu {
   position: absolute;
   z-index: 30;
   left: 0;
@@ -1101,7 +1101,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--color-surface);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
 }
-.converter-select-option {
+.plugin-upload-select-option {
   display: block;
   width: 100%;
   padding: 6px 8px;
@@ -1115,10 +1115,10 @@ a { color: inherit; text-decoration: none; }
   white-space: nowrap;
   cursor: pointer;
 }
-.converter-select-option:hover,
-.converter-select-option[aria-selected="true"] { background: var(--color-surface-hover); color: var(--color-foreground); }
+.plugin-upload-select-option:hover,
+.plugin-upload-select-option[aria-selected="true"] { background: var(--color-surface-hover); color: var(--color-foreground); }
 
-.converter-check {
+.plugin-upload-check {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1127,16 +1127,16 @@ a { color: inherit; text-decoration: none; }
   color: var(--color-foreground-muted);
   white-space: nowrap;
 }
-.converter-check input { accent-color: var(--color-brand); }
-.converter-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.converter-download { text-decoration: none; }
-.converter-progress {
+.plugin-upload-check input { accent-color: var(--color-brand); }
+.plugin-upload-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.plugin-upload-download { text-decoration: none; }
+.plugin-upload-progress {
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--color-surface-hover);
 }
-.converter-progress > i {
+.plugin-upload-progress > i {
   display: block;
   width: 0;
   height: 100%;
@@ -1144,7 +1144,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--color-brand);
   transition: width 260ms ease;
 }
-.converter-status {
+.plugin-upload-status {
   min-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1152,8 +1152,8 @@ a { color: inherit; text-decoration: none; }
   font-size: var(--text-ui-xs);
   color: var(--color-foreground-subtlest);
 }
-.converter-status.ok { color: var(--color-success, #4ade80); }
-.converter-status.err { color: var(--color-danger, #f87171); }
+.plugin-upload-status.ok { color: var(--color-success, #4ade80); }
+.plugin-upload-status.err { color: var(--color-danger, #f87171); }
 
 .plugin-text, .plugin-raw {
   margin: 0;

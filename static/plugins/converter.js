@@ -3,9 +3,9 @@ export const manifest = {
   "schema": 1,
   "id": "converter",
   "name": "格式转换",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "wallpaper_mypage",
-  "description": "网页内拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
+  "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
   "entry": "./plugins/converter.js",
   "cors": [],
   "apis": [],
@@ -156,12 +156,28 @@ export default {
       { value: 'webp', label: 'WebP · 视频首帧', kind: '图片' },
     ];
     const format = String(ctx.options.format || 'webm');
+    const crf = Number(ctx.options.crf);
     return {
-      view: 'converter',
-      formats,
-      format,
-      crf: Number(ctx.options.crf) || 34,
-      gpu: ctx.options.gpu !== false,
+      view: 'upload',
+      upload: {
+        companion: 'convert',
+        submitPath: '/convert',
+        statusPath: '/convert/status',
+        filePath: '/convert/file',
+        accept: 'video/*,audio/*,image/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.wmv,.flv,.ts,.mp3,.wav,.flac,.m4a,.ogg,.opus,.png,.jpg,.jpeg,.webp,.gif',
+        maxBytes: 4 * 1024 * 1024 * 1024,
+        formats,
+        format,
+        crf: Number.isFinite(crf) ? crf : 34,
+        gpu: ctx.options.gpu !== false,
+        labels: {
+          dropTitle: '拖入文件，或点击选择',
+          dropHint: '视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理',
+          start: '开始转换',
+          reset: '重新选择',
+          download: '下载结果',
+        },
+      },
       latencyMs: 0,
       updatedAt: Math.floor(Date.now() / 1000),
     };

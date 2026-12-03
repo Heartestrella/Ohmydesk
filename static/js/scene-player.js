@@ -12,7 +12,45 @@
   'use strict';
 
   const VERSION = '0.5.1';
+  // Wallpaper Engine 的 CEF 在部分机器上没有可用 GPU，WebGL 会落到软件
+  // 光栅化；4K 全屏 + 60fps 的 scene 会直接吃满一两个 CPU 核。背景层
+  // 本来就有模糊/透明度，不需要像素级原生分辨率，这里统一降采样并限帧。
+  // 硬件 WebGL 保持较清晰的背景；检测到 SwiftShader/llvmpipe 等软件
+  // 光栅化时进一步降到 800×450 + 12fps。scene 只是背景层，画面本来就有
+  // 透明度/模糊，清晰度换 CPU 是值得的。
+  const SCENE_QUALITY = {
+    hardware: { maxWidth: 1600, maxHeight: 900, fps: 30 },
+    software: { maxWidth: 800, maxHeight: 450, fps: 12 },
+  };
   let THREE = null;
+
+  function sceneSurface(container, renderer) {
+    const cssW = Math.max(1, container.clientWidth || 1);
+    const cssH = Math.max(1, container.clientHeight || 1);
+    const quality = (renderer && renderer.__sceneQuality)
+      || SCENE_QUALITY.hardware;
+    const scale = Math.min(1, quality.maxWidth / cssW, quality.maxHeight / cssH);
+    return {
+      cssW,
+      cssH,
+      width: Math.max(1, Math.round(cssW * scale)),
+      height: Math.max(1, Math.round(cssH * scale)),
+    };
+  }
+
+  function detectSceneQuality(renderer) {
+    let name = '';
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
+    } catch (_) { /* ignore */ }
+    const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+    const hardware = /nvidia|geforce|radeon|\bamd\b|\bintel\b|apple|mali|adreno|powervr/i.test(name);
+    // CEF 有时拿不到 unmasked renderer，名字为空或 “WebKit WebGL”。
+    // 这种未知情况按软件渲染处理，优先保证 CPU，不让 4K 全屏 shader 失控。
+    return hardware && !software ? SCENE_QUALITY.hardware : SCENE_QUALITY.software;
+  }
 
   function ensureThree() {
     if (THREE) return THREE;
@@ -22,9 +60,15 @@
   }
 
   function makeRenderer(container, alpha = false) {
-    const renderer = new THREE.WebGLRenderer({ alpha, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth || 1, container.clientHeight || 1, false);
+    const renderer = new THREE.WebGLRenderer({ alpha, antialias: false, powerPreference: 'default' });
+    // 背景 scene 的 canvas 用 CSS 铺满容器；这里固定 1 倍像素比并另做
+    // 分辨率上限，避免 devicePixelRatio=1.5/2 时把绘制面积再放大一倍。
+    renderer.setPixelRatio(1);
+    renderer.__sceneQuality = detectSceneQuality(renderer);
+    const surface = sceneSurface(container, renderer);
+    renderer.setSize(surface.width, surface.height, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.82;
@@ -194,7 +238,7 @@
 
     // 轻量粒子：fog / explosion / shooting star 的近似。粒子处在 NDC 空间，
     // 不会盖过主体，只在黑洞边缘做出缓慢漂浮的尘埃。
-    const count = 220;
+    const count = 96;
     const positions = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
@@ -256,21 +300,24 @@
     let raf = 0;
     let paused = false;
     let started = 0;
+    let lastFrame = 0;
     const clock = new THREE.Clock();
     const mouse = new THREE.Vector2();
 
     function resize() {
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      renderer.setSize(w, h, false);
-      uniforms.uResolution.value.set(w, h);
+      const surface = sceneSurface(container, renderer);
+      renderer.setSize(surface.width, surface.height, false);
+      uniforms.uResolution.value.set(surface.width, surface.height);
       pMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     }
 
-    function tick() {
+    function tick(now = performance.now()) {
       if (disposed) return;
       raf = requestAnimationFrame(tick);
-      if (paused) return;
+      if (paused || document.hidden) return;
+      const fps = renderer.__sceneQuality?.fps || 30;
+      if (now - lastFrame < 1000 / fps) return;
+      lastFrame = now;
       const t = clock.getElapsedTime();
       uniforms.uTime.value = t;
       uniforms.uParallax.value.lerp(mouse, 0.04);
@@ -452,16 +499,16 @@
     let disposed = false;
     let raf = 0;
     let paused = false;
+    let lastFrame = 0;
     const clock = new THREE.Clock();
     const mouse = new THREE.Vector2();
     let targetX = 0;
     let targetY = 0;
 
     function resize() {
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
+      const surface = sceneSurface(container, renderer);
+      renderer.setSize(surface.width, surface.height, false);
+      camera.aspect = surface.width / Math.max(1, surface.height);
       camera.updateProjectionMatrix();
     }
 
@@ -470,10 +517,13 @@
       mouse.set(((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2, ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * -2);
     }
 
-    function tick() {
+    function tick(now = performance.now()) {
       if (disposed) return;
       raf = requestAnimationFrame(tick);
-      if (paused) return;
+      if (paused || document.hidden) return;
+      const fps = renderer.__sceneQuality?.fps || 30;
+      if (now - lastFrame < 1000 / fps) return;
+      lastFrame = now;
       const t = clock.getElapsedTime();
       targetX += (mouse.x * 0.025 - targetX) * 0.02;
       targetY += (mouse.y * 0.02 - targetY) * 0.02;

@@ -61,6 +61,35 @@ await ctx.api.call('we.get', { key: 'fps' });           // 等价底层调用
 
 `ctx.companion.get()` 优先走 companion 的 `/api?op=...` 统一入口，旧版 companion 没有 `/api` 时自动回退到原端点。
 
+## 标准视图
+
+宿主目前支持 `kv`、`chart`、`table`、`list`、`text`、`raw`、`audio`、`html`、`upload`。其中 `upload` 是 0.5.1 起新增的通用文件上传视图：
+
+```js
+return {
+  view: 'upload',
+  upload: {
+    companion: 'convert',                 // 必须在 manifest.companion 中声明
+    submitPath: '/convert',
+    statusPath: '/convert/status',
+    filePath: '/convert/file',
+    accept: 'video/*,audio/*,image/*',
+    maxBytes: 4 * 1024 * 1024 * 1024,
+    formats: [
+      { value: 'webm', label: 'WebM · VP9 / Opus' },
+      { value: 'mp4', label: 'MP4 · H.264 / AAC' },
+    ],
+    format: 'webm',
+    crf: 34,
+    gpu: true,
+  },
+};
+```
+
+`upload` 视图由宿主统一渲染拖拽区、文件选择、格式下拉（按钮 + 列表，不使用 CEF 下会卡死的原生 `<select>`）、上传进度和下载按钮。插件仍然在 Worker 里执行，只负责返回描述和默认值；宿主负责 `FormData` 上传、状态轮询和 token 注入。文件字段固定为 `file`，同时提交 `format`、`crf`、`gpu` 三个字段，兼容现有 companion `/convert`。
+
+历史 `view: 'converter'` 仍会被宿主兼容为 `upload`，但新插件不应再返回该私有视图。
+
 ## 运行时不变量
 
 - 插件只在 Worker 执行；**主线程回退已关闭**。
