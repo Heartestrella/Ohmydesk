@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "wallpaper_mypage",
   "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
   "entry": "./plugins/shortcuts.js",

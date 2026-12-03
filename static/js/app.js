@@ -1334,7 +1334,7 @@
     return { init, timeout };
   }
 
-  async function pluginHttpFetch(manifest, params = {}) {
+  async function pluginHttpRequest(manifest, params = {}) {
     requirePluginApi(manifest, 'http');
     const url = String(params.url || '').trim();
     if (!url) throw new Error('缺少接口地址');
@@ -1361,8 +1361,77 @@
     const text = await res.text();
     if (text.length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return text;
+  }
+
+  async function pluginHttpFetch(manifest, params = {}) {
+    const text = await pluginHttpRequest(manifest, params);
     try { return JSON.parse(text); }
     catch (_) { throw new Error('接口返回的不是 JSON'); }
+  }
+
+  async function pluginHttpText(manifest, params = {}) {
+    return pluginHttpRequest(manifest, params);
+  }
+
+  const PLUGIN_NOTIFY_LOG = new Map();
+
+  function pluginNotify(manifest, params = {}) {
+    requirePluginApi(manifest, 'notify');
+    const message = String(params.message || '').trim();
+    if (!message) throw new Error('通知内容不能为空');
+    if (message.length > 240) throw new Error('通知内容超过 240 字符');
+    const now = Date.now();
+    const key = String(manifest.id || '');
+    const recent = (PLUGIN_NOTIFY_LOG.get(key) || []).filter((ts) => now - ts < 60000);
+    if (recent.length >= 20) throw new Error('通知过于频繁，请稍后再试');
+    recent.push(now);
+    PLUGIN_NOTIFY_LOG.set(key, recent);
+    toast(message, params.level === 'err' ? 'err' : 'ok');
+    return true;
+  }
+
+  const PLUGIN_OPEN_LOG = new Map();
+
+  async function pluginOpenExternal(manifest, params = {}) {
+    requirePluginApi(manifest, 'openExternal');
+    const url = String(params.url || '');
+    if (!/^https?:\/\//i.test(url)) throw new Error('只允许打开 http(s) 链接');
+    const now = Date.now();
+    const key = String(manifest.id || '');
+    const recent = (PLUGIN_OPEN_LOG.get(key) || []).filter((ts) => now - ts < 60000);
+    if (recent.length >= 10) throw new Error('打开链接过于频繁，请稍后再试');
+    recent.push(now);
+    PLUGIN_OPEN_LOG.set(key, recent);
+    if (isWallpaperMode()) return openExternalFromWallpaper(url);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+
+  async function pluginClipboardRead(manifest) {
+    requirePluginApi(manifest, 'clipboard');
+    let text = '';
+    // 壁纸 CEF 里 navigator.clipboard.readText() 可能一直 pending；
+    // 有 companion 时优先走它的只读接口。
+    const endpoint = companionEndpoint('/clipboard');
+    if (endpoint) {
+      try {
+        const res = await fetch(endpoint, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          text = String(data.text || '');
+        }
+      } catch (_) { /* 回退浏览器剪贴板 */ }
+    }
+    if (!text && navigator.clipboard?.readText) {
+      try {
+        text = await Promise.race([
+          navigator.clipboard.readText(),
+          new Promise((resolve) => window.setTimeout(() => resolve(''), 700)),
+        ]);
+      } catch (_) { /* ignore */ }
+    }
+    return String(text || '').slice(0, 100000);
   }
 
   async function pluginCompanionCall(manifest, op, params = {}) {
@@ -1437,6 +1506,12 @@
       switch (method) {
         case 'http.fetch':
           return pluginHttpFetch(manifest, params);
+        case 'http.text':
+          return pluginHttpText(manifest, params);
+        case 'ui.notify':
+          return pluginNotify(manifest, params);
+        case 'clipboard.read':
+          return pluginClipboardRead(manifest);
         case 'storage.get':
           requirePluginApi(manifest, 'storage');
           return readPluginStorage(manifest, params.key, params.fallback ?? null);
@@ -1459,10 +1534,7 @@
         case 'we.get':
           return pluginWeGet(manifest, String(params.key || ''));
         case 'ui.openExternal':
-          requirePluginApi(manifest, 'openExternal');
-          if (!/^https?:\/\//i.test(String(params.url || ''))) throw new Error('只允许打开 http(s) 链接');
-          if (isWallpaperMode()) return openExternalFromWallpaper(params.url);
-          return window.open(params.url, '_blank', 'noopener,noreferrer');
+          return pluginOpenExternal(manifest, params);
         default:
           throw new Error(`未知插件 API：${method}`);
       }
@@ -1483,6 +1555,7 @@
       },
       manifest: manifest ? { ...manifest } : null,
       fetchJson: (url, options = {}) => PluginHostApi.dispatch(manifest, 'http.fetch', { url, options }),
+      fetchText: (url, options = {}) => PluginHostApi.dispatch(manifest, 'http.text', { url, options }),
       pickPath,
       fmtBytes,
       storageEstimate: () => PluginHostApi.dispatch(manifest, 'storage.estimate', {}),
@@ -1502,6 +1575,13 @@
         set: (key, value) => PluginHostApi.dispatch(manifest, 'storage.set', { key, value }),
         remove: (key) => PluginHostApi.dispatch(manifest, 'storage.remove', { key }),
         keys: (prefix = '') => PluginHostApi.dispatch(manifest, 'storage.keys', { prefix }),
+      },
+      ui: {
+        openExternal: (url) => PluginHostApi.dispatch(manifest, 'ui.openExternal', { url }),
+        notify: (message, level = 'ok') => PluginHostApi.dispatch(manifest, 'ui.notify', { message, level }),
+      },
+      clipboard: {
+        readText: () => PluginHostApi.dispatch(manifest, 'clipboard.read', {}),
       },
     };
   }
@@ -2639,7 +2719,7 @@
       options: {
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
-        pluginVersion: entry.version || '1.2.0',
+        pluginVersion: entry.version || '1.2.1',
         runtime: 'worker',
         timeout: 8000,
         limit: 0,
@@ -7103,12 +7183,6 @@
     const current = String(w.options?.pluginVersion || '');
     if (current === next && String(w.options?.pluginUrl || '').includes(`v=${encodeURIComponent(next)}`)) return;
     w.options = w.options || {};
-    // 1.1.0 的桌面应用默认只显示 12 个，用户看到“数量不对”；升级时把
-    // 这个旧默认值改成“全部”，已手动选择过的卡片保持原样。
-    if (key.endsWith('/plugins/shortcuts.js') && current !== '1.2.0'
-      && Number(w.options.limit) === 12 && !Array.isArray(w.options.selection)) {
-      w.options.limit = 0;
-    }
     w.options.pluginUrl = versionedPluginUrl(entry.url, next);
     w.options.pluginVersion = next;
     if (entry.manifestUrl) w.options.manifestUrl = entry.manifestUrl;
@@ -7154,21 +7228,23 @@
 
   async function confirmPluginInstall(entry, manifest) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
-    const needs = warnings.length || manifest.risk === 'high';
-    if (!needs) return true;
+    const description = String(entry.description || manifest.description || '').trim();
     const lines = [
-      `插件「${entry.name}」申请了较高权限：`,
-      PluginSecurity.permissionText(manifest),
+      description || '（这个插件没有填写描述）',
       '',
-      ...warnings.map((line) => `• ${line}`),
+      `作者：${entry.author || manifest.author || '未署名'}    版本：v${pluginVersionOf(entry)}`,
+      `能力：${PluginSecurity.permissionText(manifest)}`,
+      ...(warnings.length ? ['', '风险提示：', ...warnings.map((line) => `• ${line}`)] : []),
       '',
-      '只安装你信任来源的插件。',
+      warnings.length || manifest.risk === 'high'
+        ? '只安装你信任来源的插件。'
+        : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
     return shellConfirm(lines.join('\n'), {
-      title: '安装高风险插件',
-      okText: '仍然安装',
+      title: `安装「${entry.name}」`,
+      okText: '安装',
       cancelText: '取消',
-      danger: true,
+      danger: manifest.risk === 'high',
     });
   }
 
@@ -7703,11 +7779,12 @@
       mountFormHtml(slot, `
         <div class="plugin-settings">
           <div class="plugin-settings-head">插件设置</div>
+          ${manifest.description ? `<p class="plugin-settings-desc">${esc(manifest.description)}</p>` : ''}
           ${perms}
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
         </div>`);
-      void hydrateShortcutPickers(slot);
+      void hydrateShortcutPickers(slot, opts);
     } catch (err) {
       mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">manifest 加载失败：${esc(err.message || '加载失败')}</p></div>`);
     }
@@ -7852,14 +7929,24 @@
       return;
     }
     const explicit = picker.dataset.explicit === '1';
-    list.innerHTML = ordered.map((item) => shortcutPickerRow(item, !explicit || saved.includes(String(item.id)))).join('');
+    let checked = saved;
+    if (!explicit) {
+      const limit = Number(picker.dataset.limit);
+      checked = Number.isFinite(limit) && limit > 0
+        ? ordered.slice(0, Math.floor(limit)).map((item) => String(item.id))
+        : ordered.map((item) => String(item.id));
+    }
+    list.innerHTML = ordered.map((item) => shortcutPickerRow(item, checked.includes(String(item.id)))).join('');
     picker.dataset.loaded = '1';
     updateShortcutPickerCount(picker);
   }
 
-  async function hydrateShortcutPickers(root) {
+  async function hydrateShortcutPickers(root, opts = {}) {
     const pickers = $$('[data-shortcut-picker]', root || $('#modalBody'));
     if (!pickers.length) return;
+    pickers.forEach((picker) => {
+      if (picker.dataset.limit == null) picker.dataset.limit = String(opts.limit ?? '');
+    });
     const endpoint = companionEndpoint('/shortcuts');
     if (!endpoint) {
       pickers.forEach((picker) => {

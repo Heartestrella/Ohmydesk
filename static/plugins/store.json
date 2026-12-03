@@ -723,7 +723,7 @@
       "size": "large",
       "url": "./plugins/shortcuts.js",
       "manifestUrl": "./plugins/shortcuts.manifest.json",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",

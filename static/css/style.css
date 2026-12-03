@@ -2017,6 +2017,7 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   border-top: 1px dashed var(--color-border);
 }
 .plugin-settings-head { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); letter-spacing: 0.02em; }
+.plugin-settings-desc { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--color-foreground-subtle); }
 .plugin-settings-html { font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
 .plugin-settings-html .css-hint { margin: 0; }
 
