@@ -2577,6 +2577,43 @@
     });
   }
 
+  // 桌面快捷方式从固定 Dock 迁移为标准 jsplugin 卡片。只在 Wallpaper
+  // Engine 宿主里自动补一次，普通浏览器/没有 companion 的页面不会多出空卡片。
+  function ensureShortcutsWidget() {
+    const host = state.wallpaperHost;
+    const shell = document.documentElement.classList.contains('we-wallpaper');
+    const preview = document.documentElement.classList.contains('we-browser-preview');
+    // 正常情况看 isWallpaper；CEF 若拿不到媒体监听函数，则用 bridge
+    // 注入的 we-wallpaper 外壳兜底，但普通浏览器预览绝不自动加卡片。
+    if (!host || (!host.isWallpaper && (!shell || preview))) return false;
+    const props = host.props || {};
+    if (props.shortcuts === false || props.shortcuts === 'false' || props.shortcuts === 0) return false;
+    const widgets = state.config?.widgets || [];
+    const exists = widgets.some((w) => w && w.type === 'jsplugin'
+      && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || '')));
+    if (exists) return false;
+    const entry = (state.store || []).find((p) => p && p.id === 'shortcuts');
+    if (!entry) return false;
+    widgets.push({
+      id: 'shortcuts-desktop',
+      type: 'jsplugin',
+      title: entry.name || '桌面应用',
+      size: 'large',
+      options: {
+        pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
+        pluginVersion: entry.version || '1.0.0',
+        runtime: 'worker',
+        timeout: 8000,
+        limit: 12,
+        refresh: 300,
+      },
+    });
+    state.config.schemaVersion = 2;
+    persistConfig();
+    return true;
+  }
+
   // =========================================================
   // 启动
   // =========================================================
@@ -2589,10 +2626,11 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.4';
+      state.version = '0.5.5';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
+      ensureShortcutsWidget();
       bindBackgroundVideoEvents();
       applyConfig();
       renderAll();
@@ -3516,6 +3554,7 @@
 
   function applyWallpaperHost(detail) {
     state.wallpaperHost = detail || null;
+    if (ensureShortcutsWidget() && document.documentElement.dataset.mypageBooted === '1') renderAll();
     applyTaskbarInset();
     applyComponentOpacity();
     applyBackground();
@@ -4085,7 +4124,7 @@
     window.addEventListener('pointercancel', onUp);
   }
 
-  function startDropWindowMove(e, card, drop) {
+  function startThresholdWindowMove(e, card, targetEl) {
     if (e.button !== 0 || card.dataset.pinned === '1') return;
     const sx = e.clientX;
     const sy = e.clientY;
@@ -4105,10 +4144,10 @@
       const swallowClick = (ce) => {
         ce.preventDefault();
         ce.stopPropagation();
-        drop.removeEventListener('click', swallowClick, true);
+        targetEl.removeEventListener('click', swallowClick, true);
       };
-      drop.addEventListener('click', swallowClick, true);
-      setTimeout(() => drop.removeEventListener('click', swallowClick, true), 600);
+      targetEl.addEventListener('click', swallowClick, true);
+      setTimeout(() => targetEl.removeEventListener('click', swallowClick, true), 600);
       ev.preventDefault();
       if (state.config?.layoutMode !== 'free') {
         setLayoutMode('free');
@@ -4269,7 +4308,15 @@
       const uploadDrop = e.target.closest('.plugin-upload-drop');
       if (uploadDrop) {
         e.stopPropagation();
-        startDropWindowMove(e, card, uploadDrop);
+        startThresholdWindowMove(e, card, uploadDrop);
+        return;
+      }
+      // 标准 grid/list 插件的大图标本身就是按钮；按下后拖动超过阈值
+      // 仍然移动卡片，短按则交给 click 执行插件动作。
+      const listAction = e.target.closest('.plugin-list-item[data-plugin-action]');
+      if (listAction) {
+        e.stopPropagation();
+        startThresholdWindowMove(e, card, listAction);
         return;
       }
       // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
@@ -5135,6 +5182,14 @@
       </div>`;
   }
 
+  function pluginListIcon(raw) {
+    const url = String(raw || '').trim();
+    if (!url) return '';
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(url)) return url;
+    if (/^https?:\/\//i.test(url) && !/\.svg(?:[?#]|$)/i.test(url)) return url;
+    return '';
+  }
+
   function renderPlugin(d, w) {
     if (!d) return '';
     const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html', 'upload', 'converter'].includes(d.view)
@@ -5197,20 +5252,28 @@
               <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
             </div>`).join('')}</div>`
         : '';
+      const grid = d.layout === 'grid';
       return `${kvHtml}
-        <div class="plugin-list">
+        <div class="plugin-list${grid ? ' is-grid' : ''}">
           ${items.map((it) => {
             const title = typeof it === 'string' ? it : it.title;
             const meta = typeof it === 'string' ? '' : (it.meta || it.subtitle || '');
             const href = typeof it === 'object' && it && /^(https?:|\/)/i.test(String(it.url || '')) ? it.url : '';
+            const iconUrl = typeof it === 'object' && it ? pluginListIcon(it.icon) : '';
             const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
+            const one = (typeof it === 'object' && it && it.action && it.action.key) ? it.action : null;
             const actHtml = acts.length
               ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
               : '';
-            const body = `<span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${actHtml}`;
+            const iconHtml = iconUrl ? `<span class="plugin-list-icon"><img src="${esc(iconUrl)}" alt="" loading="lazy" draggable="false"></span>` : '';
+            const body = `${iconHtml}<span class="plugin-list-body"><span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${one ? '' : actHtml}</span>`;
+            const cls = `plugin-list-item${grid ? ' is-grid' : ''}${iconUrl ? ' has-icon' : ''}`;
+            if (one) {
+              return `<button type="button" class="${cls}" data-plugin-action="${esc(one.key)}" data-plugin-target="${esc(it.id ?? '')}" title="${esc(meta || title || '')}">${body}</button>`;
+            }
             return (href && !acts.length)
-              ? `<a class="plugin-list-item" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
-              : `<div class="plugin-list-item">${body}</div>`;
+              ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
+              : `<div class="${cls}">${body}</div>`;
           }).join('')}
         </div>${foot}`;
     }

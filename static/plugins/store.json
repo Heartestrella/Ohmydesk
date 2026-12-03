@@ -714,6 +714,29 @@
         "weapi": [],
         "risk": "medium"
       }
+    },
+    {
+      "id": "shortcuts",
+      "name": "桌面应用",
+      "description": "读取 Windows 桌面快捷方式，点图标直接启动应用；标准列表插件，可拖动缩放",
+      "icon": "▦",
+      "size": "large",
+      "url": "./plugins/shortcuts.js",
+      "manifestUrl": "./plugins/shortcuts.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
+      "permissions": {
+        "cors": [],
+        "apis": [],
+        "companion": [
+          "shortcuts",
+          "launch"
+        ],
+        "weapi": [],
+        "risk": "medium"
+      }
     }
   ],
   "specVersion": "1.0",

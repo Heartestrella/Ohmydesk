@@ -90,6 +90,24 @@ return {
 
 历史 `view: 'converter'` 仍会被宿主兼容为 `upload`，但新插件不应再返回该私有视图。
 
+`list` 视图新增了三个通用字段，用于桌面应用、书签等图标列表：
+
+```js
+return {
+  view: 'list',
+  layout: 'grid',                       // 省略时是纵向列表；grid 是图标网格
+  items: [{
+    id: 'vscode',
+    title: 'Visual Studio Code',
+    meta: 'C:\\Program Files\\...',
+    icon: 'data:image/png;base64,...',  // 只接受 data:image/png|jpeg|webp|gif 或 http(s)
+    action: { key: 'launch', label: '打开' }, // 单项动作；也兼容 actions 数组
+  }],
+};
+```
+
+单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，页面仍由 `style.css` 统一控制尺寸。
+
 ## 运行时不变量
 
 - 插件只在 Worker 执行；**主线程回退已关闭**。
