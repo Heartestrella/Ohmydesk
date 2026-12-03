@@ -178,6 +178,9 @@
     wallpaperHost: null,
     bgVideoUrl: '',
     bgVideoWarned: '',
+    bgVideoRetryTimer: 0,
+    bgVideoRetrySeq: 0,
+    bgVideoRetryAttempts: 0,
     scenePlayer: null,
     sceneKey: '',
     hostRefreshTimer: 0,
@@ -751,8 +754,17 @@
     out.background.scene = ['blackhole', 'earth'].includes(out.background.scene) ? out.background.scene : 'blackhole';
     out.background.source = ['url', 'library'].includes(out.background.source) ? out.background.source : 'url';
     out.background.libraryId = typeof out.background.libraryId === 'string' ? out.background.libraryId : '';
-    out.background.libraryKind = ['image', 'video'].includes(out.background.libraryKind) ? out.background.libraryKind : '';
+    out.background.libraryKind = ['image', 'video', 'scene'].includes(out.background.libraryKind) ? out.background.libraryKind : '';
     out.background.libraryTitle = typeof out.background.libraryTitle === 'string' ? out.background.libraryTitle : '';
+    const nativeScene = nativeScenePresetForLibrary(out.background.libraryId, out.background.libraryTitle);
+    if (out.background.source === 'library' && nativeScene && out.background.libraryKind !== 'video') {
+      // 旧版本把这两张 Scene 壁纸存成了 cover 图；升级后自动切到真正的
+      // CEF WebGL 样本，避免用户再次看到“把 preview 放大”的静态背景。
+      out.background.mode = 'scene';
+      out.background.libraryKind = 'scene';
+      out.background.scene = nativeScene;
+      out.background.url = '';
+    }
     out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
     out.layoutMode = out.layoutMode === 'free' ? 'free' : 'grid';
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
@@ -2442,24 +2454,126 @@
     return /\.(mp4|m4v|mov|avi|mkv|wmv)(?:[?#]|$)/i.test(String(url || ''));
   }
 
+  function warnVideoFailure(src) {
+    if (state.bgVideoWarned === src) return;
+    state.bgVideoWarned = src;
+    toast(
+      isUnsupportedVideoUrl(src)
+        ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264 请转换为 WebM/OGV 后再试'
+        : '背景视频加载失败；Web 壁纸仅支持 WebM/OGV',
+      'err',
+    );
+  }
+
+  function cancelVideoBackgroundRetry() {
+    state.bgVideoRetrySeq += 1;
+    state.bgVideoRetryAttempts = 0;
+    if (state.bgVideoRetryTimer) {
+      clearTimeout(state.bgVideoRetryTimer);
+      state.bgVideoRetryTimer = 0;
+    }
+  }
+
+  // 重试地址要带一个每次变化的参数，否则 CEF 会把首次连接失败的负缓存
+  // 继续复用，video.load() 看起来执行了，实际根本不会重新发请求。
+  function videoUrlKey(url) {
+    try {
+      const u = new URL(url, location.href);
+      u.searchParams.delete('_mypage_retry');
+      u.hash = '';
+      return u.href;
+    } catch (_) {
+      return String(url || '');
+    }
+  }
+
+  function withVideoRetryParam(url, attempt) {
+    try {
+      const u = new URL(url, location.href);
+      u.searchParams.set('_mypage_retry', `${Date.now()}-${attempt}`);
+      return u.href;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  function isCurrentVideoBackground(src) {
+    const video = $('#pageBgVideo');
+    if (!video || video.hidden) return false;
+    const target = videoUrlKey(src);
+    const current = videoUrlKey(video.currentSrc || video.src || state.bgVideoUrl || '');
+    return Boolean(target && current && target === current);
+  }
+
+  // 开机时 companion 往往比 CEF 晚就绪，第一次 video 请求会直接失败；
+  // 失败后 CEF 还会缓存这个错误。这里轮询 companion /health，就绪后用
+  // 带 cache-buster 的地址重新加载，避免背景一直空到下次手动刷新。
+  function scheduleVideoBackgroundRetry(src) {
+    const target = videoUrlKey(src);
+    if (!target || !/^https?:\/\//i.test(target)) return;
+    if (!isCurrentVideoBackground(target)) return;
+    if (state.bgVideoRetryAttempts >= 30) {
+      if (isWallpaperMode()) warnVideoFailure(target);
+      return;
+    }
+    if (state.bgVideoRetryTimer) return;
+    const seq = state.bgVideoRetrySeq;
+    const attempt = state.bgVideoRetryAttempts + 1;
+    state.bgVideoRetryAttempts = attempt;
+    const delay = attempt === 1 ? 1200 : 2000;
+    state.bgVideoRetryTimer = setTimeout(async () => {
+      state.bgVideoRetryTimer = 0;
+      if (seq !== state.bgVideoRetrySeq || !isCurrentVideoBackground(target)) return;
+      const healthUrl = healthUrlForImage(target);
+      if (healthUrl) {
+        const ready = await probeCompanionHealth(healthUrl);
+        if (seq !== state.bgVideoRetrySeq || !isCurrentVideoBackground(target)) return;
+        if (!ready) {
+          scheduleVideoBackgroundRetry(target);
+          return;
+        }
+      }
+      const video = $('#pageBgVideo');
+      if (!video || !isCurrentVideoBackground(target)) return;
+      video.src = withVideoRetryParam(target, attempt);
+      video.load();
+      const played = video.play();
+      if (played && typeof played.catch === 'function') played.catch(() => {});
+    }, delay);
+  }
+
+  function retryFailedVideoIfNeeded() {
+    const video = $('#pageBgVideo');
+    if (!video || video.hidden || !video.error) return;
+    const src = state.bgVideoUrl || video.currentSrc || video.src || '';
+    if (!src) return;
+    if (isUnsupportedVideoUrl(src)) {
+      if (isWallpaperMode()) warnVideoFailure(src);
+      return;
+    }
+    if (!/^https?:\/\//i.test(src)) return;
+    scheduleVideoBackgroundRetry(src);
+  }
+
   function bindBackgroundVideoEvents() {
     const video = $('#pageBgVideo');
     if (!video || video.dataset.errorBound === '1') return;
     video.dataset.errorBound = '1';
     video.addEventListener('loadeddata', () => {
       state.bgVideoWarned = '';
+      cancelVideoBackgroundRetry();
     });
     video.addEventListener('error', () => {
-      if (!isWallpaperMode()) return;
-      const src = state.bgVideoUrl || video.currentSrc || '';
-      if (!src || state.bgVideoWarned === src) return;
-      state.bgVideoWarned = src;
-      toast(
-        isUnsupportedVideoUrl(src)
-          ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264 请转换为 WebM/OGV 后再试'
-          : '背景视频加载失败；Web 壁纸仅支持 WebM/OGV',
-        'err',
-      );
+      const src = state.bgVideoUrl || video.currentSrc || video.src || '';
+      if (!src) return;
+      if (isUnsupportedVideoUrl(src)) {
+        if (isWallpaperMode()) warnVideoFailure(src);
+        return;
+      }
+      // 这里不能只在 we-wallpaper 下重试：app.js 比 wallpaper-bridge.js 先加载，
+      // 首次失败发生时 state.wallpaperHost 还可能为空，拦截会让重试彻底丢失。
+      if (!/^https?:\/\//i.test(src)) return;
+      scheduleVideoBackgroundRetry(src);
     });
   }
 
@@ -2475,7 +2589,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.1';
+      state.version = '0.5.3';
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       bindBackgroundVideoEvents();
@@ -2833,8 +2947,17 @@
     return false;
   }
 
+  function nativeScenePresetForLibrary(id, title) {
+    const key = String(id || '');
+    const text = String(title || '').toLowerCase();
+    // 已知的两张 Wallpaper Engine Scene 样本，和 static/scene 下的原生运行时一一对应。
+    if (key === '515d9643af89' || text.includes('4k sci-fi black hole') || text.includes('black hole')) return 'blackhole';
+    if (key === '5f98c028b682' || text.includes('3d earth') || text.includes('earth - close orbit')) return 'earth';
+    return '';
+  }
+
   function resolveLibraryAsset(id, kind) {
-    if (!id) return '';
+    if (!id || kind === 'scene') return '';
     return companionEndpoint(kind === 'video' ? '/wallpaper-media' : '/wallpaper-cover', { id });
   }
 
@@ -2994,6 +3117,7 @@
 
   function applyBackground() {
     const bg = resolvedBackground();
+    if (bg.mode !== 'video') cancelVideoBackgroundRetry();
     const pageBg = $('#pageBg');
     const media = $('#pageBgMedia');
     const video = $('#pageBgVideo');
@@ -3064,6 +3188,8 @@
       media.style.backgroundImage = '';
       video.hidden = false;
       if (state.bgVideoUrl !== bg.url) {
+        cancelVideoBackgroundRetry();
+        state.bgVideoWarned = '';
         state.bgVideoUrl = bg.url;
         video.src = bg.url;
         video.load();
@@ -3079,6 +3205,7 @@
       media.style.backgroundImage = '';
       state.bgVideoUrl = '';
     }
+    if (bg.mode === 'video' && bg.url) retryFailedVideoIfNeeded();
   }
 
   function syncBackgroundFields() {
@@ -3106,7 +3233,7 @@
     if (libUrlEl) libUrlEl.value = bg.libraryUrl || '';
     const libCurrent = $('#bgLibraryCurrent');
     if (libCurrent) {
-      const kindLabel = bg.libraryKind === 'video' ? '视频' : '封面图';
+      const kindLabel = bg.libraryKind === 'video' ? '视频' : (bg.libraryKind === 'scene' ? '原生 Scene' : '封面图');
       const noteText = String(bg.libraryNote || '').replace(/[，,]?使用封面图/g, '');
       const note = bg.source === 'library' && noteText ? `，${noteText}` : '';
       libCurrent.textContent = bg.source === 'library' && bg.libraryId
@@ -3144,9 +3271,12 @@
     }
     grid.innerHTML = items.map((item) => {
       const cover = companionAssetUrl(item.coverUrl);
+      const scenePreset = item.type === 'scene' ? nativeScenePresetForLibrary(item.id, item.title) : '';
       const kind = item.kind === 'video'
         ? (item.converted ? '视频（已转码）' : '视频')
-        : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图'));
+        : (scenePreset ? '原生 Scene（可播放）'
+          : item.type === 'scene' ? 'Scene · 仅封面（暂不支持）'
+            : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图')));
       const note = item.note ? ` title="${esc(item.note)}"` : '';
       return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
         <span class="library-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>'}</span>
@@ -3226,7 +3356,7 @@
     if (currentEl) currentEl.textContent = text;
   }
 
-  function applyLibraryItem(item, kind, url, applying) {
+  function applyLibraryItem(item, kind, url, applying, scenePreset) {
     const bg = state.config.background = state.config.background || {};
     bg.mode = kind;
     bg.url = url;
@@ -3234,23 +3364,33 @@
     bg.libraryId = item.id;
     bg.libraryKind = kind;
     bg.libraryTitle = item.title || '';
-    bg.libraryNote = item.converted
-      ? '已转码：mypage_output.webm'
-      : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
+    if (kind === 'scene') {
+      bg.url = '';
+      bg.scene = scenePreset || 'blackhole';
+      bg.libraryNote = '原生 WebGL Scene';
+    } else {
+      bg.libraryNote = item.converted
+        ? '已转码：mypage_output.webm'
+        : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
+    }
     applyBackground();
     syncBackgroundFields();
     persistConfig();
     // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
     setLibraryStatus(applying);
     closeModal();
-    const finalStatus = item.converted
-      ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
-      : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`);
+    const finalStatus = kind === 'scene'
+      ? `已应用原生 Scene：${item.title || '未命名'}`
+      : item.converted
+        ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
+        : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`);
     setTimeout(() => {
       syncBackgroundFields();
       setLibraryStatus(finalStatus);
     }, 650);
-    if (item.converted || kind === 'video') {
+    if (kind === 'scene') {
+      toast(`已切换到原生 Scene：${item.title || '未命名'}`);
+    } else if (item.converted || kind === 'video') {
       toast(`已应用视频背景：${item.title || '未命名'}`);
     } else if (item.type === 'video' && kind === 'image') {
       toast(`已应用「${item.title || '未命名'}」的封面图：原视频不是 WebM/OGV，未做转码`, 'err');
@@ -3315,6 +3455,17 @@
   }
 
   async function chooseLibraryWallpaper(item) {
+    if (item.type === 'scene') {
+      const preset = nativeScenePresetForLibrary(item.id, item.title);
+      if (preset) {
+        applyLibraryItem(item, 'scene', '', `正在应用原生 Scene：${item.title || '未命名'}…`, preset);
+        return;
+      }
+      const message = `「${item.title || '未命名'}」是 Scene 类型，当前只能显示封面，暂不支持直接播放`;
+      setLibraryStatus(message);
+      toast(message, 'err');
+      return;
+    }
     if (item.needsConvert) {
       await convertLibraryWallpaper(item);
       return;
@@ -3364,6 +3515,7 @@
     applyTaskbarInset();
     applyComponentOpacity();
     applyBackground();
+    retryFailedVideoIfNeeded();
     renderAbout();
     refreshStatus(false);
     if (state.hostRefreshTimer) clearTimeout(state.hostRefreshTimer);
@@ -4839,6 +4991,7 @@
       ? d.formats.filter((f) => f && f.value)
       : [{ value: 'webm', label: 'WebM · VP9 / Opus' }];
     const current = formats.some((f) => f.value === (d && d.format)) ? d.format : formats[0].value;
+    const currentLabel = (formats.find((f) => f.value === current) || formats[0] || {}).label || current;
     const crf = Number.isFinite(Number(d && d.crf)) ? Number(d.crf) : 34;
     return `
       <div class="converter-plugin" data-converter
@@ -4855,11 +5008,18 @@
           <span class="converter-file" data-converter-file-label>尚未选择文件</span>
         </div>
         <div class="converter-row">
-          <label class="converter-field"><span>输出格式</span>
-            <select data-converter-format>
-              ${formats.map((f) => `<option value="${esc(f.value)}"${f.value === current ? ' selected' : ''}>${esc(f.label || f.value)}</option>`).join('')}
-            </select>
-          </label>
+          <div class="converter-field"><span>输出格式</span>
+            <div class="converter-select" data-converter-select>
+              <button type="button" class="converter-select-btn" data-converter-format-btn aria-haspopup="listbox" aria-expanded="false">
+                <span data-converter-format-text>${esc(currentLabel)}</span>
+                <svg class="converter-select-chevron" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>
+              </button>
+              <div class="converter-select-menu" data-converter-format-menu role="listbox" hidden>
+                ${formats.map((f) => `<button type="button" class="converter-select-option" role="option" aria-selected="${f.value === current ? 'true' : 'false'}" data-format-value="${esc(f.value)}">${esc(f.label || f.value)}</button>`).join('')}
+              </div>
+            </div>
+            <input type="hidden" data-converter-format value="${esc(current)}">
+          </div>
           <label class="converter-check"><input type="checkbox" data-converter-gpu ${d && d.gpu === false ? '' : 'checked'}><span>允许 GPU 编码</span></label>
         </div>
         <div class="converter-actions">
@@ -5048,7 +5208,62 @@
       const start = $('[data-converter-start]', box);
       const reset = $('[data-converter-reset]', box);
       const download = $('[data-converter-download]', box);
+      const formatInput = $('[data-converter-format]', box);
+      const formatBtn = $('[data-converter-format-btn]', box);
+      const formatMenu = $('[data-converter-format-menu]', box);
+      const formatText = $('[data-converter-format-text]', box);
       if (!drop || !input || !start) return;
+
+      // Wallpaper Engine 的 CEF 在壁纸层渲染原生 <select> 会卡死主线程；
+      // 这里用按钮 + 列表模拟下拉，不创建原生 select。
+      const closeFormatMenu = () => {
+        if (!formatMenu) return;
+        formatMenu.hidden = true;
+        if (formatBtn) formatBtn.setAttribute('aria-expanded', 'false');
+      };
+      const chooseFormat = (option) => {
+        if (!option || !formatInput) return;
+        formatInput.value = option.dataset.formatValue || '';
+        if (formatText) formatText.textContent = (option.textContent || '').trim();
+        if (formatMenu) formatMenu.querySelectorAll('[data-format-value]').forEach((item) => {
+          item.setAttribute('aria-selected', item === option ? 'true' : 'false');
+        });
+        closeFormatMenu();
+        if (formatBtn) formatBtn.focus();
+      };
+      if (formatBtn && formatMenu) {
+        formatBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const opening = formatMenu.hidden;
+          closeFormatMenu();
+          if (!opening) return;
+          formatMenu.hidden = false;
+          formatBtn.setAttribute('aria-expanded', 'true');
+          const selected = formatMenu.querySelector('[aria-selected="true"]') || formatMenu.firstElementChild;
+          if (selected) selected.focus();
+        });
+        formatMenu.addEventListener('click', (event) => {
+          const option = event.target.closest('[data-format-value]');
+          if (!option) return;
+          event.preventDefault();
+          chooseFormat(option);
+        });
+        formatMenu.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          closeFormatMenu();
+          formatBtn.focus();
+        });
+        if (!box._converterDocBound) {
+          box._converterDocBound = true;
+          document.addEventListener('click', (event) => {
+            if (!box.isConnected) return;
+            if (box.contains(event.target)) return;
+            closeFormatMenu();
+          });
+        }
+      }
 
       const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
       drop.addEventListener('click', (e) => {
