@@ -189,8 +189,8 @@ function checkSource(file, entry, manifestInfo) {
     fail(`${entry.id}.js 调用 ctx.we，但 manifest.weapi 为空`);
   }
   if (/\bview\s*:\s*['"]html['"]|\bhtml\s*:/.test(source)) warn(`${entry.id}.js 返回 html 视图；运行时已清洗，仍需人工审查`);
-  if (/view\s*:\s*['"]converter['"]/.test(source) && !manifestInfo.companion.includes('convert')) {
-    fail(`${entry.id}.js 返回 converter 视图，但 manifest.companion 未声明 convert`);
+  if (/view\s*:\s*['"](?:converter|upload)['"]/.test(source) && !manifestInfo.companion.length) {
+    fail(`${entry.id}.js 返回 converter/upload 视图，但 manifest.companion 为空`);
   }
 
   const secrets = [

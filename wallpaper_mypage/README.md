@@ -1,6 +1,6 @@
 # wallpaper_mypage · Wallpaper Engine 本地 Web 壁纸
 
-**Mypage（UI）** 的 Wallpaper Engine Web 壁纸工程。复用仓库根目录的 `static/` 主页，增加 Wallpaper Engine 属性、系统媒体长条双行歌词、音频可视化、桌面快捷方式 Dock、可收缩侧栏、多主页面、背景层、待机隐藏、壁纸库快速选择，以及自由桌面布局。
+**Mypage（UI）** 的 Wallpaper Engine Web 壁纸工程。复用仓库根目录的 `static/` 主页，增加 Wallpaper Engine 属性、系统媒体长条双行歌词、音频可视化、桌面应用卡片、可收缩侧栏、多主页面、背景层、待机隐藏、壁纸库快速选择，以及自由桌面布局。
 
 ## 构建
 

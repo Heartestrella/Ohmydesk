@@ -49,6 +49,7 @@ const PERMISSIONS = {
     apis: ['http'],
   },
   converter: { companion: ['convert'] },
+  shortcuts: { companion: ['shortcuts', 'launch'] },
 };
 
 const RISK_HIGH = new Set([

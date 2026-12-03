@@ -195,7 +195,7 @@
     wallpaperFormsReady: false,
     wpKeyboardEl: null,
     wpKeyboardTarget: null,
-    converterJobs: new Map(),
+    uploadJobs: new Map(),
     pluginLimit: 10,
     alarmFired: new Set(),
     alarmAudio: null,
@@ -2577,6 +2577,43 @@
     });
   }
 
+  // 桌面快捷方式从固定 Dock 迁移为标准 jsplugin 卡片。只在 Wallpaper
+  // Engine 宿主里自动补一次，普通浏览器/没有 companion 的页面不会多出空卡片。
+  function ensureShortcutsWidget() {
+    const host = state.wallpaperHost;
+    const shell = document.documentElement.classList.contains('we-wallpaper');
+    const preview = document.documentElement.classList.contains('we-browser-preview');
+    // 正常情况看 isWallpaper；CEF 若拿不到媒体监听函数，则用 bridge
+    // 注入的 we-wallpaper 外壳兜底，但普通浏览器预览绝不自动加卡片。
+    if (!host || (!host.isWallpaper && (!shell || preview))) return false;
+    const props = host.props || {};
+    if (props.shortcuts === false || props.shortcuts === 'false' || props.shortcuts === 0) return false;
+    const widgets = state.config?.widgets || [];
+    const exists = widgets.some((w) => w && w.type === 'jsplugin'
+      && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || '')));
+    if (exists) return false;
+    const entry = (state.store || []).find((p) => p && p.id === 'shortcuts');
+    if (!entry) return false;
+    widgets.push({
+      id: 'shortcuts-desktop',
+      type: 'jsplugin',
+      title: entry.name || '桌面应用',
+      size: 'large',
+      options: {
+        pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
+        pluginVersion: entry.version || '1.0.0',
+        runtime: 'worker',
+        timeout: 8000,
+        limit: 12,
+        refresh: 300,
+      },
+    });
+    state.config.schemaVersion = 2;
+    persistConfig();
+    return true;
+  }
+
   // =========================================================
   // 启动
   // =========================================================
@@ -2589,9 +2626,11 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.3';
+      state.version = '0.5.5';
+      await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
+      ensureShortcutsWidget();
       bindBackgroundVideoEvents();
       applyConfig();
       renderAll();
@@ -3136,6 +3175,9 @@
     document.documentElement.style.setProperty('--bg-opacity', String(bg.opacity));
     document.documentElement.style.setProperty('--bg-blur', `${bg.blur}px`);
     document.documentElement.style.setProperty('--bg-dim', String(bg.dim));
+    // blur(0px) 也会让 CEF 为整个背景层创建离屏滤镜，scene 每帧更新时
+    // 合成器会跟着全屏重绘。没有模糊需求时直接去掉 filter。
+    if (sceneBox) sceneBox.style.filter = Number(bg.blur) > 0 ? `blur(${bg.blur}px)` : 'none';
 
     if (bg.mode === 'scene') {
       cancelBackgroundRetry();
@@ -3512,6 +3554,7 @@
 
   function applyWallpaperHost(detail) {
     state.wallpaperHost = detail || null;
+    if (ensureShortcutsWidget() && document.documentElement.dataset.mypageBooted === '1') renderAll();
     applyTaskbarInset();
     applyComponentOpacity();
     applyBackground();
@@ -3703,10 +3746,13 @@
     const out = new Map();
     for (const w of widgets) {
       const d = defaultRect(w, cols);
+      const large = w.size === 'large' || w.size === 'full';
+      const minW = Math.min(cols, large ? 2 : 1);
+      const minH = large ? 4 : WIN_MIN_H;
       const ww = intOr(w.w, 0);
       const hh = intOr(w.h, 0);
-      const rw = clamp(ww > 0 ? ww : d.w, 1, cols);
-      const rh = clamp(hh >= WIN_MIN_H ? hh : d.h, WIN_MIN_H, 12);
+      const rw = clamp(ww > 0 ? Math.max(ww, minW) : d.w, minW, cols);
+      const rh = clamp(hh > 0 ? Math.max(hh, minH) : Math.max(d.h, minH), minH, 12);
       let x = intOr(w.x, 0);
       let y = intOr(w.y, 0);
       if (!free(x, y, rw, rh)) {
@@ -3774,6 +3820,15 @@
     grid.style.height = `${Math.max(320, Math.ceil(bottom + 24))}px`;
   }
 
+  function freeMinSize(w) {
+    // 自由布局下大卡片如果被旧版本保存成 200×109，插件内容会全被裁掉，
+    // 拖拽区也露不出来。按卡片尺寸给一个可用的下限，而不是只保底 200×96。
+    const size = String(w && w.size || 'medium');
+    if (size === 'large' || size === 'full') return { w: 340, h: 280 };
+    if (size === 'small') return { w: FREE_MIN_W, h: FREE_MIN_H };
+    return { w: 280, h: 170 };
+  }
+
   function applyFreeWindowLayout(cards) {
     const grid = $('#grid');
     if (!grid) return;
@@ -3788,8 +3843,11 @@
     cards.forEach((card) => {
       const w = widgets.find((item) => item.id === card.dataset.id);
       if (!w) return;
-      let fw = clamp(Number(w.fw) || 360, FREE_MIN_W, Math.max(FREE_MIN_W, width));
-      let fh = clamp(Number(w.fh) || 220, FREE_MIN_H, 4000);
+      const min = freeMinSize(w);
+      const minW = Math.max(FREE_MIN_W, min.w);
+      const minH = Math.max(FREE_MIN_H, min.h);
+      let fw = clamp(Number(w.fw) || Math.max(360, minW), minW, Math.max(minW, width));
+      let fh = clamp(Number(w.fh) || Math.max(220, minH), minH, 4000);
       let fx = Number(w.fx);
       let fy = Number(w.fy);
       if (!Number.isFinite(fx)) fx = 0;
@@ -4066,6 +4124,48 @@
     window.addEventListener('pointercancel', onUp);
   }
 
+  function startThresholdWindowMove(e, card, targetEl) {
+    if (e.button !== 0 || card.dataset.pinned === '1') return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let started = false;
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    const onUp = () => cleanup();
+    const onMove = (ev) => {
+      if (started) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+      started = true;
+      cleanup();
+      // 拖动已经成立时吞掉随后那次 click，避免松手又弹出文件选择框。
+      const swallowClick = (ce) => {
+        ce.preventDefault();
+        ce.stopPropagation();
+        targetEl.removeEventListener('click', swallowClick, true);
+      };
+      targetEl.addEventListener('click', swallowClick, true);
+      setTimeout(() => targetEl.removeEventListener('click', swallowClick, true), 600);
+      ev.preventDefault();
+      if (state.config?.layoutMode !== 'free') {
+        setLayoutMode('free');
+        toast('已切换为自由窗口布局，可拖动和缩放卡片');
+      }
+      startFreeWindowMove({
+        button: 0,
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        pointerId: ev.pointerId,
+        preventDefault: () => {},
+      }, card);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
   function startWindowMove(e, card) {
     if (e.button !== 0) return;
     if (card.dataset.pinned === '1') return;
@@ -4184,7 +4284,7 @@
       const handle = e.target.closest('.win-handle');
       const head = e.target.closest('.card-head');
       const body = e.target.closest('.card-body');
-      const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], video, audio, .pl-bar, .pd-seek, .plugin-convert-drop, iframe');
+      const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], video, audio, .pl-bar, .pd-seek, .plugin-upload-drop, .plugin-upload-select-btn, iframe');
       // 钉住的卡片只锁位置，不锁右键菜单；提示一次避免用户以为卡死。
       if (card.dataset.pinned === '1') {
         if (handle) toast('卡片已钉住：右键“取消钉住”后可缩放');
@@ -4201,6 +4301,22 @@
       if (head && !interactive) {
         e.stopPropagation();
         startWindowMove(e, card);
+        return;
+      }
+      // 上传区本身要响应点击选择文件，但用户也会直接抓住它拖卡片。
+      // 按下时先不抢点击，移动超过阈值才升级为窗口拖动。
+      const uploadDrop = e.target.closest('.plugin-upload-drop');
+      if (uploadDrop) {
+        e.stopPropagation();
+        startThresholdWindowMove(e, card, uploadDrop);
+        return;
+      }
+      // 标准 grid/list 插件的大图标本身就是按钮；按下后拖动超过阈值
+      // 仍然移动卡片，短按则交给 click 执行插件动作。
+      const listAction = e.target.closest('.plugin-list-item[data-plugin-action]');
+      if (listAction) {
+        e.stopPropagation();
+        startThresholdWindowMove(e, card, listAction);
         return;
       }
       // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
@@ -4562,6 +4678,7 @@
   }
 
   async function loadWidget(w, force = false) {
+    if (w.type === 'jsplugin') syncWidgetPluginVersion(w);
     const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
     if (!card) return;
     const body = $('[data-body]', card);
@@ -4572,7 +4689,7 @@
       body.innerHTML = renderByType(w, null);
       bindPlayers(body);
       bindPluginActions(body);
-      bindConverters(body, w);
+      bindPluginUploads(body, w);
       markCardOpenUrl(card, null, w);
       setDot(dot, 'ok');
       state.updatedAt = Date.now();
@@ -4586,7 +4703,7 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
-      bindConverters(body, w);
+      bindPluginUploads(body, w);
       markCardOpenUrl(card, data, w);
       setDot(dot, 'ok');
     } catch (err) {
@@ -4980,65 +5097,110 @@
       </div>`;
   }
 
-  function renderConverter(d, w) {
-    const endpoint = companionEndpoint('/convert');
-    const statusEndpoint = companionEndpoint('/convert/status');
-    const fileEndpoint = companionEndpoint('/convert/file');
+  // 标准 upload 视图：插件只返回文件上传描述，宿主统一负责拖拽/选择、
+  // 表单控件、companion 上传、进度轮询与下载。任何插件都能复用，不再为
+  // 某一个“格式转换”插件在 app.js 里写专用分支。
+  function pluginUploadConfig(d) {
+    const raw = d && d.upload && typeof d.upload === 'object' ? d.upload : {};
+    const formats = (Array.isArray(raw.formats) ? raw.formats : (Array.isArray(d && d.formats) ? d.formats : []))
+      .filter((f) => f && f.value)
+      .map((f) => ({ value: String(f.value), label: String(f.label || f.value) }));
+    const fallbackFormat = formats[0] ? formats[0].value : 'webm';
+    const wanted = String(raw.format || (d && d.format) || fallbackFormat);
+    const labels = raw.labels && typeof raw.labels === 'object' ? raw.labels : {};
+    return {
+      companion: String(raw.companion || 'convert'),
+      submitPath: String(raw.submitPath || '/convert'),
+      statusPath: String(raw.statusPath || '/convert/status'),
+      filePath: String(raw.filePath || '/convert/file'),
+      accept: String(raw.accept || 'video/*,audio/*,image/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.wmv,.flv,.ts,.mp3,.wav,.flac,.m4a,.ogg,.opus,.png,.jpg,.jpeg,.webp,.gif'),
+      maxBytes: Math.max(1, Number(raw.maxBytes) || 4 * 1024 * 1024 * 1024),
+      formats,
+      format: formats.some((f) => f.value === wanted) ? wanted : fallbackFormat,
+      crf: Number.isFinite(Number(raw.crf ?? (d && d.crf))) ? Number(raw.crf ?? (d && d.crf)) : 34,
+      gpu: raw.gpu !== false && (!d || d.gpu !== false),
+      labels: {
+        dropTitle: String(labels.dropTitle || '拖入文件，或点击选择'),
+        dropHint: String(labels.dropHint || '视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理'),
+        start: String(labels.start || '开始转换'),
+        reset: String(labels.reset || '重新选择'),
+        download: String(labels.download || '下载结果'),
+      },
+    };
+  }
+
+  function renderPluginUpload(d, w) {
+    const cfg = pluginUploadConfig(d);
+    const endpoint = companionEndpoint(cfg.submitPath);
+    const statusEndpoint = companionEndpoint(cfg.statusPath);
+    const fileEndpoint = companionEndpoint(cfg.filePath);
     if (!endpoint) {
-      return `<div class="converter-plugin"><div class="converter-empty"><b>还没有连接 companion</b><span>先在「设置 → 背景」或壁纸属性里填写 companion 地址（带 token），再刷新本页。</span></div></div>`;
+      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 companion</b><span>先在「设置 → 背景」或壁纸属性里填写 companion 地址（带 token），再刷新本页。</span></div></div>`;
     }
-    const formats = Array.isArray(d && d.formats) && d.formats.length
-      ? d.formats.filter((f) => f && f.value)
-      : [{ value: 'webm', label: 'WebM · VP9 / Opus' }];
-    const current = formats.some((f) => f.value === (d && d.format)) ? d.format : formats[0].value;
+    const formats = cfg.formats.length
+      ? cfg.formats
+      : [{ value: cfg.format, label: cfg.format }];
+    const current = cfg.format;
     const currentLabel = (formats.find((f) => f.value === current) || formats[0] || {}).label || current;
-    const crf = Number.isFinite(Number(d && d.crf)) ? Number(d.crf) : 34;
     return `
-      <div class="converter-plugin" data-converter
-        data-convert-endpoint="${esc(endpoint)}"
-        data-convert-status="${esc(statusEndpoint)}"
-        data-convert-file="${esc(fileEndpoint)}"
-        data-convert-crf="${crf}">
-        <div class="converter-drop" data-converter-drop tabindex="0" role="button" aria-label="拖入媒体文件">
-          <input type="file" data-converter-input hidden
-            accept="video/*,audio/*,image/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.wmv,.flv,.ts,.mp3,.wav,.flac,.m4a,.ogg,.opus,.png,.jpg,.jpeg,.webp,.gif">
-          <span class="converter-drop-icon">⇄</span>
-          <span class="converter-drop-title">拖入文件，或点击选择</span>
-          <span class="converter-drop-hint">视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理</span>
-          <span class="converter-file" data-converter-file-label>尚未选择文件</span>
+      <div class="plugin-upload" data-plugin-upload
+        data-upload-companion="${esc(cfg.companion)}"
+        data-upload-submit-url="${esc(endpoint)}"
+        data-upload-status-url="${esc(statusEndpoint)}"
+        data-upload-file-url="${esc(fileEndpoint)}"
+        data-upload-max="${esc(cfg.maxBytes)}"
+        data-upload-crf="${esc(cfg.crf)}">
+        <div class="plugin-upload-drop" data-upload-drop tabindex="0" role="button" aria-label="拖入媒体文件">
+          <input type="file" data-upload-input hidden accept="${esc(cfg.accept)}">
+          <span class="plugin-upload-drop-icon">⇄</span>
+          <span class="plugin-upload-drop-title">${esc(cfg.labels.dropTitle)}</span>
+          <span class="plugin-upload-drop-hint">${esc(cfg.labels.dropHint)}</span>
+          <span class="plugin-upload-file" data-upload-file-label>尚未选择文件</span>
         </div>
-        <div class="converter-row">
-          <div class="converter-field"><span>输出格式</span>
-            <div class="converter-select" data-converter-select>
-              <button type="button" class="converter-select-btn" data-converter-format-btn aria-haspopup="listbox" aria-expanded="false">
-                <span data-converter-format-text>${esc(currentLabel)}</span>
-                <svg class="converter-select-chevron" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>
+        <div class="plugin-upload-row">
+          <div class="plugin-upload-field"><span>输出格式</span>
+            <div class="plugin-upload-select" data-upload-select>
+              <button type="button" class="plugin-upload-select-btn" data-upload-format-btn aria-haspopup="listbox" aria-expanded="false">
+                <span data-upload-format-text>${esc(currentLabel)}</span>
+                <svg class="plugin-upload-select-chevron" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>
               </button>
-              <div class="converter-select-menu" data-converter-format-menu role="listbox" hidden>
-                ${formats.map((f) => `<button type="button" class="converter-select-option" role="option" aria-selected="${f.value === current ? 'true' : 'false'}" data-format-value="${esc(f.value)}">${esc(f.label || f.value)}</button>`).join('')}
+              <div class="plugin-upload-menu" data-upload-format-menu role="listbox" hidden>
+                ${formats.map((f) => `<button type="button" class="plugin-upload-option" role="option" aria-selected="${f.value === current ? 'true' : 'false'}" data-upload-value="${esc(f.value)}">${esc(f.label || f.value)}</button>`).join('')}
               </div>
             </div>
-            <input type="hidden" data-converter-format value="${esc(current)}">
+            <input type="hidden" data-upload-format value="${esc(current)}">
           </div>
-          <label class="converter-check"><input type="checkbox" data-converter-gpu ${d && d.gpu === false ? '' : 'checked'}><span>允许 GPU 编码</span></label>
+          <label class="plugin-upload-check"><input type="checkbox" data-upload-gpu ${cfg.gpu ? 'checked' : ''}><span>允许 GPU 编码</span></label>
         </div>
-        <div class="converter-actions">
-          <button type="button" class="btn primary" data-converter-start disabled>开始转换</button>
-          <button type="button" class="btn tiny" data-converter-reset hidden>重新选择</button>
-          <a class="btn tiny converter-download" data-converter-download hidden target="_blank" rel="noopener noreferrer">下载结果</a>
+        <div class="plugin-upload-actions">
+          <button type="button" class="btn primary" data-upload-start disabled>${esc(cfg.labels.start)}</button>
+          <button type="button" class="btn tiny" data-upload-reset hidden>${esc(cfg.labels.reset)}</button>
+          <a class="btn tiny plugin-upload-download" data-upload-download hidden target="_blank" rel="noopener noreferrer">${esc(cfg.labels.download)}</a>
         </div>
-        <div class="converter-progress" data-converter-progress hidden><i data-converter-bar style="width:0%"></i></div>
-        <div class="converter-status" data-converter-status>等待选择文件</div>
+        <div class="plugin-upload-progress" data-upload-progress hidden><i data-upload-bar style="width:0%"></i></div>
+        <div class="plugin-upload-status" data-upload-status>等待选择文件</div>
       </div>`;
+  }
+
+  function pluginListIcon(raw) {
+    const url = String(raw || '').trim();
+    if (!url) return '';
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(url)) return url;
+    if (/^https?:\/\//i.test(url) && !/\.svg(?:[?#]|$)/i.test(url)) return url;
+    return '';
   }
 
   function renderPlugin(d, w) {
     if (!d) return '';
-    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html', 'converter'].includes(d.view)
+    const view = ['kv', 'chart', 'table', 'list', 'text', 'raw', 'audio', 'html', 'upload', 'converter'].includes(d.view)
       ? d.view
-      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : d.converter ? 'converter' : d.html ? 'html' : d.text ? 'text' : 'raw');
+      : (d.values ? 'kv' : d.series ? 'chart' : d.rows ? 'table' : d.items ? 'list' : d.tracks ? 'audio' : (d.upload || d.formats || d.converter) ? 'upload' : d.html ? 'html' : d.text ? 'text' : 'raw');
     const foot = pluginActionsBar(d) + pluginFoot(d);
-    if (view === 'converter') return renderConverter(d, w) + foot;
+    if (view === 'upload' || view === 'converter') {
+      // 兼容旧版已缓存的 converter 结果；新插件统一返回 view: 'upload'。
+      const data = view === 'converter' && !d.upload ? { ...d, upload: d } : d;
+      return renderPluginUpload(data, w) + foot;
+    }
     if (view === 'kv') {
       let vals = Array.isArray(d.values) ? d.values : [];
       if (!vals.length) {
@@ -5090,20 +5252,28 @@
               <div class="kv-value">${esc(v.value)}<span class="kv-unit">${esc(v.unit || '')}</span></div>
             </div>`).join('')}</div>`
         : '';
+      const grid = d.layout === 'grid';
       return `${kvHtml}
-        <div class="plugin-list">
+        <div class="plugin-list${grid ? ' is-grid' : ''}">
           ${items.map((it) => {
             const title = typeof it === 'string' ? it : it.title;
             const meta = typeof it === 'string' ? '' : (it.meta || it.subtitle || '');
             const href = typeof it === 'object' && it && /^(https?:|\/)/i.test(String(it.url || '')) ? it.url : '';
+            const iconUrl = typeof it === 'object' && it ? pluginListIcon(it.icon) : '';
             const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
+            const one = (typeof it === 'object' && it && it.action && it.action.key) ? it.action : null;
             const actHtml = acts.length
               ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
               : '';
-            const body = `<span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${actHtml}`;
+            const iconHtml = iconUrl ? `<span class="plugin-list-icon"><img src="${esc(iconUrl)}" alt="" loading="lazy" draggable="false"></span>` : '';
+            const body = `${iconHtml}<span class="plugin-list-body"><span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${one ? '' : actHtml}</span>`;
+            const cls = `plugin-list-item${grid ? ' is-grid' : ''}${iconUrl ? ' has-icon' : ''}`;
+            if (one) {
+              return `<button type="button" class="${cls}" data-plugin-action="${esc(one.key)}" data-plugin-target="${esc(it.id ?? '')}" title="${esc(meta || title || '')}">${body}</button>`;
+            }
             return (href && !acts.length)
-              ? `<a class="plugin-list-item" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
-              : `<div class="plugin-list-item">${body}</div>`;
+              ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
+              : `<div class="${cls}">${body}</div>`;
           }).join('')}
         </div>${foot}`;
     }
@@ -5156,7 +5326,7 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
-      bindConverters(body, w);
+      bindPluginUploads(body, w);
     } catch (err) {
       toast(err.message || '操作失败', 'err');
     } finally {
@@ -5164,7 +5334,7 @@
     }
   }
 
-  function converterBytes(n) {
+  function uploadBytes(n) {
     const v = Number(n) || 0;
     if (v < 1024) return `${v} B`;
     if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
@@ -5172,10 +5342,20 @@
     return `${(v / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
-  function converterSetStatus(box, progress, text, isError) {
-    const wrap = $('[data-converter-progress]', box);
-    const bar = $('[data-converter-bar]', box);
-    const status = $('[data-converter-status]', box);
+  function uploadConfigFromBox(box) {
+    return {
+      companion: box.dataset.uploadCompanion || 'convert',
+      status: box.dataset.uploadStatusUrl || '',
+      file: box.dataset.uploadFileUrl || '',
+      maxBytes: Number(box.dataset.uploadMax) || 0,
+      crf: Number(box.dataset.uploadCrf) || 34,
+    };
+  }
+
+  function uploadSetStatus(box, progress, text, isError) {
+    const wrap = $('[data-upload-progress]', box);
+    const bar = $('[data-upload-bar]', box);
+    const status = $('[data-upload-status]', box);
     if (wrap) wrap.hidden = false;
     if (bar) bar.style.width = `${Math.max(0, Math.min(100, progress * 100)).toFixed(1)}%`;
     if (status) {
@@ -5185,37 +5365,41 @@
     }
   }
 
-  function converterPick(box, file) {
+  function uploadPick(box, file) {
     if (!box || !file) return;
-    box._converterFile = file;
-    const label = $('[data-converter-file-label]', box);
-    if (label) label.textContent = `${file.name} · ${converterBytes(file.size)}`;
-    const start = $('[data-converter-start]', box);
+    const cfg = uploadConfigFromBox(box);
+    if (cfg.maxBytes && Number(file.size) > cfg.maxBytes) {
+      uploadSetStatus(box, 0, `文件超过上限 ${uploadBytes(cfg.maxBytes)}`, true);
+      return;
+    }
+    box._uploadFile = file;
+    const label = $('[data-upload-file-label]', box);
+    if (label) label.textContent = `${file.name} · ${uploadBytes(file.size)}`;
+    const start = $('[data-upload-start]', box);
     if (start) start.disabled = false;
-    const reset = $('[data-converter-reset]', box);
+    const reset = $('[data-upload-reset]', box);
     if (reset) reset.hidden = false;
-    const download = $('[data-converter-download]', box);
+    const download = $('[data-upload-download]', box);
     if (download) download.hidden = true;
-    converterSetStatus(box, 0, '已选择文件，点击开始转换');
+    uploadSetStatus(box, 0, '已选择文件，点击开始转换');
   }
 
-  function bindConverters(root, w) {
-    root.querySelectorAll('[data-converter]').forEach((box) => {
-      if (box.dataset.converterBound === '1') return;
-      box.dataset.converterBound = '1';
-      const drop = $('[data-converter-drop]', box);
-      const input = $('[data-converter-input]', box);
-      const start = $('[data-converter-start]', box);
-      const reset = $('[data-converter-reset]', box);
-      const download = $('[data-converter-download]', box);
-      const formatInput = $('[data-converter-format]', box);
-      const formatBtn = $('[data-converter-format-btn]', box);
-      const formatMenu = $('[data-converter-format-menu]', box);
-      const formatText = $('[data-converter-format-text]', box);
+  function bindPluginUploads(root, w) {
+    root.querySelectorAll('[data-plugin-upload]').forEach((box) => {
+      if (box.dataset.uploadBound === '1') return;
+      box.dataset.uploadBound = '1';
+      const drop = $('[data-upload-drop]', box);
+      const input = $('[data-upload-input]', box);
+      const start = $('[data-upload-start]', box);
+      const reset = $('[data-upload-reset]', box);
+      const formatInput = $('[data-upload-format]', box);
+      const formatBtn = $('[data-upload-format-btn]', box);
+      const formatMenu = $('[data-upload-format-menu]', box);
+      const formatText = $('[data-upload-format-text]', box);
       if (!drop || !input || !start) return;
 
-      // Wallpaper Engine 的 CEF 在壁纸层渲染原生 <select> 会卡死主线程；
-      // 这里用按钮 + 列表模拟下拉，不创建原生 select。
+      // 壁纸 CEF 原生 <select> 会卡渲染线程；标准 upload 视图统一使用
+      // 按钮 + 列表下拉，插件不再各自造一套。
       const closeFormatMenu = () => {
         if (!formatMenu) return;
         formatMenu.hidden = true;
@@ -5223,9 +5407,9 @@
       };
       const chooseFormat = (option) => {
         if (!option || !formatInput) return;
-        formatInput.value = option.dataset.formatValue || '';
+        formatInput.value = option.dataset.uploadValue || '';
         if (formatText) formatText.textContent = (option.textContent || '').trim();
-        if (formatMenu) formatMenu.querySelectorAll('[data-format-value]').forEach((item) => {
+        if (formatMenu) formatMenu.querySelectorAll('[data-upload-value]').forEach((item) => {
           item.setAttribute('aria-selected', item === option ? 'true' : 'false');
         });
         closeFormatMenu();
@@ -5244,7 +5428,7 @@
           if (selected) selected.focus();
         });
         formatMenu.addEventListener('click', (event) => {
-          const option = event.target.closest('[data-format-value]');
+          const option = event.target.closest('[data-upload-value]');
           if (!option) return;
           event.preventDefault();
           chooseFormat(option);
@@ -5255,8 +5439,8 @@
           closeFormatMenu();
           formatBtn.focus();
         });
-        if (!box._converterDocBound) {
-          box._converterDocBound = true;
+        if (!box._uploadDocBound) {
+          box._uploadDocBound = true;
           document.addEventListener('click', (event) => {
             if (!box.isConnected) return;
             if (box.contains(event.target)) return;
@@ -5276,7 +5460,7 @@
           input.click();
         }
       });
-      input.addEventListener('change', () => converterPick(box, input.files && input.files[0]));
+      input.addEventListener('change', () => uploadPick(box, input.files && input.files[0]));
       ['dragenter', 'dragover'].forEach((name) => drop.addEventListener(name, (e) => {
         stop(e);
         drop.classList.add('over');
@@ -5289,18 +5473,19 @@
         stop(e);
         drop.classList.remove('over');
         const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) converterPick(box, file);
+        if (file) uploadPick(box, file);
       });
-      start.addEventListener('click', () => startConverter(box, w));
+      start.addEventListener('click', () => startPluginUpload(box, w));
       if (reset) reset.addEventListener('click', () => {
-        box._converterFile = null;
+        box._uploadFile = null;
         input.value = '';
         start.disabled = true;
         reset.hidden = true;
+        const download = $('[data-upload-download]', box);
         if (download) download.hidden = true;
-        const label = $('[data-converter-file-label]', box);
+        const label = $('[data-upload-file-label]', box);
         if (label) label.textContent = '尚未选择文件';
-        converterSetStatus(box, 0, '等待选择文件');
+        uploadSetStatus(box, 0, '等待选择文件');
       });
     });
   }
@@ -5315,31 +5500,32 @@
     return manifest;
   }
 
-  async function startConverter(box, w) {
-    const file = box && box._converterFile;
-    if (!file) {
+  async function startPluginUpload(box, w) {
+    const file = box && box._uploadFile;
+    const cfg = box ? uploadConfigFromBox(box) : null;
+    if (!file || !cfg) {
       toast('先选择要转换的文件', 'err');
       return;
     }
     try {
-      await assertWidgetCompanion(w, 'convert');
+      await assertWidgetCompanion(w, cfg.companion);
     } catch (err) {
-      toast(err.message || 'manifest 未授权格式转换', 'err');
+      toast(err.message || 'manifest 未授权该上传任务', 'err');
       return;
     }
-    const start = $('[data-converter-start]', box);
-    const reset = $('[data-converter-reset]', box);
-    const download = $('[data-converter-download]', box);
-    const format = ($('[data-converter-format]', box) || {}).value || 'webm';
-    const gpu = Boolean(($('[data-converter-gpu]', box) || {}).checked);
-    const crf = Number(box.dataset.convertCrf) || 34;
-    const prev = state.converterJobs.get(w.id);
+    const start = $('[data-upload-start]', box);
+    const reset = $('[data-upload-reset]', box);
+    const download = $('[data-upload-download]', box);
+    const format = ($('[data-upload-format]', box) || {}).value || 'webm';
+    const gpu = Boolean(($('[data-upload-gpu]', box) || {}).checked);
+    const crf = cfg.crf;
+    const prev = state.uploadJobs.get(w.id);
     if (prev) clearInterval(prev.timer);
-    state.converterJobs.delete(w.id);
+    state.uploadJobs.delete(w.id);
     if (start) start.disabled = true;
     if (reset) reset.hidden = true;
     if (download) download.hidden = true;
-    converterSetStatus(box, 0.01, '正在上传…');
+    uploadSetStatus(box, 0.01, '正在上传…');
 
     const form = new FormData();
     form.append('file', file, file.name);
@@ -5347,14 +5533,15 @@
     form.append('crf', String(crf));
     form.append('gpu', gpu ? '1' : '0');
 
+    const endpoint = box.dataset.uploadSubmitUrl;
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', box.dataset.convertEndpoint, true);
+    xhr.open('POST', endpoint, true);
     xhr.upload.onprogress = (e) => {
       if (!e.lengthComputable || !e.total) return;
-      converterSetStatus(box, 0.02 + (e.loaded / e.total) * 0.28, `正在上传 ${Math.round((e.loaded / e.total) * 100)}%`);
+      uploadSetStatus(box, 0.02 + (e.loaded / e.total) * 0.28, `正在上传 ${Math.round((e.loaded / e.total) * 100)}%`);
     };
     xhr.onerror = () => {
-      converterSetStatus(box, 0, '上传失败：companion 没有响应', true);
+      uploadSetStatus(box, 0, '上传失败：companion 没有响应', true);
       if (start) start.disabled = false;
     };
     xhr.onload = () => {
@@ -5362,28 +5549,29 @@
       try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) { /* ignore */ }
       if (xhr.status < 200 || xhr.status >= 300 || !data || !data.id) {
         const msg = (data && (data.error || data.message)) || `上传失败（HTTP ${xhr.status}）`;
-        converterSetStatus(box, 0, msg, true);
+        uploadSetStatus(box, 0, msg, true);
         if (start) start.disabled = false;
         return;
       }
-      converterSetStatus(box, 0.3, '已上传，ffmpeg 正在处理…');
-      pollConverter(box, w, data.id);
+      uploadSetStatus(box, 0.3, '已上传，ffmpeg 正在处理…');
+      pollPluginUpload(box, w, data.id, cfg);
     };
     xhr.send(form);
   }
 
-  function pollConverter(box, w, id) {
-    const statusUrl = new URL(box.dataset.convertStatus);
+  function pollPluginUpload(box, w, id, cfg) {
+    if (!cfg.status || !cfg.file) return;
+    const statusUrl = new URL(cfg.status);
     statusUrl.searchParams.set('id', id);
-    const fileUrl = new URL(box.dataset.convertFile);
+    const fileUrl = new URL(cfg.file);
     fileUrl.searchParams.set('id', id);
     let ticking = false;
     const tick = async () => {
       if (!document.body.contains(box)) {
-        const cur = state.converterJobs.get(w.id);
+        const cur = state.uploadJobs.get(w.id);
         if (cur && cur.id === id) {
           clearInterval(cur.timer);
-          state.converterJobs.delete(w.id);
+          state.uploadJobs.delete(w.id);
         }
         return;
       }
@@ -5394,13 +5582,13 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `状态查询失败（HTTP ${res.status}）`);
         if (data.state === 'done') {
-          const cur = state.converterJobs.get(w.id);
+          const cur = state.uploadJobs.get(w.id);
           if (cur && cur.id === id) clearInterval(cur.timer);
-          state.converterJobs.delete(w.id);
-          converterSetStatus(box, 1, `完成 · ${data.filename || ''}`, false);
-          const start = $('[data-converter-start]', box);
-          const reset = $('[data-converter-reset]', box);
-          const download = $('[data-converter-download]', box);
+          state.uploadJobs.delete(w.id);
+          uploadSetStatus(box, 1, `完成 · ${data.filename || ''}`, false);
+          const start = $('[data-upload-start]', box);
+          const reset = $('[data-upload-reset]', box);
+          const download = $('[data-upload-download]', box);
           if (start) start.disabled = false;
           if (reset) reset.hidden = false;
           if (download) {
@@ -5411,29 +5599,29 @@
           return;
         }
         if (data.state === 'error') {
-          const cur = state.converterJobs.get(w.id);
+          const cur = state.uploadJobs.get(w.id);
           if (cur && cur.id === id) clearInterval(cur.timer);
-          state.converterJobs.delete(w.id);
-          converterSetStatus(box, 0, data.error || '转换失败', true);
-          const start = $('[data-converter-start]', box);
+          state.uploadJobs.delete(w.id);
+          uploadSetStatus(box, 0, data.error || '转换失败', true);
+          const start = $('[data-upload-start]', box);
           if (start) start.disabled = false;
           return;
         }
         const p = Number(data.progress) || 0;
-        converterSetStatus(box, 0.3 + p * 0.7, `${data.stage || '正在转换'} ${Math.round(p * 100)}%`);
+        uploadSetStatus(box, 0.3 + p * 0.7, `${data.stage || '正在转换'} ${Math.round(p * 100)}%`);
       } catch (err) {
-        const cur = state.converterJobs.get(w.id);
+        const cur = state.uploadJobs.get(w.id);
         if (cur && cur.id === id) clearInterval(cur.timer);
-        state.converterJobs.delete(w.id);
-        converterSetStatus(box, 0, err.message || '转换状态查询失败', true);
-        const start = $('[data-converter-start]', box);
+        state.uploadJobs.delete(w.id);
+        uploadSetStatus(box, 0, err.message || '转换状态查询失败', true);
+        const start = $('[data-upload-start]', box);
         if (start) start.disabled = false;
       } finally {
         ticking = false;
       }
     };
     const timer = setInterval(tick, 800);
-    state.converterJobs.set(w.id, { timer, id, box });
+    state.uploadJobs.set(w.id, { timer, id, box });
     tick();
   }
 
@@ -6754,13 +6942,36 @@
   function versionedPluginUrl(url, version) {
     const raw = String(url || '').trim();
     if (!raw || !version) return raw;
-    return `${raw}${raw.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
+    // 覆盖旧的 v 参数，避免多次升级后 URL 里堆一串 v=1.0.0&v=1.1.0。
+    const base = raw.replace(/([?&])v=[^&]*/i, '$1').replace(/[?&]$/, '');
+    return `${base}${base.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
   }
 
   function installedPluginWidgets(entry) {
     if (!entry || !state.config) return [];
     const key = pluginKey(entry.url);
     return (state.config.widgets || []).filter((w) => w.type === 'jsplugin' && pluginKey(w.options?.pluginUrl) === key);
+  }
+
+  // 官方插件升级后，已安装卡片也要跟着换 URL 版本，否则 CEF 会继续命中
+  // 旧插件代码的缓存（converter 从 1.0.0 升到 1.1.0 时必须自动生效）。
+  function syncWidgetPluginVersion(w) {
+    if (!w || w.type !== 'jsplugin' || !state.config) return;
+    const key = pluginKey(w.options?.pluginUrl);
+    if (!key) return;
+    const list = Array.isArray(state.pluginList) && state.pluginList.length
+      ? state.pluginList
+      : (Array.isArray(state.store) && state.store.length ? state.store : BUILTIN_PLUGINS);
+    const entry = list.find((item) => pluginKey(item.url) === key);
+    if (!entry) return;
+    const next = pluginVersionOf(entry);
+    const current = String(w.options?.pluginVersion || '');
+    if (current === next && String(w.options?.pluginUrl || '').includes(`v=${encodeURIComponent(next)}`)) return;
+    w.options = w.options || {};
+    w.options.pluginUrl = versionedPluginUrl(entry.url, next);
+    w.options.pluginVersion = next;
+    if (entry.manifestUrl) w.options.manifestUrl = entry.manifestUrl;
+    Promise.resolve(saveConfig({ silent: true })).catch(() => { /* ignore */ });
   }
 
   const PLUGIN_PAGE_SIZE = 10;

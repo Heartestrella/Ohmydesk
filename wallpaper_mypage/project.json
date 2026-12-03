@@ -77,7 +77,7 @@
       "shortcuts": {
         "index": 9,
         "order": 109,
-        "text": "显示桌面快捷方式 Dock",
+        "text": "显示桌面应用卡片",
         "type": "bool",
         "value": true
       },

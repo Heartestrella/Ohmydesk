@@ -1108,6 +1108,8 @@
 
   async function loadShortcuts() {
     const dock = document.getElementById('we-dock');
+    // 桌面快捷方式已经迁移到标准 jsplugin 卡片；旧 Dock 不再创建/
+    // 请求 companion，避免同一份快捷方式在壁纸上出现两次。
     if (!dock || state.shortcutsLoading) return;
     const url = shortcutsEndpoint('/shortcuts');
     if (!url) {
@@ -1249,21 +1251,7 @@
       document.body.appendChild(np);
     }
 
-    if (!document.getElementById('we-dock')) {
-      const dock = document.createElement('aside');
-      dock.id = 'we-dock';
-      dock.className = 'we-dock';
-      dock.hidden = true;
-      dock.innerHTML = `
-        <div class="we-dock-head">
-          <span>桌面</span>
-          <button type="button" class="we-dock-refresh" title="刷新快捷方式">${uiIcon('refresh')}</button>
-        </div>
-        <div class="we-dock-list"></div>
-        <div class="we-dock-note"></div>`;
-      dock.querySelector('.we-dock-refresh')?.addEventListener('click', () => loadShortcuts());
-      document.body.appendChild(dock);
-    }
+    // 旧 #we-dock 已移除：快捷方式现在由 plugins/shortcuts.js 卡片渲染。
   }
 
   function init() {
@@ -1281,14 +1269,14 @@
     window.addEventListener('gh:lyrics-config', (event) => applyLyricsView(event.detail));
     renderNowPlaying();
     renderDock();
+    // 先标记预览环境再 emitHost：app.js 收到 host 事件时会据此决定
+    // 是否自动补“桌面应用”标准插件，普通浏览器不能补。
+    const browserPreview = !isWallpaperEngine();
+    if (browserPreview) root.classList.add('we-browser-preview');
     emitHost();
     window.setInterval(renderLyricsPreview, 250);
     window.setInterval(emitHost, 2000);
-    // 普通浏览器不会触发 applyUserProperties 给一个可调试的默认值 
-    if (!isWallpaperEngine()) {
-      root.classList.add('we-browser-preview');
-      loadShortcuts();
-    }
+    if (browserPreview) loadShortcuts();
   }
 
   // Wallpaper Engine 的媒体事件可能在 DOMContentLoaded 前就到达 

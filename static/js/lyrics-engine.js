@@ -79,8 +79,11 @@
       seen.add(key);
       out.push(v);
     };
-    add(raw);
+    // 先查清洗后的标题：SMTC / 网页标题经常带 “(Official Video)” 等后缀，
+    // LRCLIB 对带后缀的 track_name 基本是 0 命中。旧顺序把清洗版排在
+    // 第二条之后，代理模式只查 2 条时正好永远查不到它。
     add(cleaned);
+    add(raw);
     // SMTC 常见 "Artist - Song" / "Song - Artist"：两种解释都试一次，
     // 由歌手和时长评分决定哪个是真的，不在这里硬猜。
     if (!artist && /\s[-—|]\s/.test(raw)) {
@@ -329,7 +332,7 @@
     const sources = proxy ? ['proxy', 'direct'] : ['direct'];
     outer:
     for (const source of sources) {
-      const limit = source === 'proxy' ? Math.min(2, queries.length) : (proxy ? Math.min(2, queries.length) : Math.min(3, queries.length));
+      const limit = Math.min(4, queries.length);
       for (const query of queries.slice(0, limit)) {
         await runQuery(query, source);
         if (highConfidence()) break outer;
