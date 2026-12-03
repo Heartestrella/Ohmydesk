@@ -1,4 +1,4 @@
-<#
+﻿<#
   wallpaper_mypage wallpaper installer
   把当前目录的 Web 壁纸项目复制到 Wallpaper Engine 的 myprojects 目录，
   可选启动快捷方式 companion，并调用 wallpaper32/64.exe 打开壁纸。

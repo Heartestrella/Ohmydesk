@@ -1,4 +1,4 @@
-<#
+﻿<#
   wallpaper_mypage 0.5.5 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
