@@ -2602,7 +2602,7 @@
       options: {
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
-        pluginVersion: entry.version || '1.0.0',
+        pluginVersion: entry.version || '1.1.0',
         runtime: 'worker',
         timeout: 8000,
         limit: 12,
@@ -2626,7 +2626,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.5';
+      state.version = '0.5.6';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
@@ -4332,6 +4332,9 @@
       if (document.documentElement.dataset.windows !== 'on') return;
       const card = e.target.closest('.card');
       if (!card) return;
+      // 标准插件声明 data-plugin-activate="double" 的图标，双击由插件动作处理；
+      // 不能被“双击打开卡片/编辑”的默认逻辑吃掉。
+      if (e.target.closest('.plugin-list-item[data-plugin-activate="double"]')) return;
       if (e.target.closest('a[href], button, input, select, textarea, .win-handle')) return;
       openCardTarget(card, e);
     }, true);
@@ -4647,6 +4650,10 @@
     el.style.setProperty('--card-i', String(state.config?.widgets?.indexOf(w) ?? 0));
     el.dataset.id = w.id;
     el.dataset.type = w.type;
+    // 桌面应用是常驻窗口式卡片，悬停时不要像普通内容卡一样整体上浮。
+    if (w.type === 'jsplugin' && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || ''))) {
+      el.classList.add('card-shortcuts');
+    }
     el.innerHTML = `
       <header class="card-head">
         <span class="card-title">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
@@ -5262,6 +5269,7 @@
             const iconUrl = typeof it === 'object' && it ? pluginListIcon(it.icon) : '';
             const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
             const one = (typeof it === 'object' && it && it.action && it.action.key) ? it.action : null;
+            const double = !!(one && (one.activate === 'double' || one.doubleClick === true));
             const actHtml = acts.length
               ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
               : '';
@@ -5269,7 +5277,7 @@
             const body = `${iconHtml}<span class="plugin-list-body"><span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${one ? '' : actHtml}</span>`;
             const cls = `plugin-list-item${grid ? ' is-grid' : ''}${iconUrl ? ' has-icon' : ''}`;
             if (one) {
-              return `<button type="button" class="${cls}" data-plugin-action="${esc(one.key)}" data-plugin-target="${esc(it.id ?? '')}" title="${esc(meta || title || '')}">${body}</button>`;
+              return `<button type="button" class="${cls}" data-plugin-action="${esc(one.key)}" data-plugin-target="${esc(it.id ?? '')}" data-plugin-activate="${double ? 'double' : ''}" title="${esc(double ? '双击打开 ' + (title || '') : (meta || title || ''))}">${body}</button>`;
             }
             return (href && !acts.length)
               ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
@@ -5299,14 +5307,30 @@
   }
 
   function bindPluginActions(root) {
-    root.addEventListener('click', (e) => {
+    if (root.dataset.pluginActionsBound === '1') return;
+    root.dataset.pluginActionsBound = '1';
+    const actionButton = (e) => {
       const btn = e.target.closest('[data-plugin-action]');
-      if (!btn || !root.contains(btn)) return;
-      e.preventDefault();
+      return btn && root.contains(btn) ? btn : null;
+    };
+    const run = (btn) => {
       const card = root.closest('.card');
       const id = card && card.dataset.id;
       if (!id) return;
       runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '');
+    };
+    root.addEventListener('click', (e) => {
+      const btn = actionButton(e);
+      if (!btn || btn.dataset.pluginActivate === 'double') return;
+      e.preventDefault();
+      run(btn);
+    });
+    root.addEventListener('dblclick', (e) => {
+      const btn = actionButton(e);
+      if (!btn || btn.dataset.pluginActivate !== 'double') return;
+      e.preventDefault();
+      e.stopPropagation();
+      run(btn);
     });
   }
 

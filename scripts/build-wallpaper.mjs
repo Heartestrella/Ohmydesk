@@ -52,7 +52,7 @@ function writeInstallGuide() {
 3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
 4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 发送 Windows 媒体键；需要 companion 在运行。
 5. 壁纸设置里不能输入文字时，点右下角「键盘输入」使用屏幕键盘；粘贴按钮优先通过 companion 读取剪贴板，浏览器剪贴板只做回退。
-6. 不想用桌面 Dock 时，把「显示桌面快捷方式 Dock」关掉；媒体控制仍可使用。
+6. 不想显示桌面应用卡片时，把「显示桌面应用卡片」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
 8. 0.4.6 起，更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后最小化拉起 companion；不想自启可运行：

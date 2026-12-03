@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.5"
+const version = "0.5.6"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -43,7 +43,7 @@ type Shortcut struct {
 	Source     string `json:"source,omitempty"`
 	Kind       string `json:"kind,omitempty"`
 	Icon       string `json:"icon,omitempty"` // data:image/png;base64,...
-	Path       string `json:"-"`              // 仅服务端用于启动，不返回给页面
+	Path       string `json:"path,omitempty"` // 服务端启动用；HTTP 响应会清空，不暴露本机路径
 }
 
 type Snapshot struct {
@@ -416,6 +416,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// publicShortcuts 复制一份返回给页面的快捷方式，清空仅服务端使用的真实路径。
+// Path 必须能从 list-shortcuts.ps1 的 JSON 反序列化出来，否则 /launch 找不到目标；
+// 但它不能出现在 /shortcuts 响应里。
+func publicShortcuts(items []Shortcut) []Shortcut {
+	out := make([]Shortcut, len(items))
+	copy(out, items)
+	for i := range out {
+		out[i].Path = ""
+	}
+	return out
+}
 func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 	if !s.checkToken(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
@@ -430,9 +441,7 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	out := s.snapshot
 	s.mu.RUnlock()
-	if out.Items == nil {
-		out.Items = []Shortcut{}
-	}
+	out.Items = publicShortcuts(out.Items)
 	writeJSON(w, http.StatusOK, out)
 }
 

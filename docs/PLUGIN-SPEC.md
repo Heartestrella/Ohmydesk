@@ -101,12 +101,12 @@ return {
     title: 'Visual Studio Code',
     meta: 'C:\\Program Files\\...',
     icon: 'data:image/png;base64,...',  // 只接受 data:image/png|jpeg|webp|gif 或 http(s)
-    action: { key: 'launch', label: '打开' }, // 单项动作；也兼容 actions 数组
+    action: { key: 'launch', label: '双击打开', activate: 'double' }, // 单项动作；也兼容 actions 数组
   }],
 };
 ```
 
-单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，页面仍由 `style.css` 统一控制尺寸。
+单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。`action.activate: 'double'` 表示双击才触发，适配桌面图标习惯；省略时单击触发。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，页面仍由 `style.css` 统一控制尺寸。
 
 ## 运行时不变量
 

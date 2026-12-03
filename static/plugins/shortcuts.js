@@ -4,9 +4,9 @@ export const manifest = {
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "wallpaper_mypage",
-  "description": "读取 Windows 桌面快捷方式，点图标直接启动应用；标准列表插件，可拖动缩放",
+  "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
   "entry": "./plugins/shortcuts.js",
   "cors": [],
   "apis": [],
@@ -87,7 +87,7 @@ export default {
           title: item.name,
           meta,
           icon: item.icon || '',
-          action: { key: 'launch', label: '打开' },
+          action: { key: 'launch', label: '双击打开', activate: 'double' },
         };
       });
 
