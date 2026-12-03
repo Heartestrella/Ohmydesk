@@ -183,6 +183,7 @@
     bgVideoRetryAttempts: 0,
     scenePlayer: null,
     sceneKey: '',
+    sceneError: '',
     hostRefreshTimer: 0,
     library: null,
     idleTimer: 0,
@@ -764,6 +765,15 @@
       out.background.libraryKind = 'scene';
       out.background.scene = nativeScene;
       out.background.url = '';
+    } else if (out.background.source === 'library' && out.background.libraryKind === 'scene' && !nativeScene) {
+      // 0.5.7 曾把无法内嵌的 Scene 回退成 preview 封面；0.5.9 起
+      // 不再把 preview 当作可见背景，旧配置直接回到默认主题。
+      out.background.mode = 'theme';
+      out.background.url = '';
+      out.background.libraryKind = '';
+      out.background.libraryId = '';
+      out.background.libraryTitle = '';
+      out.background.libraryNote = '';
     }
     out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
     out.layoutMode = out.layoutMode === 'free' ? 'free' : 'grid';
@@ -2626,7 +2636,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.8';
+      state.version = '0.5.9';
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
@@ -3187,6 +3197,7 @@
       media.hidden = true;
       media.style.backgroundImage = '';
       state.bgVideoUrl = '';
+      state.sceneError = '';
       if (sceneBox) {
         sceneBox.hidden = false;
         const sceneId = bg.scene === 'earth' ? 'earth' : 'blackhole';
@@ -3196,21 +3207,28 @@
           state.sceneKey = sceneId;
           sceneBox.innerHTML = '';
           try {
-            state.scenePlayer = window.MypageScene?.create(sceneBox, sceneId, {
+            if (!window.MypageScene?.create) throw new Error('Scene 运行时未加载');
+            state.scenePlayer = window.MypageScene.create(sceneBox, sceneId, {
               baseUrl: `./scene/${sceneId}/`,
               audio: bg.sceneAudio,
             }) || null;
+            if (!state.scenePlayer) throw new Error('Scene 运行时未返回播放器');
           } catch (err) {
-            sceneBox.innerHTML = `<div class="scene-error">Scene 初始化失败：${String(err?.message || err)}</div>`;
+            const message = `Scene 初始化失败：${String(err?.message || err)}`;
+            state.sceneError = message;
+            sceneBox.innerHTML = `<div class="scene-error">${esc(message)}</div>`;
             state.scenePlayer = null;
           }
         }
-        state.scenePlayer?.setPaused(paused);
-        state.scenePlayer?.setAudioEnabled?.(bg.sceneAudio && !paused);
+        if (!state.sceneError) {
+          state.scenePlayer?.setPaused(paused);
+          state.scenePlayer?.setAudioEnabled?.(bg.sceneAudio && !paused);
+        }
       }
-      return;
+      return state.sceneError;
     }
 
+    state.sceneError = '';
     if (sceneBox) sceneBox.hidden = true;
     if (state.scenePlayer) {
       try { state.scenePlayer.dispose(); } catch (_) { /* ignore */ }
@@ -3309,21 +3327,31 @@
     } else if (!items.length) {
       statusEl.textContent = q ? '没有匹配的壁纸 ' : '壁纸库是空的 或 companion 找不到 Wallpaper Engine 目录 ';
     } else {
-      statusEl.textContent = `找到 ${items.length} 张可用的壁纸背景${q ? '（已筛选）' : ''}`;
+      statusEl.textContent = `找到 ${items.length} 张壁纸背景${q ? '（已筛选）' : ''}`;
     }
     grid.innerHTML = items.map((item) => {
-      const cover = companionAssetUrl(item.coverUrl);
-      const scenePreset = item.type === 'scene' ? nativeScenePresetForLibrary(item.id, item.title) : '';
-      const unsupportedScene = item.type === 'scene' && !scenePreset;
+      const isScene = item.type === 'scene';
+      const cover = isScene ? '' : companionAssetUrl(item.coverUrl);
+      const scenePreset = isScene ? nativeScenePresetForLibrary(item.id, item.title) : '';
+      const unsupportedScene = isScene && !scenePreset;
       const kind = item.kind === 'video'
         ? (item.converted ? '视频（已转码）' : '视频')
         : (scenePreset ? '原生 Scene（可播放）'
-          : unsupportedScene ? 'Scene · 封面 / 用 WE 打开'
+          : unsupportedScene ? 'Scene · 无法加载 / 用 WE 打开'
             : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图')));
       const note = item.note ? ` title="${esc(item.note)}"` : '';
+      // Scene 不展示 preview/封面：能内嵌就明确写「原生 Scene」，
+      // 不能内嵌就直接写「无法加载」，绝不再拿静态预览冒充场景。
+      const coverHtml = isScene
+        ? `<span class="library-cover-scene${unsupportedScene ? ' is-error' : ''}">
+            <strong>${unsupportedScene ? '无法加载' : '原生 Scene'}</strong>
+            <small>${unsupportedScene ? '需用 WE 打开' : '点击应用'}</small>
+          </span>`
+        : (cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>');
+      const errorNote = item.loadError ? `<em class="library-note is-error">${esc(item.loadError)}</em>` : '';
       return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
-        <span class="library-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>'}</span>
-        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}${unsupportedScene ? `<span class="library-scene-open" data-library-open="${esc(item.id)}" role="button" tabindex="0">用 WE 打开</span>` : ''}</span>
+        <span class="library-cover">${coverHtml}</span>
+        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}${errorNote}${isScene ? `<span class="library-scene-open" data-library-open="${esc(item.id)}" role="button" tabindex="0">用 WE 打开</span>` : ''}</span>
       </button>`;
     }).join('');
   }
@@ -3425,12 +3453,13 @@
         : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
     }
     applyBackground();
+    const sceneError = kind === 'scene' ? String(state.sceneError || '') : '';
     syncBackgroundFields();
     persistConfig();
     // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
     setLibraryStatus(applying);
     closeModal();
-    const finalStatus = finalStatusOverride || (kind === 'scene'
+    const finalStatus = sceneError || finalStatusOverride || (kind === 'scene'
       ? `已应用原生 Scene：${item.title || '未命名'}`
       : item.converted
         ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
@@ -3439,7 +3468,9 @@
       syncBackgroundFields();
       setLibraryStatus(finalStatus);
     }, 650);
-    if (kind === 'scene') {
+    if (sceneError) {
+      toast(finalStatus, 'err');
+    } else if (kind === 'scene') {
       toast(`已切换到原生 Scene：${item.title || '未命名'}`);
     } else if (item.converted || kind === 'video') {
       toast(`已应用视频背景：${item.title || '未命名'}`);
@@ -3535,19 +3566,13 @@
         applyLibraryItem(item, 'scene', '', `正在应用原生 Scene：${item.title || '未命名'}…`, preset);
         return;
       }
-      // 原生 Scene 不能在 Web 壁纸里播放；先应用封面作为可见兜底，
-      // 同时保留「用 WE 打开」按钮让用户真正加载原场景。
-      const cover = companionAssetUrl(item.coverUrl);
-      if (cover) {
-        const fallback = Object.assign({}, item, { note: '原生 Scene 封面；原场景需用 WE 打开' });
-        const message = `「${item.title || '未命名'}」是原生 Scene，Web 壁纸内只能显示封面；要用原场景请点卡片里的「用 WE 打开」`;
-        applyLibraryItem(fallback, 'image', cover, `正在应用 Scene 封面：${item.title || '未命名'}…`, '', message);
-        toast(message);
-        return;
-      }
-      const message = `「${item.title || '未命名'}」是原生 Scene，Web 壁纸无法内嵌渲染；点卡片里的「用 WE 打开」可让 Wallpaper Engine 直接播放`;
+      // 原生 Scene 不能在 Web 壁纸里播放；不再用 preview 封面兜底。
+      // 明确告诉用户这张 Scene 无法在 Mypage 内加载，并保留「用 WE 打开」。
+      const message = `「${item.title || '未命名'}」无法在 Mypage 内加载：原生 Scene 不能嵌入 Web 壁纸。请点卡片里的「用 WE 打开」让 Wallpaper Engine 直接播放`;
+      item.loadError = '无法在 Mypage 内加载，需用 WE 打开';
+      renderLibraryGrid();
       setLibraryStatus(message);
-      toast(message);
+      toast(message, 'err');
       return;
     }
     if (item.needsConvert) {
