@@ -11,16 +11,16 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.5.1';
+  const VERSION = '0.5.4';
   // Wallpaper Engine 的 CEF 在部分机器上没有可用 GPU，WebGL 会落到软件
   // 光栅化；4K 全屏 + 60fps 的 scene 会直接吃满一两个 CPU 核。背景层
   // 本来就有模糊/透明度，不需要像素级原生分辨率，这里统一降采样并限帧。
   // 硬件 WebGL 保持较清晰的背景；检测到 SwiftShader/llvmpipe 等软件
-  // 光栅化时进一步降到 800×450 + 12fps。scene 只是背景层，画面本来就有
+  // 光栅化时进一步降到 720×405 + 12fps。scene 只是背景层，画面本来就有
   // 透明度/模糊，清晰度换 CPU 是值得的。
   const SCENE_QUALITY = {
-    hardware: { maxWidth: 1600, maxHeight: 900, fps: 30 },
-    software: { maxWidth: 800, maxHeight: 450, fps: 12 },
+    hardware: { maxWidth: 1440, maxHeight: 810, fps: 24 },
+    software: { maxWidth: 720, maxHeight: 405, fps: 12 },
   };
   let THREE = null;
 
@@ -238,7 +238,7 @@
 
     // 轻量粒子：fog / explosion / shooting star 的近似。粒子处在 NDC 空间，
     // 不会盖过主体，只在黑洞边缘做出缓慢漂浮的尘埃。
-    const count = 96;
+    const count = 72;
     const positions = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
