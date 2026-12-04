@@ -2364,8 +2364,9 @@
       scope.querySelectorAll('input, select, textarea').forEach((native) => {
         if (native.dataset.wpNative === '1') return;
         if (native.closest('#ghConfirm')) return;
-        // 桌面图标选择器整张卡片就是开关，不能再套一层原生控件代理
-        if (native.closest('[data-shortcut-picker]')) return;
+        // 桌面图标选择器整张卡片就是开关，不能再套一层原生控件代理；
+        // 但搜索框需要屏幕键盘/剪贴板代理，否则壁纸模式里根本没法搜索。
+        if (native.closest('[data-shortcut-picker]') && !native.matches('[data-shortcut-search]')) return;
         const type = String(native.type || '').toLowerCase();
         if (type === 'file' || type === 'hidden' || type === 'submit' || type === 'button') return;
         const originalClass = native.className || '';
@@ -2745,7 +2746,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.15';
+      state.version = '0.5.16';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
@@ -4528,7 +4529,9 @@
       // 标准插件声明 data-plugin-activate="double" 的图标，双击由插件动作处理；
       // 不能被“双击打开卡片/编辑”的默认逻辑吃掉。
       if (e.target.closest('.plugin-list-item[data-plugin-activate="double"]')) return;
-      if (e.target.closest('.card-shortcuts .card-title, .card-title-input, [data-win-grip]')) return;
+      // 桌面应用整条标题栏双击是重命名；这里让捕获阶段放行，否则空白处
+      // 会被 openCardTarget 当成“打开卡片”吃掉。
+      if (e.target.closest('.card-shortcuts .card-head, .card-title-input, [data-win-grip]')) return;
       if (e.target.closest('a[href], button, input, select, textarea, .win-handle')) return;
       openCardTarget(card, e);
     }, true);
@@ -4848,19 +4851,33 @@
     const w = (state.config?.widgets || []).find((x) => x.id === card.dataset.id);
     const title = card.querySelector('.card-title');
     if (!w || !title || card.querySelector('.card-title-input')) return;
-    const input = document.createElement('input');
+    const wallpaper = wallpaperFormsActive();
+    const input = document.createElement(wallpaper ? 'div' : 'input');
     input.className = 'card-title-input';
-    input.type = 'text';
-    input.maxLength = 48;
-    input.value = w.title || presetOf(w.type)?.defaultTitle || w.type;
+    const current = w.title || presetOf(w.type)?.defaultTitle || w.type;
+    if (wallpaper) {
+      // 壁纸里原生 input 的 IME 经常收不到输入；直接让标题本身变成
+      // contenteditable，屏幕键盘/companion 剪贴板都能作用在同一个节点上。
+      input.contentEditable = 'true';
+      input.spellcheck = false;
+      input.setAttribute('role', 'textbox');
+      input.textContent = current;
+    } else {
+      input.type = 'text';
+      input.maxLength = 48;
+      input.value = current;
+    }
     title.replaceWith(input);
-    input.focus();
-    input.select();
+    const valueOf = () => String(wallpaper ? input.textContent : input.value || '')
+      .replace(/\r/g, '')
+      .replace(/\n+/g, ' ')
+      .trim()
+      .slice(0, 48);
     let done = false;
     const finish = (save) => {
       if (done) return;
       done = true;
-      const value = input.value.trim();
+      const value = valueOf();
       if (save) {
         w.title = value || presetOf(w.type)?.defaultTitle || w.type;
         title.textContent = w.title;
@@ -4869,12 +4886,26 @@
         renderWidgetList();
       }
       input.replaceWith(title);
+      if (wallpaper) hideWallpaperKeyboard();
     };
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
     });
     input.addEventListener('blur', () => finish(true));
+    input.focus();
+    if (wallpaper) {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(input);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (_) {}
+      showWallpaperKeyboard(input);
+    } else {
+      input.select();
+    }
   }
 
   function buildCard(w) {
@@ -4887,7 +4918,7 @@
     // 桌面应用是常驻窗口式卡片，悬停时不要像普通内容卡一样整体上浮。
     if (isShortcuts) el.classList.add('card-shortcuts');
     el.innerHTML = `
-      <header class="card-head">
+      <header class="card-head"${isShortcuts ? ' title="双击标题栏重命名"' : ''}>
         ${isShortcuts ? `<span class="win-corner-grip" data-win-grip title="拖动移动窗口">${icon('grip')}</span>` : ''}
         <span class="card-title" title="${isShortcuts ? '双击重命名' : ''}">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
         <span class="card-tools">
@@ -4902,7 +4933,10 @@
       </div>
       ${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((d) => `<span class="win-handle" data-dir="${d}" aria-hidden="true"></span>`).join('')}`;
     if (isShortcuts) {
-      el.querySelector('.card-title')?.addEventListener('dblclick', (e) => {
+      // 整条标题栏都是重命名热区，而不是只有标题文字可点；工具按钮和
+      // 左上角拖动把手仍然优先执行自己的动作。
+      el.querySelector('.card-head')?.addEventListener('dblclick', (e) => {
+        if (e.target.closest('.card-tools, [data-win-grip], button, input, select, textarea, a, .card-title-input')) return;
         e.preventDefault();
         e.stopPropagation();
         startCardTitleRename(el);
@@ -8110,6 +8144,124 @@
     editor.insertBefore(row, addBtn);
   }
 
+  const SHORTCUT_TYPE_DEFS = [
+    { key: 'all', label: '全部' },
+    { key: 'app', label: '应用', extensions: ['lnk', 'exe', 'msi', 'bat', 'cmd', 'com', 'appref-ms', 'jar', 'ps1'] },
+    { key: 'folder', label: '文件夹', extensions: ['folder'] },
+    { key: 'document', label: '文档', extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'rtf', 'csv', 'json', 'xml', 'yaml', 'yml', 'ini', 'log', 'go', 'js', 'mjs', 'ts', 'py', 'java', 'c', 'cpp', 'h', 'cs'] },
+    { key: 'image', label: '图片', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico', 'tif', 'tiff', 'heic', 'avif'] },
+    { key: 'video', label: '视频', extensions: ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'flv', 'm4v', 'mpg', 'mpeg', 'ts'] },
+    { key: 'audio', label: '音频', extensions: ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma', 'opus', 'mid', 'midi'] },
+    { key: 'web', label: '网页', extensions: ['url', 'html', 'htm', 'mhtml'] },
+    { key: 'other', label: '其他' },
+  ];
+  const SHORTCUT_TYPE_LABELS = new Map(SHORTCUT_TYPE_DEFS.map((def) => [def.key, def.label]));
+  const SHORTCUT_TYPE_BY_EXT = new Map();
+  SHORTCUT_TYPE_DEFS.forEach((def) => {
+    (def.extensions || []).forEach((ext) => SHORTCUT_TYPE_BY_EXT.set(ext, def.key));
+  });
+
+  function shortcutPickerType(item) {
+    const kind = String(item?.kind || '').trim().toLowerCase();
+    if (kind === 'folder') return 'folder';
+    if (kind === 'lnk' || SHORTCUT_TYPE_BY_EXT.get(kind) === 'app') return 'app';
+    return SHORTCUT_TYPE_BY_EXT.get(kind) || 'other';
+  }
+
+  function shortcutTypeLabel(item) {
+    return SHORTCUT_TYPE_LABELS.get(shortcutPickerType(item)) || '其他';
+  }
+
+  function normalizeShortcutSearch(value) {
+    return String(value || '').toLowerCase()
+      .replace(/[\s\-_/.,:;，。：；、·|()\[\]{}'"“”‘’!?！？]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function shortcutSearchTokens(query) {
+    return normalizeShortcutSearch(query).split(' ').filter(Boolean);
+  }
+
+  function shortcutSubsequence(haystack, needle) {
+    if (!needle) return true;
+    let at = 0;
+    for (const ch of String(haystack || '')) {
+      if (ch === needle[at]) at += 1;
+      if (at >= needle.length) return true;
+    }
+    return false;
+  }
+
+  // pinyin-search.js 只覆盖插件文案里的汉字；桌面文件名经常出现“项目、
+  // 资料、文档、视频”等词，这里补一张小表，缺失的字仍回退原文匹配。
+  const SHORTCUT_PINYIN_EXTRA = {
+    '目': 'mu', '资': 'zi', '料': 'liao', '夹': 'jia', '屏': 'ping', '乐': 'le',
+    '档': 'dang', '游': 'you', '戏': 'xi', '软': 'ruan', '安': 'an', '装': 'zhuang',
+    '载': 'zai', '备': 'bei', '份': 'fen', '学': 'xue', '习': 'xi', '作': 'zuo',
+    '打': 'da', '开': 'kai', '关': 'guan', '闭': 'bi', '壁': 'bi', '纸': 'zhi',
+    '素': 'su', '材': 'cai', '设': 'she', '置': 'zhi', '配': 'pei', '插': 'cha',
+    '扩': 'kuo', '展': 'zhan', '镜': 'jing', '像': 'xiang', '标': 'biao', '签': 'qian',
+    '记': 'ji', '事': 'shi', '忘': 'wang', '历': 'li', '天': 'tian', '气': 'qi',
+    '股': 'gu', '票': 'piao', '汇': 'hui', '率': 'lv', '媒': 'mei', '体': 'ti',
+    '链': 'lian', '收': 'shou', '藏': 'cang', '导': 'dao', '航': 'hang', '搜': 'sou',
+    '索': 'suo', '翻': 'fan', '译': 'yi', '典': 'dian', '笔': 'bi', '志': 'zhi',
+    '稿': 'gao', '幻': 'huan', '灯': 'deng', '剪': 'jian', '辑': 'ji', '程': 'cheng',
+    '源': 'yuan', '码': 'ma', '仓': 'cang', '支': 'zhi', '版': 'ban', '测': 'ce',
+    '署': 'shu', '服': 'fu', '务': 'wu', '据': 'ju', '脚': 'jiao', '运': 'yun',
+    '错': 'cuo', '误': 'wu', '调': 'diao', '断': 'duan', '接': 'jie', '口': 'kou',
+    '虚': 'xu', '拟': 'ni', '盘': 'pan', '恢': 'hui', '复': 'fu', '重': 'chong',
+    '卸': 'xie', '更': 'geng', '升': 'sheng', '级': 'ji', '截': 'jie', '录': 'lu',
+  };
+
+  function shortcutPinyinIndex(text) {
+    const matcher = window.MypagePinyin;
+    const extra = SHORTCUT_PINYIN_EXTRA;
+    let full = '';
+    let initials = '';
+    for (const ch of String(text || '')) {
+      const py = matcher?.chars?.[ch] || (extra[ch] ? [extra[ch]] : null);
+      if (py?.length) {
+        full += py[0];
+        initials += py[0].charAt(0);
+      } else if (/[a-z0-9]/i.test(ch)) {
+        full += ch.toLowerCase();
+        initials += ch.toLowerCase();
+      } else if (/[一-鿿]/.test(ch)) {
+        full += ch;
+        initials += ch;
+      }
+    }
+    return `${full} ${initials}`;
+  }
+
+  function shortcutSearchValue(item) {
+    return [item?.name, item?.target, item?.url, item?.args, item?.kind, shortcutTypeLabel(item), item?.source]
+      .filter((value) => value != null && String(value).trim() !== '')
+      .join(' ');
+  }
+
+  function shortcutSearchMatch(item, query) {
+    const tokens = shortcutSearchTokens(query);
+    if (!tokens.length) return true;
+    const fields = [item?.name, item?.target, item?.url, item?.args, item?.kind, shortcutTypeLabel(item), item?.source]
+      .filter((value) => value != null && String(value).trim() !== '')
+      .map((value) => String(value));
+    const name = String(item?.name || '');
+    const nameRaw = normalizeShortcutSearch(name);
+    const namePinyin = normalizeShortcutSearch(shortcutPinyinIndex(name));
+    const otherRaw = normalizeShortcutSearch(fields.filter((value) => value !== name).join(' '));
+    return tokens.every((token) => {
+      // 精确包含可以覆盖名称、路径、类型和来源；跳字匹配只对名称生效，
+      // 否则 png 会在 Desktop + 项目资料 的拼音之间跨字段误命中。
+      if (nameRaw.includes(token) || otherRaw.includes(token) || namePinyin.includes(token)) return true;
+      if (/^[\x00-\x7f]+$/.test(token) && token.length >= 2) {
+        return shortcutSubsequence(nameRaw, token) || shortcutSubsequence(namePinyin, token);
+      }
+      return false;
+    });
+  }
+
   function renderShortcutPicker(field, value) {
     const explicit = Array.isArray(value);
     const selected = explicit ? value.map((id) => String(id)) : [];
@@ -8124,9 +8276,18 @@
               <button type="button" class="pa-btn" data-shortcut-none>清空</button>
             </span>
           </div>
-          <div class="shortcut-picker-list" data-shortcut-list>
-            <p class="css-hint">正在读取桌面快捷方式…</p>
+          <div class="shortcut-picker-search-row">
+            <div class="shortcut-picker-search">
+              <span class="shortcut-picker-search-ico">${icon('search')}</span>
+              <input type="search" data-shortcut-search placeholder="搜索名称、路径、类型…" autocomplete="off" spellcheck="false" aria-label="搜索桌面项目">
+              <button type="button" class="shortcut-picker-search-clear" data-shortcut-search-clear hidden title="清除搜索">${icon('close')}</button>
+            </div>
           </div>
+          <div class="shortcut-picker-filters" data-shortcut-filters></div>
+          <div class="shortcut-picker-list" data-shortcut-list>
+            <p class="css-hint">正在读取桌面项目…</p>
+          </div>
+          <p class="shortcut-picker-empty" data-shortcut-empty hidden>没有匹配的项目；换个关键词或类型试试。</p>
         </div>
       </div>`;
   }
@@ -8140,13 +8301,14 @@
   }
 
   function shortcutPickerTile(item, selected, order) {
-    const meta = item.url || item.target || '';
+    const meta = [shortcutTypeLabel(item), item.target || item.url || ''].filter(Boolean).join(' · ');
     return `
-      <label class="shortcut-picker-tile${selected ? ' is-selected' : ''}" data-id="${esc(item.id)}" data-pick-order="${selected ? Number(order) || '' : ''}" title="${esc(meta)}">
+      <label class="shortcut-picker-tile${selected ? ' is-selected' : ''}" data-id="${esc(item.id)}" data-pick-order="${selected ? Number(order) || '' : ''}" data-shortcut-kind="${esc(shortcutPickerType(item))}" data-shortcut-haystack="${esc(shortcutSearchValue(item))}" title="${esc(meta)}">
         <input type="checkbox" data-shortcut-check ${selected ? 'checked' : ''}>
         <span class="shortcut-picker-order" data-shortcut-order>${selected ? Number(order) || '' : ''}</span>
         ${shortcutPickerIcon(item)}
         <span class="shortcut-picker-name">${esc(item.name)}</span>
+        <span class="shortcut-picker-type">${esc(shortcutTypeLabel(item))}</span>
       </label>`;
   }
 
@@ -8174,7 +8336,64 @@
       tile.classList.remove('is-selected');
     });
     const label = picker.querySelector('[data-shortcut-count]');
-    if (label) label.textContent = `已选 ${checked.length} / 共 ${tiles.length} · 点击图标选择`;
+    if (label) {
+      const shown = tiles.filter((tile) => !tile.hidden).length;
+      label.textContent = `已选 ${checked.length} / 显示 ${shown} / 共 ${tiles.length}`;
+    }
+  }
+
+  function renderShortcutFilters(picker, items) {
+    const wrap = picker.querySelector('[data-shortcut-filters]');
+    if (!wrap) return;
+    const counts = new Map([['all', items.length]]);
+    items.forEach((item) => {
+      const key = shortcutPickerType(item);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const current = picker.dataset.activeType || 'all';
+    const active = current !== 'all' && counts.get(current) ? current : 'all';
+    picker.dataset.activeType = active;
+    wrap.innerHTML = SHORTCUT_TYPE_DEFS
+      .filter((def) => def.key === 'all' || counts.get(def.key))
+      .map((def) => `<button type="button" class="shortcut-picker-filter${def.key === active ? ' is-active' : ''}" data-shortcut-type="${esc(def.key)}">${esc(def.label)}<b>${counts.get(def.key) || 0}</b></button>`)
+      .join('');
+  }
+
+  function applyShortcutPickerView(picker) {
+    if (!picker) return;
+    const search = picker.querySelector('[data-shortcut-search]');
+    const query = String(search?.value || '');
+    const active = picker.dataset.activeType || 'all';
+    const byId = picker._shortcutById || new Map();
+    const tiles = $$('.shortcut-picker-tile', picker);
+    let shown = 0;
+    tiles.forEach((tile) => {
+      const item = byId.get(tile.dataset.id) || { name: tile.dataset.shortcutHaystack || '' };
+      const typeOk = active === 'all' || tile.dataset.shortcutKind === active;
+      const searchOk = !query.trim() || shortcutSearchMatch(item, query);
+      const visible = typeOk && searchOk;
+      tile.hidden = !visible;
+      if (visible) shown += 1;
+    });
+    const empty = picker.querySelector('[data-shortcut-empty]');
+    if (empty) empty.hidden = !tiles.length || shown > 0;
+    const clear = picker.querySelector('[data-shortcut-search-clear]');
+    if (clear) clear.hidden = !query.length;
+    updateShortcutPickerCount(picker);
+  }
+
+  function resetShortcutPickerSearch(picker) {
+    if (!picker) return;
+    const input = picker.querySelector('[data-shortcut-search]');
+    if (!input) return;
+    input.value = '';
+    const proxy = input.nextElementSibling?.matches?.('[data-wp-proxy]') ? input.nextElementSibling : null;
+    if (proxy) {
+      proxy.textContent = '';
+      proxy.classList.add('is-empty');
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    (proxy || input).focus();
   }
 
   function applyShortcutPickerItems(picker, items) {
@@ -8184,8 +8403,12 @@
     try { saved = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { saved = []; }
     if (!Array.isArray(saved)) saved = [];
     const byId = new Map(items.map((item) => [String(item.id), item]));
+    picker._shortcutItems = items;
+    picker._shortcutById = byId;
     if (!items.length) {
-      list.innerHTML = '<p class="css-hint">没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行。</p>';
+      list.innerHTML = '<p class="css-hint">没有找到桌面项目；请确认 companion 正在 Windows 桌面运行。</p>';
+      picker.dataset.loaded = '1';
+      renderShortcutFilters(picker, []);
       updateShortcutPickerCount(picker);
       return;
     }
@@ -8210,7 +8433,18 @@
       })
       .join('');
     picker.dataset.loaded = '1';
-    updateShortcutPickerCount(picker);
+    picker.dataset.activeType = 'all';
+    const search = picker.querySelector('[data-shortcut-search]');
+    if (search) {
+      search.value = '';
+      const proxy = search.nextElementSibling?.matches?.('[data-wp-proxy]') ? search.nextElementSibling : null;
+      if (proxy) {
+        proxy.textContent = '';
+        proxy.classList.add('is-empty');
+      }
+    }
+    renderShortcutFilters(picker, items);
+    applyShortcutPickerView(picker);
   }
 
   async function hydrateShortcutPickers(root, opts = {}) {
@@ -9033,6 +9267,29 @@
       if (!check) return;
       updateShortcutPickerCount(check.closest('[data-shortcut-picker]'));
     });
+    $('#modalBody').addEventListener('input', (e) => {
+      const search = e.target.closest?.('[data-shortcut-search]')
+        || e.target.closest?.('.shortcut-picker-search')?.querySelector('[data-shortcut-search]');
+      if (!search) return;
+      const picker = search.closest('[data-shortcut-picker]');
+      // 中文输入法合成期间不要拿半截拼音过滤，等 compositionend 再刷新。
+      if (picker?.dataset.composing === '1') return;
+      applyShortcutPickerView(picker);
+    });
+    $('#modalBody').addEventListener('compositionstart', (e) => {
+      const search = e.target.closest?.('[data-shortcut-search]')
+        || e.target.closest?.('.shortcut-picker-search')?.querySelector('[data-shortcut-search]');
+      const picker = search?.closest('[data-shortcut-picker]');
+      if (picker) picker.dataset.composing = '1';
+    });
+    $('#modalBody').addEventListener('compositionend', (e) => {
+      const search = e.target.closest?.('[data-shortcut-search]')
+        || e.target.closest?.('.shortcut-picker-search')?.querySelector('[data-shortcut-search]');
+      const picker = search?.closest('[data-shortcut-picker]');
+      if (!picker) return;
+      delete picker.dataset.composing;
+      applyShortcutPickerView(picker);
+    });
     $('#modalBody').addEventListener('click', (e) => {
       const ncmBtn = e.target.closest('[data-ncm-login]');
       if (ncmBtn) { startNcmLogin(ncmBtn); return; }
@@ -9048,9 +9305,27 @@
       }
       const shortcutPicker = e.target.closest('[data-shortcut-picker]');
       if (shortcutPicker) {
+        if (e.target.closest('[data-shortcut-search-clear]')) {
+          resetShortcutPickerSearch(shortcutPicker);
+          return;
+        }
+        const typeBtn = e.target.closest('[data-shortcut-type]');
+        if (typeBtn) {
+          shortcutPicker.dataset.activeType = typeBtn.dataset.shortcutType || 'all';
+          $$('.shortcut-picker-filter', shortcutPicker).forEach((btn) => {
+            btn.classList.toggle('is-active', btn === typeBtn);
+          });
+          applyShortcutPickerView(shortcutPicker);
+          return;
+        }
         if (e.target.closest('[data-shortcut-all]') || e.target.closest('[data-shortcut-none]')) {
-          const checked = !!e.target.closest('[data-shortcut-all]');
-          $$('[data-shortcut-check]', shortcutPicker).forEach((el) => { el.checked = checked; });
+          // 全选只作用于当前筛选结果；清空永远清空全部，避免隐藏项残留。
+          const selectAll = !!e.target.closest('[data-shortcut-all]');
+          $$('.shortcut-picker-tile', shortcutPicker).forEach((tile) => {
+            if (selectAll && tile.hidden) return;
+            const input = tile.querySelector('[data-shortcut-check]');
+            if (input) input.checked = selectAll;
+          });
           updateShortcutPickerCount(shortcutPicker);
           return;
         }

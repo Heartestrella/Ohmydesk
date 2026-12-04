@@ -326,6 +326,44 @@ html.we-wallpaper .plugin-search .wp-safe-text:focus {
   line-height: 28px;
 }
 
+/* 桌面应用标题在壁纸里用 contenteditable，直接套屏幕键盘和 companion 粘贴；
+   原生 input 的 IME 在 WE CEF 里经常收不到中文。 */
+html.we-wallpaper .card-title-input {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  font: inherit;
+  font-size: var(--text-ui-sm);
+  line-height: 22px;
+  outline: none;
+  white-space: pre;
+}
+
+/* 快捷方式选择器的搜索框：代理已经嵌在 .shortcut-picker-search 的边框里 */
+html.we-wallpaper .shortcut-picker-search .wp-safe-text,
+html.we-wallpaper .shortcut-picker-search .wp-safe-text:focus {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 30px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--text-ui-xs);
+  line-height: 30px;
+}
+
 html.we-wallpaper .wp-safe-text.is-multiline {
   min-height: 92px;
   overflow: auto;

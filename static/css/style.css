@@ -2081,6 +2081,38 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .shortcut-picker-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .shortcut-picker-count { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
 .shortcut-picker-tools-actions { display: inline-flex; gap: 6px; }
+.shortcut-picker-search-row { display: flex; align-items: center; }
+.shortcut-picker-search {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; height: 32px; padding: 0 8px;
+  border: 1px solid var(--color-border); border-radius: 9px;
+  background: var(--color-surface);
+}
+.shortcut-picker-search:focus-within { border-color: var(--color-border-hover); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brand) 55%, transparent); }
+.shortcut-picker-search-ico { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); }
+.shortcut-picker-search input {
+  flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0;
+  background: transparent; color: var(--color-foreground); font: inherit; font-size: var(--text-ui-xs);
+}
+.shortcut-picker-search input::-webkit-search-cancel-button { display: none; }
+.shortcut-picker-search-clear {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--color-foreground-subtlest); cursor: pointer;
+}
+.shortcut-picker-search-clear:hover { background: var(--color-surface-hover, var(--color-surface)); color: var(--color-foreground); }
+.shortcut-picker-search-clear[hidden] { display: none !important; }
+.shortcut-picker-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.shortcut-picker-filter {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 24px; padding: 0 8px;
+  border: 1px solid var(--color-border); border-radius: 999px;
+  background: transparent; color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xxs); line-height: 1; cursor: pointer;
+}
+.shortcut-picker-filter:hover { border-color: var(--color-border-hover); color: var(--color-foreground); }
+.shortcut-picker-filter.is-active { border-color: color-mix(in srgb, var(--color-brand) 62%, var(--color-border)); background: color-mix(in srgb, var(--color-brand) 13%, transparent); color: var(--color-brand); }
+.shortcut-picker-filter b { font-weight: 600; opacity: .72; }
 .shortcut-picker-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
@@ -2095,7 +2127,7 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  min-height: 104px;
+  min-height: 116px;
   padding: 10px 6px 8px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
@@ -2169,6 +2201,23 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   color: var(--color-foreground);
   word-break: break-word;
 }
+
+.shortcut-picker-type {
+  max-width: 100%;
+  margin-top: auto;
+  padding: 1px 5px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-foreground-subtle) 8%, transparent);
+  color: var(--color-foreground-subtlest);
+  font-size: 9px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shortcut-picker-tile[hidden],
+.shortcut-picker-empty[hidden] { display: none !important; }
+.shortcut-picker-empty { margin: 2px 0 0; padding: 8px; color: var(--color-foreground-subtlest); font-size: var(--text-ui-xs); text-align: center; }
 
 /* 插件动作按钮 */
 .plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -2469,10 +2518,10 @@ html[data-windows="on"] .card .plugin-html {
 html[data-windows="on"] .card > .card-head:active { cursor: grabbing; }
 html[data-windows="on"] .card > .card-head .mini-btn { cursor: pointer; }
 html[data-windows="on"] .card-shortcuts > .card-head {
-  cursor: default;
+  cursor: text;
   padding-left: 34px;
 }
-html[data-windows="on"] .card-shortcuts > .card-head:active { cursor: default; }
+html[data-windows="on"] .card-shortcuts > .card-head:active { cursor: text; }
 html[data-windows="on"] .card-shortcuts .card-title { cursor: text; }
 html[data-windows="on"] .card-shortcuts > .card-head::before { display: none; }
 
