@@ -45,6 +45,7 @@ var (
 	pEnableWindow          = user32.NewProc("EnableWindow")
 	pLoadCursorW           = user32.NewProc("LoadCursorW")
 	pLoadIconW             = user32.NewProc("LoadIconW")
+	pDestroyIcon           = user32.NewProc("DestroyIcon")
 	pGetModuleHandleW      = syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW")
 	pAdjustWindowRectEx    = user32.NewProc("AdjustWindowRectEx")
 	pSetProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
@@ -87,6 +88,7 @@ var (
 	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	pShellNotifyIconW      = shell32.NewProc("Shell_NotifyIconW")
 	pFindWindowW           = user32.NewProc("FindWindowW")
+	pExtractIconExW        = shell32.NewProc("ExtractIconExW")
 )
 
 const (
@@ -1223,6 +1225,24 @@ func dpiScale() float64 {
 	return scale
 }
 
+func loadCompanionIcon() syscall.Handle {
+	exe, err := os.Executable()
+	if err == nil {
+		path, err := syscall.UTF16PtrFromString(exe)
+		if err == nil {
+			var large, small syscall.Handle
+			if r, _, _ := pExtractIconExW.Call(uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&large)), uintptr(unsafe.Pointer(&small)), 1); r > 0 && large != 0 {
+				if small != 0 {
+					pDestroyIcon.Call(uintptr(small))
+				}
+				return large
+			}
+		}
+	}
+	icon, _, _ := pLoadIconW.Call(0, 32512)
+	return syscall.Handle(icon)
+}
+
 func runGUI(s *Server, minimized bool) error {
 	// Win32 窗口的消息队列属于创建窗口的那个 OS 线程。Go 调度器默认会把
 	// goroutine 在不同线程之间迁移；一旦跑消息循环的 goroutine 被挪走，
@@ -1242,17 +1262,17 @@ func runGUI(s *Server, minimized bool) error {
 	title, _ := syscall.UTF16PtrFromString("Mypage（UI） · wallpaper_mypage companion")
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	cursor, _, _ := pLoadCursorW.Call(0, 32512)
-	icon, _, _ := pLoadIconW.Call(0, 32512)
-	g.trayIcon = syscall.Handle(icon)
+	icon := loadCompanionIcon()
+	g.trayIcon = icon
 	wc := wndClassExW{
 		CbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
 		Style:         csHRedraw | csVRedraw,
 		LpfnWndProc:   syscall.NewCallback(guiWndProc),
 		HInstance:     syscall.Handle(hInst),
-		HIcon:         syscall.Handle(icon),
+		HIcon:         icon,
 		HCursor:       syscall.Handle(cursor),
 		LpszClassName: className,
-		HIconSm:       syscall.Handle(icon),
+		HIconSm:       icon,
 	}
 	if atom, _, err := pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
 		return fmt.Errorf("RegisterClassExW 失败：%v", err)
