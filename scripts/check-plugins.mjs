@@ -21,6 +21,8 @@ const warn = (msg) => warnings.push(msg);
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TAG = /^[A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5 ._+#-]{0,15}$/;
+const MAX_TAGS = 8;
 const SIZES = new Set(['small', 'medium', 'large', 'full']);
 const REMOTE_HOSTS = new Set(['cdn.jsdelivr.net', 'heartstrella.github.io']);
 const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', 'notify', '*']);
@@ -77,6 +79,15 @@ function stringList(value, field, allowed) {
   return [...new Set(out)];
 }
 
+function checkTags(value, where) {
+  const tags = stringList(value, 'tags');
+  if (tags.length > MAX_TAGS) fail(`${where}.tags 最多 ${MAX_TAGS} 个`);
+  for (const tag of tags) {
+    if (!TAG.test(tag)) fail(`${where}.tags 含非法标签：${tag}`);
+  }
+  return tags;
+}
+
 function normalizeOrigin(value) {
   const text = String(value || '').trim();
   if (text === '*' || text === 'self') return text;
@@ -108,6 +119,7 @@ function checkManifest(entry, manifestFile) {
   if (manifest.entry && localPath(manifest.entry) !== localPath(entry.url)) {
     fail(`${where}.entry=${manifest.entry} 与 store.json url=${entry.url} 不一致`);
   }
+  const tags = checkTags(manifest.tags, where);
   const cors = stringList(manifest.cors, 'cors');
   for (const origin of cors) {
     if (origin === '*' || origin === 'self') continue;
@@ -129,6 +141,11 @@ function checkManifest(entry, manifestFile) {
       if (re.test(manifest.settingsHtml)) fail(`${where}.settingsHtml 含高风险 ${label}`);
     }
   }
+  const entryTags = checkTags(entry.tags, `store.json ${entry.id}`);
+  if (JSON.stringify(tags) !== JSON.stringify(entryTags)) {
+    fail(`${where}.tags 与 store.json tags 不一致`);
+  }
+  if (!entryTags.length) warn(`${where} 没有 tags；安装页会归入“未分类”`);
   if (entry.permissions) {
     for (const key of ['cors', 'apis', 'companion', 'weapi']) {
       const a = JSON.stringify(entry.permissions[key] || []);
@@ -139,7 +156,7 @@ function checkManifest(entry, manifestFile) {
   } else {
     fail(`store.json ${entry.id} 缺少 permissions 摘要`);
   }
-  return { manifest, cors, apis, companion, weapi };
+  return { manifest, tags, cors, apis, companion, weapi };
 }
 
 function checkSource(file, entry, manifestInfo) {
@@ -250,6 +267,7 @@ for (const [i, entry] of (store.plugins || []).entries()) {
   if (!entry.author) fail(`${where}.author 不能为空`);
   if (entry.official !== true) fail(`${where}.official 必须是 true；第三方插件请使用独立清单`);
   if (entry.engine !== 'js') fail(`${where}.engine 必须是 js`);
+  checkTags(entry.tags, `${where}`);
   if (entry.size && !SIZES.has(entry.size)) fail(`${where}.size 只能是 ${[...SIZES].join(' / ')}`);
   if (entry.options != null && (typeof entry.options !== 'object' || Array.isArray(entry.options))) fail(`${where}.options 必须是对象`);
   if (!entry.url) { fail(`${where}.url 不能为空`); continue; }

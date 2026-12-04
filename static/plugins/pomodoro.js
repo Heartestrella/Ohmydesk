@@ -9,6 +9,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "专注 / 休息计时 状态写入插件存储 刷新页面可继续",
+  "tags": [
+    "时间与日历",
+    "专注"
+  ],
   "entry": "./plugins/pomodoro.js",
   "cors": [],
   "apis": [

@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.2.1",
   "author": "wallpaper_mypage",
   "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
+  "tags": [
+    "桌面与组件",
+    "应用"
+  ],
   "entry": "./plugins/shortcuts.js",
   "cors": [],
   "apis": [],

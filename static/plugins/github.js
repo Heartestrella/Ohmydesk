@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录",
+  "tags": [
+    "数据与行情",
+    "GitHub"
+  ],
   "entry": "./plugins/github.js",
   "cors": [
     "https://api.github.com"

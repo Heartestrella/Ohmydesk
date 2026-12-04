@@ -32,6 +32,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "Base64 / URL / HTML 实体编解码 纯本地处理",
+  "tags": [
+    "工具与效率",
+    "编码"
+  ],
   "entry": "./plugins/codec.js",
   "cors": [],
   "apis": [],

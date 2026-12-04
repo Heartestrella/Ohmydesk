@@ -17,6 +17,7 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "读取 GitHub 公共 API",
+  "tags": ["数据与行情", "GitHub"],
   "entry": "./plugins/github.js",
   "cors": ["https://api.github.com"],
   "apis": ["http"],
@@ -28,6 +29,7 @@
 }
 ```
 
+- `tags`：插件标签，字符串数组，最多 8 个；第一个标签决定安装页的主分区，其余标签用于筛选和展示。每个标签 1–16 个字符，允许中文、字母、数字、空格和 `._+#-`。
 - `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
 - `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用 `companion: ['media']`。
 - `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。`"*"` 为高危。
@@ -147,7 +149,7 @@ const data = await ctx.companion.get('lyrics', {
 
 ## 安装器行为
 
-`store.json` 的每个条目需要 `manifestUrl` 和 `permissions` 摘要。安装/更新时：
+`store.json` 的每个条目需要 `manifestUrl`、`permissions` 摘要和 `tags`；`tags` 必须与 manifest 中的顺序一致。安装/更新时：
 
 1. 读取并校验 manifest；
 2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；

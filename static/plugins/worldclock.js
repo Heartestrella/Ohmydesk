@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "按 IANA 时区显示当地时间 支持自定义时区列表",
+  "tags": [
+    "时间与日历",
+    "时钟"
+  ],
   "entry": "./plugins/worldclock.js",
   "cors": [],
   "apis": [],

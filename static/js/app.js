@@ -197,7 +197,7 @@
     wpKeyboardEl: null,
     wpKeyboardTarget: null,
     uploadJobs: new Map(),
-    pluginLimit: 10,
+    pluginTag: '',
     alarmFired: new Set(),
     alarmAudio: null,
     windowZ: 40,
@@ -7189,8 +7189,6 @@
     Promise.resolve(saveConfig({ silent: true })).catch(() => { /* ignore */ });
   }
 
-  const PLUGIN_PAGE_SIZE = 10;
-
   async function renderPluginCatalog() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -7229,8 +7227,12 @@
   async function confirmPluginInstall(entry, manifest) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
     const description = String(entry.description || manifest.description || '').trim();
+    const tags = Array.isArray(entry.tags) && entry.tags.length
+      ? entry.tags
+      : (Array.isArray(manifest.tags) ? manifest.tags : []);
     const lines = [
       description || '（这个插件没有填写描述）',
+      ...(tags.length ? [`标签：${tags.join(' / ')}`] : []),
       '',
       `作者：${entry.author || manifest.author || '未署名'}    版本：v${pluginVersionOf(entry)}`,
       `能力：${PluginSecurity.permissionText(manifest)}`,
@@ -7251,7 +7253,7 @@
   function pluginMatchesSearch(entry, query) {
     const q = String(query || '').trim();
     if (!q) return true;
-    const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine]
+    const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine, ...(Array.isArray(entry?.tags) ? entry.tags : [])]
       .filter((value) => value != null && String(value).trim() !== '');
     const matcher = window.MypagePinyin;
     if (!matcher) {
@@ -7263,6 +7265,39 @@
     return fields.some((value) => matcher.match(value, q));
   }
 
+  function pluginTags(entry) {
+    const tags = Array.isArray(entry?.tags)
+      ? entry.tags.map((tag) => String(tag || '').trim()).filter(Boolean).slice(0, 8)
+      : [];
+    return tags.length ? tags : ['未分类'];
+  }
+
+  function pluginCardHtml(p, index) {
+    const installed = installedPluginWidgets(p);
+    const version = pluginVersionOf(p);
+    const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    const action = stale ? 'data-update-plugin' : 'data-add-plugin';
+    const label = stale ? '更新' : installed.length ? '再添加' : '安装';
+    const official = p.official !== false;
+    return `
+      <div class="plugin-card${installed.length ? ' installed' : ''}">
+        <div class="plugin-card-top">
+          <span class="plugin-ico">${glyphIcon(p.icon)}</span>
+          <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
+          <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
+          <span class="plugin-ver">v${esc(version)}</span>
+        </div>
+        <p>${esc(p.description)}</p>
+        <div class="plugin-tags">${pluginTags(p).map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>
+        ${pluginPermissionChips(p)}
+        <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
+        <div class="plugin-actions">
+          <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
+          ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
+        </div>
+      </div>`;
+  }
+
   async function renderPluginCatalogInner() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -7272,12 +7307,43 @@
     const meta = state.storeMeta || {};
     const workerOk = typeof Worker !== 'undefined';
     const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
-    const limit = clamp(Number(state.pluginLimit) || PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
     const query = String(state.pluginQuery || '').trim();
+    const selectedTag = String(state.pluginTag || '').trim();
     const matched = all
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => pluginMatchesSearch(entry, query));
-    const list = matched.slice(0, limit);
+
+    // 标签来自 manifest/store 的 tags，不猜插件类型；同一个插件可以带多个标签。
+    const tagCounts = new Map();
+    for (const entry of all) {
+      const tag = pluginTags(entry)[0];
+      tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+    }
+    const tagNames = [...tagCounts.keys()];
+    const tagFiltered = matched.filter(({ entry }) => !selectedTag || pluginTags(entry).includes(selectedTag));
+
+    // 默认按第一个标签分区；选中某个标签时只展示该标签下的结果。
+    const groups = [];
+    if (selectedTag) {
+      groups.push({ tag: selectedTag, items: tagFiltered });
+    } else {
+      const byPrimary = new Map();
+      for (const item of tagFiltered) {
+        const tag = pluginTags(item.entry)[0];
+        if (!byPrimary.has(tag)) byPrimary.set(tag, []);
+        byPrimary.get(tag).push(item);
+      }
+      for (const tag of tagNames) {
+        if (byPrimary.has(tag)) groups.push({ tag, items: byPrimary.get(tag) });
+      }
+    }
+    const visibleTotal = tagFiltered.length;
+    const tagBar = `
+      <div class="plugin-tag-bar" role="group" aria-label="插件分区">
+        <button class="plugin-tag-chip${selectedTag ? '' : ' active'}" type="button" data-plugin-tag="" aria-pressed="${selectedTag ? 'false' : 'true'}">全部<span>${all.length}</span></button>
+        ${tagNames.map((tag) => `<button class="plugin-tag-chip${selectedTag === tag ? ' active' : ''}" type="button" data-plugin-tag="${esc(tag)}" aria-pressed="${selectedTag === tag ? 'true' : 'false'}">${esc(tag)}<span>${tagCounts.get(tag) || 0}</span></button>`).join('')}
+      </div>`;
+
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
@@ -7291,41 +7357,20 @@
         <span class="plugin-search-hint">全拼 / 首字母</span>
         ${query ? `<button class="btn tiny ghost" type="button" data-plugin-search-clear>清除</button>` : ''}
       </div>
+      ${tagBar}
       <div class="plugin-store-bar">
-        <span>官方插件列表 · ${all.length} 个${query ? ` · 匹配 ${matched.length} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span>官方插件列表 · ${all.length} 个${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
           <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
         </span>
       </div>
-      ${list.length ? `<div class="plugin-grid">
-        ${list.map(({ entry: p, index }) => {
-          const installed = installedPluginWidgets(p);
-          const version = pluginVersionOf(p);
-          const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
-          const action = stale ? 'data-update-plugin' : 'data-add-plugin';
-          const label = stale ? '更新' : installed.length ? '再添加' : '安装';
-          const official = p.official !== false;
-          return `
-          <div class="plugin-card${installed.length ? ' installed' : ''}">
-            <div class="plugin-card-top">
-              <span class="plugin-ico">${glyphIcon(p.icon)}</span>
-              <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
-              <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
-              <span class="plugin-ver">v${esc(version)}</span>
-            </div>
-            <p>${esc(p.description)}</p>
-            ${pluginPermissionChips(p)}
-            <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
-            <div class="plugin-actions">
-              <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
-              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
-            </div>
-          </div>`;
-        }).join('')}
-      </div>` : `<div class="plugin-empty">没有匹配「${esc(query)}」的插件</div>`}
-      ${matched.length > list.length ? `<div class="plugin-catalog-more"><button class="btn tiny ghost" type="button" data-plugin-more>展开更多（${list.length}/${matched.length}）</button></div>` : ''}
-      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 每次显示 ${list.length}/${query ? matched.length : all.length}</span></div>
+      ${groups.length ? groups.map(({ tag, items }) => `
+        <section class="plugin-section">
+          <div class="plugin-section-head"><strong>${esc(tag)}</strong><span>${items.length} 个</span></div>
+          <div class="plugin-grid">${items.map(({ entry, index }) => pluginCardHtml(entry, index)).join('')}</div>
+        </section>`).join('') : `<div class="plugin-empty">没有匹配「${esc(query || selectedTag || '插件')}」的插件</div>`}
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 显示 ${visibleTotal}/${all.length}</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
@@ -7780,6 +7825,7 @@
         <div class="plugin-settings">
           <div class="plugin-settings-head">插件设置</div>
           ${manifest.description ? `<p class="plugin-settings-desc">${esc(manifest.description)}</p>` : ''}
+          ${Array.isArray(manifest.tags) && manifest.tags.length ? `<div class="plugin-settings-tags">${manifest.tags.map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>` : ''}
           ${perms}
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
@@ -8359,17 +8405,17 @@
         void renderPluginCatalog().then(() => focusPluginSearch(0));
       });
       pluginCatalog.addEventListener('click', (e) => {
+        const tagBtn = e.target.closest('[data-plugin-tag]');
+        if (tagBtn) {
+          state.pluginTag = tagBtn.getAttribute('data-plugin-tag') || '';
+          void renderPluginCatalog();
+          return;
+        }
         const clearBtn = e.target.closest('[data-plugin-search-clear]');
         if (clearBtn) {
           state.pluginQuery = '';
           clearTimeout(state.pluginSearchTimer);
           void renderPluginCatalog().then(() => focusPluginSearch(0));
-          return;
-        }
-        const moreBtn = e.target.closest('[data-plugin-more]');
-        if (moreBtn) {
-          state.pluginLimit = clamp((Number(state.pluginLimit) || PLUGIN_PAGE_SIZE) + PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
-          void renderPluginCatalog();
           return;
         }
         const retryBtn = e.target.closest('[data-plugin-retry]');

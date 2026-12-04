@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "wallpaper_mypage 官方插件列表",
-  "updated": "2026-12-03",
+  "updated": "2026-12-04",
   "plugins": [
     {
       "id": "github",
@@ -25,7 +25,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "GitHub"
+      ]
     },
     {
       "id": "lunar",
@@ -45,7 +49,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "时间与日历",
+        "农历"
+      ]
     },
     {
       "id": "music",
@@ -77,7 +85,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "媒体与播放",
+        "网易云"
+      ]
     },
     {
       "id": "player",
@@ -103,7 +115,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "媒体与播放",
+        "播放器"
+      ]
     },
     {
       "id": "npm",
@@ -130,7 +146,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "npm"
+      ]
     },
     {
       "id": "sine",
@@ -149,7 +169,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "示例",
+        "图表"
+      ]
     },
     {
       "id": "storage",
@@ -170,7 +194,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "存储"
+      ]
     },
     {
       "id": "exchange",
@@ -200,7 +228,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "汇率"
+      ]
     },
     {
       "id": "crypto",
@@ -229,7 +261,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "加密货币"
+      ]
     },
     {
       "id": "hackernews",
@@ -258,7 +294,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "资讯"
+      ]
     },
     {
       "id": "github-user",
@@ -285,7 +325,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "GitHub"
+      ]
     },
     {
       "id": "rss",
@@ -314,7 +358,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "资讯"
+      ]
     },
     {
       "version": "1.0.0",
@@ -338,7 +386,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "时间与日历",
+        "时钟"
+      ]
     },
     {
       "version": "1.0.0",
@@ -362,7 +414,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "桌面与组件",
+        "快捷链接"
+      ]
     },
     {
       "version": "1.0.0",
@@ -390,7 +446,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "网络"
+      ]
     },
     {
       "version": "1.0.0",
@@ -418,7 +478,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "桌面与组件",
+        "一言"
+      ]
     },
     {
       "version": "1.0.0",
@@ -447,7 +511,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "GitHub"
+      ]
     },
     {
       "version": "1.0.0",
@@ -474,7 +542,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "时间与日历",
+        "专注"
+      ]
     },
     {
       "version": "1.0.0",
@@ -503,7 +575,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "时间与日历",
+        "假期"
+      ]
     },
     {
       "version": "1.0.0",
@@ -528,7 +604,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "安全"
+      ]
     },
     {
       "version": "1.0.0",
@@ -552,7 +632,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "格式化"
+      ]
     },
     {
       "id": "hello",
@@ -575,7 +659,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "示例",
+        "入门"
+      ]
     },
     {
       "version": "1.0.0",
@@ -600,7 +688,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "时间与日历",
+        "转换"
+      ]
     },
     {
       "version": "1.0.0",
@@ -625,7 +717,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "编码"
+      ]
     },
     {
       "version": "1.0.0",
@@ -649,7 +745,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "设计"
+      ]
     },
     {
       "id": "market",
@@ -685,7 +785,11 @@
         "companion": [],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "数据与行情",
+        "行情"
+      ]
     },
     {
       "id": "converter",
@@ -713,7 +817,11 @@
         ],
         "weapi": [],
         "risk": "medium"
-      }
+      },
+      "tags": [
+        "工具与效率",
+        "文件"
+      ]
     },
     {
       "id": "shortcuts",
@@ -736,7 +844,11 @@
         ],
         "weapi": [],
         "risk": "medium"
-      }
+      },
+      "tags": [
+        "桌面与组件",
+        "应用"
+      ]
     },
     {
       "id": "lyrics",
@@ -763,7 +875,11 @@
         ],
         "weapi": [],
         "risk": "low"
-      }
+      },
+      "tags": [
+        "媒体与播放",
+        "歌词"
+      ]
     }
   ],
   "specVersion": "1.0",

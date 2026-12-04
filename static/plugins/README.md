@@ -4,6 +4,8 @@
 
 插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。插件不操作 DOM，只返回结构化数据，由首页统一渲染。
 
+`tags` 是安装页分区与筛选依据：第一个标签作为主分区，其余标签显示在卡片上。
+
 > 0.5.0 起每个插件还必须提供 `<id>.manifest.json`，声明 `cors`、`apis`、`companion`、`weapi`。未声明的能力会被宿主拒绝；`*` 会在安装时弹高危提示。
 
 ```js
@@ -13,6 +15,7 @@ export const manifest = {
   name: '示例插件',
   version: '1.0.0',
   author: 'you',
+  tags: ['示例', '入门'],
   cors: ['https://api.example.com'],
   apis: ['http'],
   companion: [],

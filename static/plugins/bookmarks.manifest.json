@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达",
+  "tags": [
+    "桌面与组件",
+    "快捷链接"
+  ],
   "entry": "./plugins/bookmarks.js",
   "cors": [],
   "apis": [],

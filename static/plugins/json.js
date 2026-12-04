@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "本地美化 / 压缩 JSON 适合调试接口返回",
+  "tags": [
+    "工具与效率",
+    "格式化"
+  ],
   "entry": "./plugins/json.js",
   "cors": [],
   "apis": [],

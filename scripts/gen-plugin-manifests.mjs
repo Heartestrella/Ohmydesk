@@ -120,6 +120,7 @@ for (const file of files) {
     version: String(entry.version || '1.0.0'),
     author: entry.author || 'wallpaper_mypage',
     description: entry.description || '',
+    tags: normalizeStringList(entry.tags),
     entry: `./plugins/${file}`,
     cors: normalizeStringList(perms.cors),
     apis: normalizeStringList(perms.apis),

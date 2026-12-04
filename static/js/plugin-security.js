@@ -11,6 +11,8 @@
   const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
   const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
   const MAX_SETTINGS = 48;
+  const MAX_TAGS = 8;
+  const TAG_RE = /^[A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5 ._+#-]{0,15}$/;
   const MAX_SETTINGS_HTML = 120000;
   const MAX_HTML = 240000;
 
@@ -101,6 +103,15 @@
     return normalizeStringList(value, 'cors').map(normalizeOrigin);
   }
 
+  function normalizeTags(value) {
+    const out = normalizeStringList(value, 'tags');
+    if (out.length > MAX_TAGS) throw new Error(`manifest.tags 最多 ${MAX_TAGS} 个`);
+    for (const item of out) {
+      if (!TAG_RE.test(item)) throw new Error(`manifest.tags 含非法标签：${item}`);
+    }
+    return out;
+  }
+
   function normalizeApis(value) {
     const out = normalizeStringList(value, 'apis');
     for (const item of out) {
@@ -179,6 +190,7 @@
       version,
       author: String(raw.author || '').trim(),
       description: String(raw.description || '').trim().slice(0, 1000),
+      tags: normalizeTags(raw.tags),
       entry: String(raw.entry || '').trim(),
       cors: normalizeCors(raw.cors),
       apis: normalizeApis(raw.apis),

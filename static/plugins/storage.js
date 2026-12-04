@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "navigator.storage.estimate() 的配额占用",
+  "tags": [
+    "工具与效率",
+    "存储"
+  ],
   "entry": "./plugins/storage.js",
   "cors": [],
   "apis": [

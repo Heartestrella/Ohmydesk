@@ -16,6 +16,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "BTC / ETH / SOL / LINK 价格、24h 涨跌和市值 Coinlore 免密钥",
+  "tags": [
+    "数据与行情",
+    "加密货币"
+  ],
   "entry": "./plugins/crypto.js",
   "cors": [
     "https://api.coinlore.net"
