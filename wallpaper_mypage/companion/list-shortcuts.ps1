@@ -1,4 +1,4 @@
-<#
+﻿<#
   list-shortcuts.ps1
   枚举当前用户桌面、公共桌面和 OneDrive 桌面上的 .lnk / .url，
   解析目标、参数、工作目录、URL 和图标，输出 JSON 数组给 companion.exe。

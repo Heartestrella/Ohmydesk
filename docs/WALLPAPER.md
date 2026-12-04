@@ -119,6 +119,12 @@ dist/wallpaper_mypage-0.4.1.zip
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.5.13 插件分区与 manifest tags
+
+- **安装页分区**：插件目录按 manifest/store 的 `tags` 分组，顶部提供“全部 / 数据与行情 / 时间与日历 / 媒体与播放 / 工具与效率 / 示例 / 桌面与组件”筛选，并显示数量。
+- **标签规范**：`tags` 为字符串数组，最多 8 个；第一个标签决定主分区，其余标签显示在卡片上并参与搜索。每个标签 1–16 个字符。
+- **安装信息**：安装确认框与插件设置页显示描述、作者、版本、权限和标签。
+- **桌面应用**：保留手动勾选图标、排序和多实例；旧卡片不自动迁移为全部图标，打开设置时按当前显示数量预选。
 ### 0.5.12 网易云进度与拖动边界
 
 - **网易云真实进度**：companion 新增只读的网易云进程内存读取（`cloudmusic.dll` 的 `AudioPlayer` / `AudioSchedule` 特征码），用内存 `Schedule` / `Duration` 补齐 SMTC 报不出的时间轴；实测 `/media/status` 从 `duration=0` 变为真实时长，页面媒体条时间与播放器同步。

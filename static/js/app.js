@@ -2743,7 +2743,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.12';
+      state.version = '0.5.13';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
