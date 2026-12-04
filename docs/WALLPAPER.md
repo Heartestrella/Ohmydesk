@@ -124,7 +124,7 @@ dist/wallpaper_mypage-0.4.1.zip
 - **关闭不再退出**：companion 原生窗口点 X 只隐藏到系统托盘，HTTP 服务、快捷方式、壁纸库、媒体和剪贴板接口继续运行；托盘菜单提供「打开面板 / 复制服务地址 / 退出 companion」。
 - **后台启动**：`-minimized` 现在直接隐藏到托盘，不再只最小化到任务栏；安装脚本和 `start-companion.bat` 默认后台启动。托盘创建失败时回退任务栏，避免窗口凭空消失。
 - **再次启动唤回**：companion 已在运行时再次双击 exe，不再报端口占用，而是恢复已有面板。
-- **页面关闭自动收起**：Mypage 页面在 `pagehide` 时 POST 带 token 的 `/ui`，companion 收到后隐藏面板；刷新和 bfcache 恢复不触发。
+- **页面关闭自动收起**：Mypage 页面在 `pagehide` 时 POST 带 token 的 `/ui`，companion 收到后隐藏面板；从 bfcache 恢复不触发。普通刷新会收起一次，重新打开页面即可。
 - **退出仍可终止**：托盘菜单「退出 companion」会在转换中二次确认并终止 ffmpeg，然后真正退出进程。
 
 ### 0.5.16 桌面应用标题栏、项目类型与搜索
