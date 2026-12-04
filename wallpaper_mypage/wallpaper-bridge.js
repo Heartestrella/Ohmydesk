@@ -490,12 +490,15 @@
       const sessions = Array.isArray(data.sessions) ? data.sessions : null;
       // 旧版 companion 没有 sessions，只能沿用当前会话，避免整条媒体条消失。
       if (sessions) {
-        const hit = sessions.find((session) => smtcAppMatches(session, pin));
-        if (!hit) {
+        const hits = sessions.filter((session) => smtcAppMatches(session, pin));
+        if (!hits.length) {
           applyPinnedMediaMissing(pin, sessions);
           return;
         }
-        data = hit;
+        // 同一个应用可能注册多个会话（多个浏览器窗口）：优先正在播放且有曲目的。
+        data = hits.find((session) => /playing/i.test(String(session.state || '')) && String(session.title || '').trim())
+          || hits.find((session) => session.isCurrent)
+          || hits[0];
       }
     }
     const nextTitle = String(data.title || '').trim();
