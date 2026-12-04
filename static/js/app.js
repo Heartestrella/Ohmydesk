@@ -7433,7 +7433,7 @@
     const label = stale ? '更新' : installed.length ? '再添加' : '安装';
     const official = p.official !== false;
     return `
-      <div class="plugin-card${installed.length ? ' installed' : ''}">
+      <div class="plugin-card${installed.length ? ' installed' : ''}" data-plugin-index="${index}">
         <div class="plugin-card-top">
           <span class="plugin-ico">${glyphIcon(p.icon)}</span>
           <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
@@ -7534,6 +7534,65 @@
     }
   }
 
+  // 单个插件的安装、移除、更新只动它自己的卡片。之前这里统一走
+  // renderAll()，会清空网格并重建所有卡片，导致所有插件被一起重新拉数据。
+  function disposeWidgetRuntime(id) {
+    const timer = state.timers.get(id);
+    if (timer) clearTimeout(timer);
+    state.timers.delete(id);
+    const pl = players.get(id);
+    if (pl) {
+      try { pl.audio.pause(); } catch (_) { /* ignore */ }
+      dropDock(pl);
+      players.delete(id);
+    }
+  }
+
+  function detachWidgetCard(id) {
+    disposeWidgetRuntime(id);
+    const grid = $('#grid');
+    if (!grid) return;
+    const card = $(`.card[data-id="${cssEscape(id)}"]`, grid);
+    if (card) card.remove();
+  }
+
+  function appendWidgetCard(w) {
+    const grid = $('#grid');
+    if (!grid) return;
+    if (grid.querySelector('.page-empty')) grid.innerHTML = '';
+    grid.appendChild(buildCard(w));
+    loadWidget(w);
+  }
+
+  function replaceWidgetCard(w) {
+    const grid = $('#grid');
+    if (!grid) return;
+    disposeWidgetRuntime(w.id);
+    const old = $(`.card[data-id="${cssEscape(w.id)}"]`, grid);
+    const card = buildCard(w);
+    if (old) old.replaceWith(card);
+    else grid.appendChild(card);
+    loadWidget(w, true);
+  }
+
+  function updatePluginCatalogCard(index) {
+    const wrap = $('#pluginCatalog');
+    const list = state.pluginList || BUILTIN_PLUGINS;
+    const entry = list[index];
+    if (!wrap || !entry) return false;
+    const current = wrap.querySelector(`.plugin-card[data-plugin-index="${index}"]`);
+    if (!current) return false;
+    const holder = document.createElement('div');
+    holder.innerHTML = pluginCardHtml(entry, index).trim();
+    const next = holder.firstElementChild;
+    if (!next) return false;
+    current.replaceWith(next);
+    const total = list.reduce((n, item) => n + installedPluginWidgets(item).length, 0);
+    const count = wrap.querySelector('.plugin-status-line span');
+    if (count) count.textContent = `已安装 ${total} 个卡片`;
+    return true;
+  }
+
   async function installPlugin(index) {
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
@@ -7555,8 +7614,8 @@
         w.options.manifestUrl = entry.manifestUrl || PluginSecurity.deriveManifestUrl(entry.url, '');
       });
       await saveConfig({ silent: true });
-      renderAll();
-      await renderPluginCatalog();
+      await Promise.all(installed.map((w) => loadWidget(w, true)));
+      if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
       toast(`已更新插件：${entry.name} v${version}`);
       return;
     }
@@ -7571,9 +7630,11 @@
     if (!(await shellConfirm(`移除「${entry.name}」的 ${matches.length} 个卡片？`, { title: '移除插件', okText: '移除' }))) return;
     const ids = new Set(matches.map((w) => w.id));
     state.config.widgets = state.config.widgets.filter((w) => !ids.has(w.id));
+    ids.forEach(detachWidgetCard);
     await saveConfig({ silent: true });
-    renderAll();
-    await renderPluginCatalog();
+    if (!state.config.widgets.length) renderAll();
+    else renderWidgetList();
+    if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
     toast(`已移除插件：${entry.name}`);
   }
 
@@ -7581,7 +7642,7 @@
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
     const id = uniqueId('jsplugin');
-    state.config.widgets.push({
+    const widget = {
       id,
       type: 'jsplugin',
       title: entry.name,
@@ -7595,10 +7656,12 @@
         refresh: 60,
         ...(entry.options || {}),
       },
-    });
+    };
+    state.config.widgets.push(widget);
     await saveConfig({ silent: true });
-    renderAll();
-    await renderPluginCatalog();
+    appendWidgetCard(widget);
+    renderWidgetList();
+    if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
     toast(`已安装插件：${entry.name}`);
   }
 
@@ -7715,11 +7778,11 @@
     if (!w) return;
     if (!(await shellConfirm(`删除组件「${w.title || w.id}」？`, { title: '删除组件', okText: '删除' }))) return;
     state.config.widgets = state.config.widgets.filter((x) => x.id !== id);
-    const pl = players.get(id);
-    if (pl) { pl.audio.pause(); dropDock(pl); players.delete(id); }
-    // 先保存再重绘 避免新配置还没落盘就去拉组件数据导致 404
+    detachWidgetCard(id);
+    // 先保存再删卡，避免新配置还没落盘就继续拉组件数据导致 404
     await saveConfig({ silent: true });
-    renderAll();
+    if (!state.config.widgets.length) renderAll();
+    else renderWidgetList();
   }
 
   // ---------- 弹窗 ----------
@@ -8225,21 +8288,25 @@
     const m = state.modal;
     if (!m || m.step !== 2) return;
     const { title, size, options } = collectForm();
+    let added = null;
+    let edited = null;
     if (m.mode === 'add') {
-      const id = uniqueId(m.preset.type);
-      state.config.widgets.push({ id, type: m.preset.type, title, size, options });
+      added = { id: uniqueId(m.preset.type), type: m.preset.type, title, size, options };
+      state.config.widgets.push(added);
     } else {
-      const w = state.config.widgets.find((x) => x.id === m.id);
-      if (w) {
-        w.title = title;
-        w.size = size;
-        w.options = options;
+      edited = state.config.widgets.find((x) => x.id === m.id);
+      if (edited) {
+        edited.title = title;
+        edited.size = size;
+        edited.options = options;
       }
     }
     closeModal();
-    // 先落盘再重绘 避免组件还没保存就去拉数据导致 404
+    // 先落盘再更新卡片，避免组件还没保存就去拉数据导致 404
     await saveConfig({ silent: true });
-    renderAll();
+    if (added) appendWidgetCard(added);
+    else if (edited) replaceWidgetCard(edited);
+    renderWidgetList();
   }
 
   function uniqueId(type) {
