@@ -46,8 +46,8 @@ function writeInstallGuide() {
    （64 位用 wallpaper64.exe）
 
 二、桌面快捷方式 / 系统媒体控制（需要 companion）
-1. 运行 companion\\wallpaper_mypage-companion.exe，保持窗口或后台运行。
-2. 原生 companion 窗口会显示服务地址；点「复制地址」得到带 token 的地址，例如：
+1. 运行 companion\\wallpaper_mypage-companion.exe，默认隐藏到系统托盘并保持后台运行。
+2. 托盘菜单「复制服务地址」可得到带 token 的地址，例如：
    http://127.0.0.1:17321/?token=...
 3. 在壁纸属性里把「快捷方式 / 壁纸库助手地址」填成这个地址；Token 会从 URL 自动读取。
 4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 控制 SMTC；未设置「只监听媒体应用」时发送 Windows 媒体键，设置后精确控制该应用的会话。
@@ -55,7 +55,7 @@ function writeInstallGuide() {
 6. 不想显示桌面应用卡片时，把「显示桌面应用卡片」关掉；媒体控制仍可使用。
 7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
-8. 0.4.6 起，更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后最小化拉起 companion；不想自启可运行：
+8. 更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后以托盘后台方式拉起 companion；不想自启可运行：
    companion\\wallpaper_mypage-companion.exe -remove-autostart
 9. 已有工程更新（保留 project.json 和配置）：
    powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
@@ -76,7 +76,7 @@ function writeInstallGuide() {
 - 格式转换是网页内置插件，不在 companion 窗口里：保持 companion 运行，打开 设置 → 插件 → 安装「格式转换」；在壁纸卡片里拖入 MP4 / MOV / MKV / MP3 / WAV / 图片，选择 MP4 / MKV / WebM / MOV / AVI / GIF / MP3 / WAV / FLAC / M4A / OGG / OPUS / PNG / JPG / WebP 即可。转换由 companion 调本机 ffmpeg 完成，带进度和下载，自动探测 GPU 硬件编码，失败回退软件编码。
 
 四、壁纸库快速选择（需要 companion）
-1. 保持 companion 运行，点窗口里的「复制地址」得到带 token 地址。
+1. 保持 companion 运行，右键托盘图标 →「复制服务地址」得到带 token 地址。
 2. 设置 → 背景 → 在「助手地址」填入该地址，点「从壁纸库选择」。
 3. companion 会读取 Wallpaper Engine 的 myprojects / 431960 / backup 和 Workshop 431960 项目；点卡片即可应用。
 4. 图片/Scene/Web 项目使用 preview 封面；video 项目会自动挑选最可能的壁纸本体视频并转码到源目录的 mypage_output.webm，页面会显示“正在转码视频”和进度，转码完成后直接应用视频背景；再次打开壁纸库优先使用已有的 mypage_output.webm。

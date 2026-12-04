@@ -55,8 +55,8 @@ if (-not (Test-Path -LiteralPath $projectFile)) {
 if (-not $NoCompanion) {
   $companion = Join-Path $dest 'companion\wallpaper_mypage-companion.exe'
   if (Test-Path -LiteralPath $companion) {
-    Write-Host '启动 companion（原生窗口里可复制带 token 的地址）...'
-    Start-Process -FilePath $companion -ArgumentList '-token','gh039test' -WorkingDirectory (Split-Path -Parent $companion)
+    Write-Host '启动 companion（后台托盘；右键托盘图标可打开面板）...'
+    Start-Process -FilePath $companion -ArgumentList '-token','gh039test','-minimized' -WorkingDirectory (Split-Path -Parent $companion)
   } else {
     Write-Warning '没有找到 companion\wallpaper_mypage-companion.exe，桌面快捷方式 Dock 将不可用。'
   }
@@ -71,4 +71,4 @@ if (-not $NoLaunch) {
 
 Write-Host ''
 Write-Host '完成。若壁纸没有立即切换，请在 Wallpaper Engine 的 Installed 里手动选择 Mypage（UI）。'
-Write-Host '桌面快捷方式：把 companion 窗口里「复制地址」得到的 http://127.0.0.1:17321/?token=... 填到壁纸属性「快捷方式 / 壁纸库助手地址」。'
+Write-Host '桌面快捷方式：右键系统托盘里的 companion 图标 →「复制服务地址」，把 http://127.0.0.1:17321/?token=... 填到壁纸属性「快捷方式 / 壁纸库助手地址」。'

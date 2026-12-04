@@ -119,6 +119,14 @@ dist/wallpaper_mypage-0.4.1.zip
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.5.17 companion 托盘常驻与页面关闭自动隐藏
+
+- **关闭不再退出**：companion 原生窗口点 X 只隐藏到系统托盘，HTTP 服务、快捷方式、壁纸库、媒体和剪贴板接口继续运行；托盘菜单提供「打开面板 / 复制服务地址 / 退出 companion」。
+- **后台启动**：`-minimized` 现在直接隐藏到托盘，不再只最小化到任务栏；安装脚本和 `start-companion.bat` 默认后台启动。托盘创建失败时回退任务栏，避免窗口凭空消失。
+- **再次启动唤回**：companion 已在运行时再次双击 exe，不再报端口占用，而是恢复已有面板。
+- **页面关闭自动收起**：Mypage 页面在 `pagehide` 时 POST 带 token 的 `/ui`，companion 收到后隐藏面板；刷新和 bfcache 恢复不触发。
+- **退出仍可终止**：托盘菜单「退出 companion」会在转换中二次确认并终止 ffmpeg，然后真正退出进程。
+
 ### 0.5.16 桌面应用标题栏、项目类型与搜索
 
 - **标题栏整块双击**：桌面应用卡片的 `.card-head` 都进入重命名，不再只有标题文字那一小块；工具按钮、左上角拖动把手和输入框仍优先执行自己的动作。
@@ -171,7 +179,7 @@ dist/wallpaper_mypage-0.4.1.zip
 ### 0.4.0
 
 - **独立仓库与改名**：UI 标题 / WE 项目标题改为 **Mypage（UI）**；目录、npm 包、Go module、二进制和 ZIP 统一为 `wallpaper_mypage`，companion 为 `wallpaper_mypage-companion.exe`。
-- **companion 原生 GUI**：`gui_windows.go` 使用 Win32 / GDI + owner-draw 按钮绘制深色窗口，不使用 WebView、CEF 或浏览器；显示本地服务地址、复制 token、拖放 / 选择视频、画质档位、进度和结果。
+- **companion 原生 GUI**：`gui_windows.go` 使用 Win32 / GDI + owner-draw 按钮绘制深色窗口，不使用 WebView、CEF 或浏览器；显示本地服务地址、复制 token、拖放 / 选择视频、画质档位、进度和结果。关闭窗口默认收进系统托盘，页面关闭时自动隐藏。
 - **自动 WebM 转码**：新增 `webm.go`，调用 ffmpeg `libvpx-vp9` / `libopus`；选择 / 拖入视频后默认自动在源文件旁生成 `.webm`，可关掉「自动转码」改为手动；按 `out_time_ms` 进度；ffmpeg 从 companion 同目录、`ffmpeg\`、`ffmpeg\bin` 或 PATH 查找；同时支持 `-convert` 命令行。
 - **FX / 股票走势插件**：新增 `market` 内置插件，Twelve Data 股票日线（默认 AAPL，可填 key）+ Frankfurter 外汇，统一区间涨跌幅曲线。
 - **自由桌面 / 钉住 / 顶层**：设置 → 外观可切换自由像素布局；右键组件可钉住位置（禁止拖动/缩放）和置于顶层；网格模式保持原行为。

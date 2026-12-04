@@ -85,6 +85,8 @@ var (
 	pGetCursorPos          = user32.NewProc("GetCursorPos")
 	pDestroyMenu           = user32.NewProc("DestroyMenu")
 	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
+	pShellNotifyIconW      = shell32.NewProc("Shell_NotifyIconW")
+	pFindWindowW           = user32.NewProc("FindWindowW")
 )
 
 const (
@@ -101,22 +103,28 @@ const (
 	csHRedraw = 0x0002
 	csVRedraw = 0x0001
 	swShow    = 5
-	// SW_SHOWMINNOACTIVE：开机自启时不抢焦点，只出现在任务栏。
+	swHide    = 0
+	swRestore = 9
+	// SW_SHOWMINNOACTIVE：托盘不可用时回退到任务栏，不抢焦点。
 	swShowMinNoActive = 7
 
-	wmCreate     = 0x0001
-	wmDestroy    = 0x0002
-	wmPaint      = 0x000F
-	wmClose      = 0x0010
-	wmEraseBkgnd = 0x0014
-	wmDrawItem   = 0x002B
-	wmCommand    = 0x0111
-	wmTimer      = 0x0113
-	wmDropFiles  = 0x0233
-	wmSetFont    = 0x0030
-	wmApp        = 0x8000
-	wmAppDone    = wmApp + 1
-	wmAppFailed  = wmApp + 2
+	wmCreate        = 0x0001
+	wmDestroy       = 0x0002
+	wmPaint         = 0x000F
+	wmClose         = 0x0010
+	wmEraseBkgnd    = 0x0014
+	wmDrawItem      = 0x002B
+	wmCommand       = 0x0111
+	wmTimer         = 0x0113
+	wmDropFiles     = 0x0233
+	wmSetFont       = 0x0030
+	wmApp           = 0x8000
+	wmAppDone       = wmApp + 1
+	wmAppFailed     = wmApp + 2
+	wmAppHide       = wmApp + 3
+	wmAppTray       = wmApp + 10
+	wmLButtonDblClk = 0x0203
+	wmRButtonUp     = 0x0205
 
 	bnClicked     = 0
 	odsSelected   = 0x0001
@@ -153,6 +161,14 @@ const (
 	tpmReturnCmd = 0x0100
 	mfString     = 0x00000000
 	mfSeparator  = 0x00000800
+	nimAdd       = 0
+	nimModify    = 1
+	nimDelete    = 2
+	nifMessage   = 0x00000001
+	nifIcon      = 0x00000002
+	nifTip       = 0x00000004
+	nifInfo      = 0x00000010
+	niifInfo     = 0x00000001
 )
 
 const (
@@ -169,6 +185,12 @@ const (
 )
 
 const idFormatBase = 3000
+
+const (
+	idTrayOpen = 2001 + iota
+	idTrayCopy
+	idTrayQuit
+)
 
 type rect struct{ Left, Top, Right, Bottom int32 }
 
@@ -244,6 +266,24 @@ type openFileNameW struct {
 	FlagsEx       uint32
 }
 
+type notifyIconData struct {
+	CbSize            uint32
+	HWnd              syscall.Handle
+	UID               uint32
+	UFlags            uint32
+	UCallbackMessage  uint32
+	HIcon             syscall.Handle
+	SzTip             [128]uint16
+	DwState           uint32
+	DwStateMask       uint32
+	SzInfo            [256]uint16
+	UTimeoutOrVersion uint32
+	SzInfoTitle       [64]uint16
+	DwInfoFlags       uint32
+	GuidItem          [16]byte
+	HBalloonIcon      syscall.Handle
+}
+
 type guiButton struct {
 	hwnd    syscall.Handle
 	text    string
@@ -280,12 +320,17 @@ type companionGUI struct {
 	spin    int
 	timer   uintptr
 
-	mu        sync.Mutex
-	state     guiState
-	cancel    context.CancelFunc
-	lastCount int
-	exiting   bool
+	mu         sync.Mutex
+	state      guiState
+	cancel     context.CancelFunc
+	lastCount  int
+	exiting    bool
+	trayIcon   syscall.Handle
+	trayAdded  bool
+	trayHinted bool
 }
+
+const companionWindowClass = "WallpaperMypageCompanion"
 
 var activeGUI *companionGUI
 
@@ -612,11 +657,13 @@ func (g *companionGUI) cancelConvert() {
 	}
 }
 
-func (g *companionGUI) copyAddress() {
+func (g *companionGUI) copyAddress() bool {
 	text := "http://" + g.srv.addr + "/?token=" + g.srv.token
-	if g.setClipboard(text) {
-		g.setState(func(s *guiState) { s.status = "带 token 的地址已复制到剪贴板" })
+	if !g.setClipboard(text) {
+		return false
 	}
+	g.setState(func(s *guiState) { s.status = "带 token 的地址已复制到剪贴板" })
+	return true
 }
 
 func (g *companionGUI) setClipboard(text string) bool {
@@ -702,6 +749,19 @@ func (g *companionGUI) toggleGPU() {
 
 func (g *companionGUI) handleCommand(id int) {
 	switch id {
+	case idTrayOpen:
+		g.showWindow()
+		return
+	case idTrayCopy:
+		if g.copyAddress() {
+			g.notifyTray("Mypage companion", "带 token 的服务地址已复制到剪贴板。")
+		} else {
+			g.notifyTray("Mypage companion", "复制失败，请打开面板后点「复制地址」。")
+		}
+		return
+	case idTrayQuit:
+		g.requestExit()
+		return
 	case idCopy:
 		g.copyAddress()
 	case idChoose:
@@ -904,7 +964,116 @@ func (g *companionGUI) clickDrop(x, y int) {
 	}
 }
 
-func (g *companionGUI) handleClose() {
+func copyUTF16(dst []uint16, value string) {
+	src := syscall.StringToUTF16(value)
+	copy(dst, src)
+}
+
+func (g *companionGUI) trayData(flags uint32) notifyIconData {
+	n := notifyIconData{
+		CbSize:           uint32(unsafe.Sizeof(notifyIconData{})),
+		HWnd:             g.hwnd,
+		UID:              1,
+		UFlags:           flags,
+		UCallbackMessage: wmAppTray,
+		HIcon:            g.trayIcon,
+	}
+	copyUTF16(n.SzTip[:], "Mypage companion · 后台服务")
+	return n
+}
+
+func (g *companionGUI) addTrayIcon() {
+	if g.trayAdded || g.hwnd == 0 || g.trayIcon == 0 {
+		return
+	}
+	n := g.trayData(nifMessage | nifIcon | nifTip)
+	if r, _, _ := pShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&n))); r != 0 {
+		g.trayAdded = true
+	}
+}
+
+func (g *companionGUI) removeTrayIcon() {
+	if !g.trayAdded {
+		return
+	}
+	n := g.trayData(0)
+	pShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&n)))
+	g.trayAdded = false
+}
+
+func (g *companionGUI) updateTrayTip(tip string) {
+	if !g.trayAdded {
+		return
+	}
+	n := g.trayData(nifTip)
+	copyUTF16(n.SzTip[:], tip)
+	pShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&n)))
+}
+
+func (g *companionGUI) notifyTray(title, text string) {
+	if !g.trayAdded {
+		return
+	}
+	n := g.trayData(nifInfo)
+	copyUTF16(n.SzInfoTitle[:], title)
+	copyUTF16(n.SzInfo[:], text)
+	n.DwInfoFlags = niifInfo
+	n.UTimeoutOrVersion = 5000
+	pShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&n)))
+}
+
+func (g *companionGUI) hideToTray() {
+	if g.hwnd == 0 || g.exiting {
+		return
+	}
+	if !g.trayAdded {
+		g.addTrayIcon()
+	}
+	if !g.trayAdded {
+		// 托盘不可用时不要凭空消失，退回到任务栏最小化。
+		pShowWindow.Call(uintptr(g.hwnd), swShowMinNoActive)
+		return
+	}
+	pShowWindow.Call(uintptr(g.hwnd), swHide)
+	g.updateTrayTip("Mypage companion · 正在后台运行")
+	if !g.trayHinted {
+		g.trayHinted = true
+		g.notifyTray("Mypage companion", "已隐藏到系统托盘，服务继续运行。右键托盘图标可打开面板或退出。")
+	}
+}
+
+func (g *companionGUI) showWindow() {
+	if g.hwnd == 0 {
+		return
+	}
+	pShowWindow.Call(uintptr(g.hwnd), swRestore)
+	pSetForegroundWindow.Call(uintptr(g.hwnd))
+	g.updateTrayTip("Mypage companion · 正在运行")
+}
+
+func (g *companionGUI) showTrayMenu() {
+	menu, _, _ := pCreatePopupMenu.Call()
+	if menu == 0 {
+		return
+	}
+	defer pDestroyMenu.Call(menu)
+	pAppendMenuW.Call(menu, mfString, idTrayOpen, u16("打开面板"))
+	pAppendMenuW.Call(menu, mfString, idTrayCopy, u16("复制服务地址"))
+	pAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	pAppendMenuW.Call(menu, mfString, idTrayQuit, u16("退出 companion"))
+	var pt point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	pSetForegroundWindow.Call(uintptr(g.hwnd))
+	cmd, _, _ := pTrackPopupMenu.Call(menu, tpmReturnCmd, uintptr(pt.X), uintptr(pt.Y), 0, uintptr(g.hwnd), 0)
+	// TrackPopupMenu 之后必须补一条消息，否则菜单可能残留在前台。
+	pPostMessageW.Call(uintptr(g.hwnd), 0, 0, 0)
+	if cmd != 0 {
+		g.handleCommand(int(cmd))
+	}
+}
+
+func (g *companionGUI) requestExit() {
+	g.showWindow()
 	if g.snapshot().busy {
 		r, _, _ := pMessageBoxW.Call(uintptr(g.hwnd), u16("正在转换，确定要退出并终止 ffmpeg 吗？"), u16("wallpaper_mypage companion"), mbYesNo|mbIconQuestion)
 		if int(r) != idYes {
@@ -912,7 +1081,35 @@ func (g *companionGUI) handleClose() {
 		}
 		g.cancelConvert()
 	}
+	g.exiting = true
 	pDestroyWindow.Call(uintptr(g.hwnd))
+}
+
+func activateExistingCompanion() bool {
+	className, _ := syscall.UTF16PtrFromString(companionWindowClass)
+	hwnd, _, _ := pFindWindowW.Call(uintptr(unsafe.Pointer(className)), 0)
+	if hwnd == 0 {
+		return false
+	}
+	pShowWindow.Call(hwnd, swRestore)
+	pSetForegroundWindow.Call(hwnd)
+	return true
+}
+
+func hideCompanionWindow() {
+	g := activeGUI
+	if g == nil || g.hwnd == 0 {
+		return
+	}
+	pPostMessageW.Call(uintptr(g.hwnd), wmAppHide, 0, 0)
+}
+
+func (g *companionGUI) handleClose() {
+	if g.exiting {
+		pDestroyWindow.Call(uintptr(g.hwnd))
+		return
+	}
+	g.hideToTray()
 }
 
 func (g *companionGUI) runMessageLoop() error {
@@ -969,6 +1166,17 @@ func guiWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		y := int(int16(uint16(lparam >> 16)))
 		g.clickDrop(x, y)
 		return 0
+	case wmAppHide:
+		g.hideToTray()
+		return 0
+	case wmAppTray:
+		switch uint32(lparam) & 0xffff {
+		case wmLButtonDblClk:
+			g.showWindow()
+		case wmRButtonUp:
+			g.showTrayMenu()
+		}
+		return 0
 	case wmAppDone:
 		st := g.snapshot()
 		g.message("转换完成", "已生成："+st.output, mbOK|mbIconInformation)
@@ -983,6 +1191,10 @@ func guiWndProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		g.handleClose()
 		return 0
 	case wmDestroy:
+		g.removeTrayIcon()
+		if activeGUI == g {
+			activeGUI = nil
+		}
 		if g.timer != 0 {
 			pKillTimer.Call(hwnd, g.timer)
 		}
@@ -1026,11 +1238,12 @@ func runGUI(s *Server, minimized bool) error {
 	g.state.auto = true
 	activeGUI = g
 
-	className, _ := syscall.UTF16PtrFromString("WallpaperMypageCompanion")
+	className, _ := syscall.UTF16PtrFromString(companionWindowClass)
 	title, _ := syscall.UTF16PtrFromString("Mypage（UI） · wallpaper_mypage companion")
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	cursor, _, _ := pLoadCursorW.Call(0, 32512)
 	icon, _, _ := pLoadIconW.Call(0, 32512)
+	g.trayIcon = syscall.Handle(icon)
 	wc := wndClassExW{
 		CbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
 		Style:         csHRedraw | csVRedraw,
@@ -1069,13 +1282,22 @@ func runGUI(s *Server, minimized bool) error {
 	g.fontButton = g.createFont(12, 600, "Microsoft YaHei UI")
 	g.fontMono = g.createFont(12, 400, "Consolas")
 	g.createButtons()
+	g.addTrayIcon()
 	pDragAcceptFiles.Call(hwnd, 0)
 	show := swShow
 	if minimized {
-		show = swShowMinNoActive
+		show = swHide
+		if !g.trayAdded {
+			// 托盘创建失败时不要静默隐藏，退回任务栏。
+			show = swShowMinNoActive
+		}
 	}
 	pShowWindow.Call(hwnd, uintptr(show))
 	pUpdateWindow.Call(hwnd)
+	if minimized && g.trayAdded {
+		g.trayHinted = true
+		g.notifyTray("Mypage companion", "已在后台托盘运行，右键托盘图标可打开面板或退出。")
+	}
 	g.timer, _, _ = pSetTimer.Call(hwnd, 1, 120, 0)
 	return g.runMessageLoop()
 }

@@ -2739,6 +2739,9 @@
   // =========================================================
   async function boot() {
     installGlobalErrorGuard();
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) notifyCompanionUIClosed();
+    });
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
@@ -2746,7 +2749,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.16';
+      state.version = '0.5.17';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
@@ -3055,6 +3058,17 @@
     });
     if (c.token) q.set('token', c.token);
     return u.toString();
+  }
+
+  // 页面关闭/刷新时让 companion 收起原生面板。companion 仍在托盘里
+  // 提供 HTTP 服务；下次双击托盘图标或再次启动 exe 就能把面板叫回来。
+  function notifyCompanionUIClosed() {
+    const endpoint = companionEndpoint('/ui');
+    if (!endpoint) return;
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(endpoint)) return;
+    } catch (_) { /* 回退到 keepalive fetch */ }
+    fetch(endpoint, { method: 'POST', keepalive: true, cache: 'no-store' }).catch(() => {});
   }
 
   // 壁纸里 window.open / target=_blank 会把壁纸本身导走；统一交给本机

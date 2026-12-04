@@ -1,5 +1,5 @@
 ﻿<#
-  wallpaper_mypage 0.5.16 更新脚本
+  wallpaper_mypage 0.5.17 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
   不动 project.json、壁纸库列表和 localStorage 配置。
@@ -171,7 +171,7 @@ try {
   Write-Warning "开机启动写入失败：$($_.Exception.Message)"
 }
 if (-not $NoStart) {
-  Write-Host '启动 companion（最小化）...'
+  Write-Host '启动 companion（后台托盘）...'
   Start-Process -FilePath $companion -ArgumentList @('-token', $Token, '-minimized') -WorkingDirectory $companionDir
   # 页面里的天气/股票/歌词等插件会在加载时立即请求 companion；
   # 如果 companion 还没监听，首屏会显示“插件执行超时”，所以先等健康检查通过。

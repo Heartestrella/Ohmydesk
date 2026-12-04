@@ -6,4 +6,4 @@ if not exist "wallpaper_mypage-companion.exe" (
   pause
   exit /b 1
 )
-start "" "wallpaper_mypage-companion.exe" -token gh039test
+start "" "wallpaper_mypage-companion.exe" -token gh039test -minimized

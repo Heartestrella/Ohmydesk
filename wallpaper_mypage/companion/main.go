@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.16"
+const version = "0.5.17"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -77,7 +77,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:17321", "监听地址，只建议绑定 127.0.0.1")
 	tokenFlag := flag.String("token", "", "访问 token；为空时读取已保存 token，默认 gh039test")
 	guiFlag := flag.Bool("gui", true, "启动 Windows 原生 GUI")
-	minimizedFlag := flag.Bool("minimized", false, "启动时最小化 GUI（开机自启用）")
+	minimizedFlag := flag.Bool("minimized", false, "启动时隐藏到系统托盘（开机自启用；托盘不可用时最小化）")
 	autostartFlag := flag.Bool("autostart", true, "在 Wallpaper Engine 工程内运行时自动注册当前用户开机启动")
 	installAutostartFlag := flag.Bool("install-autostart", false, "安装开机启动项后退出")
 	removeAutostartFlag := flag.Bool("remove-autostart", false, "移除开机启动项后退出")
@@ -144,6 +144,12 @@ func main() {
 		return
 	}
 
+	// 第二次启动 exe 时不要再监听端口失败退出，直接把已经隐藏到托盘的
+	// 面板叫回来。这样托盘图标丢失或用户直接双击 exe 都有入口。
+	if *guiFlag && runtime.GOOS == "windows" && activateExistingCompanion() {
+		return
+	}
+
 	s := newServer(*addr, token)
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -205,6 +211,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api", s.handleAPI)
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/ui", s.handleUIState)
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)
 	mux.HandleFunc("/open-url", s.handleOpenURL)
@@ -406,6 +413,20 @@ func (s *Server) checkToken(r *http.Request) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+}
+
+func (s *Server) handleUIState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "token required"})
+		return
+	}
+	hideCompanionWindow()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
