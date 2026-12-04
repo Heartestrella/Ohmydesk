@@ -1,5 +1,5 @@
 ﻿<#
-  wallpaper_mypage 0.5.11 更新脚本
+  wallpaper_mypage 0.5.12 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
   不动 project.json、壁纸库列表和 localStorage 配置。
@@ -44,13 +44,25 @@ function Copy-Tree {
 
 function Find-WallpaperEngine {
   $candidates = New-Object System.Collections.Generic.List[string]
+  $steamRoots = New-Object System.Collections.Generic.List[string]
   foreach ($key in @('HKCU:\Software\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam')) {
     try {
       $steamPath = (Get-ItemProperty -Path $key -ErrorAction Stop).SteamPath
-      if ($steamPath) {
-        [void]$candidates.Add((Join-Path $steamPath 'steamapps\common\wallpaper_engine'))
-      }
+      if ($steamPath) { [void]$steamRoots.Add($steamPath) }
     } catch { }
+  }
+  foreach ($steamPath in @($steamRoots)) {
+    [void]$candidates.Add((Join-Path $steamPath 'steamapps\common\wallpaper_engine'))
+    # Wallpaper Engine 可能装在非 C 盘的 Steam Library；从 libraryfolders.vdf 补齐。
+    $libraryFile = Join-Path $steamPath 'steamapps\libraryfolders.vdf'
+    if (Test-Path -LiteralPath $libraryFile) {
+      foreach ($line in Get-Content -LiteralPath $libraryFile -Encoding UTF8 -ErrorAction SilentlyContinue) {
+        if ($line -match '"path"\s+"([^"]+)"') {
+          $libraryPath = $matches[1].Replace('\\', '\')
+          [void]$candidates.Add((Join-Path $libraryPath 'steamapps\common\wallpaper_engine'))
+        }
+      }
+    }
   }
   foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
     if ($base) { [void]$candidates.Add((Join-Path $base 'Steam\steamapps\common\wallpaper_engine')) }
@@ -134,6 +146,13 @@ foreach ($item in @('index.html', 'wallpaper.css', 'wallpaper-bridge.js', 'previ
   }
 }
 
+# 0.5.11 起歌词改成 plugins/lyrics.js；旧内置引擎如果不在更新包里，需要主动清掉。
+$obsoleteLyrics = Join-Path $target 'js\lyrics-engine.js'
+if (Test-Path -LiteralPath $obsoleteLyrics) {
+  Remove-Item -LiteralPath $obsoleteLyrics -Force
+  Write-Host '已清理旧歌词引擎：js\lyrics-engine.js'
+}
+
 if (-not (Test-Path -LiteralPath $companion)) {
   throw "更新后找不到 companion：$companion"
 }
@@ -154,14 +173,81 @@ try {
 if (-not $NoStart) {
   Write-Host '启动 companion（最小化）...'
   Start-Process -FilePath $companion -ArgumentList @('-token', $Token, '-minimized') -WorkingDirectory $companionDir
+  # 页面里的天气/股票/歌词等插件会在加载时立即请求 companion；
+  # 如果 companion 还没监听，首屏会显示“插件执行超时”，所以先等健康检查通过。
+  Write-Host '等待 companion 就绪...'
+  $healthUrl = 'http://127.0.0.1:17321/api?op=health&token=' + [uri]::EscapeDataString($Token)
+  $healthy = $false
+  for ($i = 0; $i -lt 40; $i++) {
+    $health = & curl.exe -s --max-time 2 $healthUrl 2>$null
+    if ($health -match '"ok"\s*:\s*true') { $healthy = $true; break }
+    Start-Sleep -Milliseconds 500
+  }
+  if ($healthy) {
+    Write-Host 'companion 已就绪。'
+  } else {
+    Write-Warning 'companion 健康检查未通过，壁纸首屏插件可能暂时超时。'
+  }
 }
 
 if (-not $NoLaunch -and $weRoot) {
   $weExe = Join-Path $weRoot 'wallpaper64.exe'
   if (-not (Test-Path -LiteralPath $weExe)) { $weExe = Join-Path $weRoot 'wallpaper32.exe' }
   if (Test-Path -LiteralPath $weExe) {
-    Write-Host '重新打开壁纸...'
-    Start-Process -FilePath $weExe -ArgumentList @('-control', 'openWallpaper', '-file', (Join-Path $target 'project.json'))
+    $projectFile = Join-Path $target 'project.json'
+
+    function Test-WallpaperRenderer {
+      return [bool](Get-Process -Name 'webwallpaper64' -ErrorAction SilentlyContinue)
+    }
+
+    function Open-WallpaperProject {
+      & $weExe -control openWallpaper -file $projectFile 2>$null | Out-Null
+    }
+
+    # 2.8.52 的 closeWallpaper 在本机会让 wallpaper64.exe 访问冲突崩溃，
+    # 因此这里不再用 close/open 组合，而是重启 WE 主进程后重新打开工程。
+    $weProcesses = @(Get-Process -Name 'wallpaper64', 'wallpaperui', 'webwallpaper64' -ErrorAction SilentlyContinue)
+    if ($weProcesses.Count -gt 0) {
+      Write-Host '重启 Wallpaper Engine（避免 closeWallpaper 崩溃）...'
+      $weProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+      for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 250
+        if (-not (Get-Process -Name 'wallpaper64', 'wallpaperui', 'webwallpaper64' -ErrorAction SilentlyContinue)) { break }
+      }
+    }
+
+    Write-Host '启动 Wallpaper Engine...'
+    Start-Process -FilePath $weExe
+    for ($i = 0; $i -lt 30 -and -not (Get-Process -Name 'wallpaper64' -ErrorAction SilentlyContinue); $i++) {
+      Start-Sleep -Milliseconds 500
+    }
+    # 等 UI 进程就绪后再发控制命令，否则 openWallpaper 可能落空。
+    for ($i = 0; $i -lt 20 -and -not (Get-Process -Name 'wallpaperui' -ErrorAction SilentlyContinue); $i++) {
+      Start-Sleep -Milliseconds 500
+    }
+
+    Write-Host '打开壁纸工程...'
+    Open-WallpaperProject
+
+    $rendererReady = $false
+    for ($i = 0; $i -lt 30; $i++) {
+      Start-Sleep -Milliseconds 500
+      if (Test-WallpaperRenderer) { $rendererReady = $true; break }
+    }
+    if (-not $rendererReady) {
+      Write-Host '首次打开没有检测到渲染进程，重试 openWallpaper...'
+      Open-WallpaperProject
+      for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (Test-WallpaperRenderer) { $rendererReady = $true; break }
+      }
+    }
+
+    if ($rendererReady) {
+      Write-Host '壁纸渲染进程已启动。'
+    } else {
+      Write-Warning '壁纸渲染进程仍未启动，请在 Wallpaper Engine 中手动重新选择 Mypage（UI）。'
+    }
   }
 }
 

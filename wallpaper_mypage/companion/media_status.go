@@ -2,8 +2,13 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
 	"runtime"
 	"strings"
 	"sync"
@@ -25,6 +30,12 @@ type MediaStatus struct {
 	ReadAt   int64   `json:"readAt,omitempty"`
 	AgeMS    int64   `json:"ageMs"`
 	Error    string  `json:"error,omitempty"`
+
+	// Thumbnail is a data URI emitted by the PowerShell SMTC reader only when
+	// the track changes. It is decoded into mediaStatusService and exposed to
+	// the page as a short /media/cover URL, so polling stays small.
+	Thumbnail    string `json:"thumbnail,omitempty"`
+	ThumbnailKey string `json:"thumbnailKey,omitempty"`
 }
 
 // mediaStatusService keeps one PowerShell SMTC reader alive and caches its
@@ -36,10 +47,21 @@ type mediaStatusService struct {
 	updated time.Time
 	started bool
 	stop    chan struct{}
+
+	thumbKey     string
+	thumb        []byte
+	thumbType    string
+	thumbVersion string
+
+	// netease supplies the timeline for NetEase Cloud Music, whose SMTC
+	// session exposes no duration/position on current builds.
+	netease *neteaseProgress
 }
 
 func newMediaStatusService() *mediaStatusService {
-	return &mediaStatusService{stop: make(chan struct{})}
+	service := &mediaStatusService{stop: make(chan struct{})}
+	service.netease = newNeteaseProgress()
+	return service
 }
 
 func (m *mediaStatusService) Start() {
@@ -47,6 +69,9 @@ func (m *mediaStatusService) Start() {
 		return
 	}
 	m.started = true
+	if m.netease != nil {
+		m.netease.Start()
+	}
 	go m.run()
 }
 
@@ -84,7 +109,7 @@ func (m *mediaStatusService) run() {
 		}
 
 		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 4096), 64*1024)
+		scanner.Buffer(make([]byte, 4096), 8*1024*1024)
 		for scanner.Scan() {
 			line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
 			if line == "" {
@@ -106,13 +131,56 @@ func (m *mediaStatusService) run() {
 }
 
 func (m *mediaStatusService) publish(status MediaStatus) {
+	if m.netease != nil {
+		m.netease.apply(&status)
+	}
 	if status.ReadAt == 0 {
 		status.ReadAt = time.Now().UnixMilli()
 	}
 	m.mu.Lock()
+	if status.ThumbnailKey != "" && status.ThumbnailKey != m.thumbKey {
+		m.thumbKey = status.ThumbnailKey
+		m.thumb = nil
+		m.thumbType = ""
+		m.thumbVersion = ""
+		if status.Thumbnail != "" {
+			if data, contentType, ok := decodeImageDataURI(status.Thumbnail); ok {
+				sum := sha1.Sum(data)
+				m.thumb = data
+				m.thumbType = contentType
+				m.thumbVersion = hex.EncodeToString(sum[:])[:12]
+			}
+		}
+	}
+	status.Thumbnail = ""
+	status.ThumbnailKey = ""
 	m.status = status
 	m.updated = time.Now()
 	m.mu.Unlock()
+}
+
+func decodeImageDataURI(value string) ([]byte, string, bool) {
+	if !strings.HasPrefix(value, "data:") {
+		return nil, "", false
+	}
+	comma := strings.IndexByte(value, ',')
+	if comma < 0 {
+		return nil, "", false
+	}
+	meta := value[5:comma]
+	parts := strings.Split(meta, ";")
+	if len(parts) < 2 || !strings.EqualFold(parts[len(parts)-1], "base64") {
+		return nil, "", false
+	}
+	contentType := strings.TrimSpace(parts[0])
+	if contentType == "" {
+		contentType = "image/jpeg"
+	}
+	data, err := base64.StdEncoding.DecodeString(value[comma+1:])
+	if err != nil || len(data) == 0 {
+		return nil, "", false
+	}
+	return data, contentType, true
 }
 
 func (m *mediaStatusService) wait(d time.Duration) bool {
@@ -147,6 +215,59 @@ func (m *mediaStatusService) Snapshot() MediaStatus {
 	return status
 }
 
+func (m *mediaStatusService) thumbnail() ([]byte, string, string) {
+	if m == nil {
+		return nil, "", ""
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.thumb) == 0 {
+		return nil, "", ""
+	}
+	data := append([]byte(nil), m.thumb...)
+	return data, m.thumbType, m.thumbVersion
+}
+
+func (m *mediaStatusService) thumbnailURL(r *http.Request, token string) string {
+	_, _, thumbVersion := m.thumbnail()
+	if thumbVersion == "" {
+		return ""
+	}
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1:17321"
+	}
+	return fmt.Sprintf("http://%s/media/cover?token=%s&v=%s", host, url.QueryEscape(token), url.QueryEscape(thumbVersion))
+}
+
+func (s *Server) handleMediaCover(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "token required"})
+		return
+	}
+	if s.mediaStatus == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, contentType, _ := s.mediaStatus.thumbnail()
+	if len(data) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if contentType == "" {
+		contentType = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 // handleMediaStatus is intentionally a plain GET endpoint: it is polled by the
 // wallpaper page, and the payload shape is also used by the page's fallback
 // logic when an older companion returns 404.
@@ -164,5 +285,7 @@ func (s *Server) handleMediaStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, MediaStatus{OK: false, Error: "SMTC reader unavailable"})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.mediaStatus.Snapshot())
+	status := s.mediaStatus.Snapshot()
+	status.Thumbnail = s.mediaStatus.thumbnailURL(r, s.token)
+	writeJSON(w, http.StatusOK, status)
 }

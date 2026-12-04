@@ -2663,7 +2663,15 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.10';
+      state.version = '0.5.12';
+      try {
+        const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
+        if (versionRes.ok) {
+          const versionData = await versionRes.json();
+          const versionText = String(versionData && versionData.version || '').trim();
+          if (versionText) state.version = versionText;
+        }
+      } catch (_) { /* version.json 不存在时使用构建版本兜底 */ }
       await ensureStore();
       applySavedCss();
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;

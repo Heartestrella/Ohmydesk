@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.11"
+const version = "0.5.12"
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -218,6 +218,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/media/seek", s.handleMediaSeek)
 	mux.HandleFunc("/media/status", s.handleMediaStatus)
+	mux.HandleFunc("/media/cover", s.handleMediaCover)
 	mux.HandleFunc("/lyrics", s.handleLyrics)
 	mux.HandleFunc("/clipboard", s.handleClipboard)
 	mux.HandleFunc("/sysinfo", s.handleSysInfo)
@@ -618,6 +619,16 @@ func (s *Server) handleMediaSeek(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("media seek: %.2fs", req.Seconds)
+	if s.mediaStatus != nil {
+		status := s.mediaStatus.Snapshot()
+		if strings.Contains(strings.ToLower(status.Source), "cloudmusic") {
+			// NetEase returns success from TryChangePlaybackPositionAsync but
+			// ignores the request; its SMTC controls also report no seek.
+			// Returning 502 avoids a fake optimistic jump in the page.
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "网易云不提供系统拖动接口，进度仅支持同步显示"})
+			return
+		}
+	}
 	if err := seekMedia(req.Seconds); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return

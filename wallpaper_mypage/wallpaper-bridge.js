@@ -29,7 +29,7 @@
     lyricsambientseconds: 10,
     shortcuts: true,
     shortcutsurl: 'http://127.0.0.1:17321',
-    shortcutstoken: '',
+    shortcutstoken: 'gh039test',
     shortcutlimit: 12,
     showstatus: true,
     theme: 'dark',
@@ -239,7 +239,11 @@
     }
     if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
       window.wallpaperRegisterMediaThumbnailListener((event) => {
-        state.media.thumbnail = event.thumbnail || '';
+        const nextThumbnail = event.thumbnail || '';
+        // companion 已经提供封面时，不要被 WE 的空 thumbnail 事件清掉。
+        if (!(companionMediaActive() && !nextThumbnail && state.media.thumbnail)) {
+          state.media.thumbnail = nextThumbnail;
+        }
         state.media.primaryColor = event.primaryColor || '';
         const cover = document.getElementById('we-cover');
         if (cover && state.media.thumbnail) cover.src = state.media.thumbnail;
@@ -393,6 +397,7 @@
     const nextTitle = String(data.title || '').trim();
     const nextArtist = String(data.artist || '').trim();
     const nextAlbum = String(data.album || '').trim();
+    const nextThumbnail = String(data.thumbnail || '').trim();
     if (!nextTitle && !nextArtist) {
       companionMediaEmpty();
       return;
@@ -411,7 +416,7 @@
       m.title = nextTitle;
       m.artist = nextArtist;
       m.album = nextAlbum;
-      m.thumbnail = '';
+      m.thumbnail = nextThumbnail;
       m.primaryColor = '';
       m.position = incoming;
       m.positionAt = now;
@@ -421,6 +426,7 @@
     } else {
       m.album = nextAlbum;
       m.duration = duration;
+      if (nextThumbnail) m.thumbnail = nextThumbnail;
       m.state = nextState;
       if (hasTimeline) m.timelineKnown = true;
       else m.timelineKnown = false;
@@ -801,6 +807,14 @@
       const m = state.media;
       const duration = effectiveMediaDuration();
       if (!duration) return;
+      if (m.companion === true && m.canSeek === false) {
+        event.preventDefault();
+        event.stopPropagation();
+        m.seekError = '当前播放器不支持拖动进度（网易云仅同步显示）';
+        window.setTimeout(() => { m.seekError = ''; renderLyricsPreview(); }, 3200);
+        renderLyricsPreview();
+        return;
+      }
       const beforeSeek = { position: getPlaybackPosition(), positionAt: performance.now() };
       const rect = bar.getBoundingClientRect();
       if (!rect.width) return;
@@ -884,6 +898,8 @@
     if (fill) {
       syncNowPlayingProgress(fill, getPlaybackPosition(), effectiveMediaDuration());
     }
+    const progress = el.querySelector('.we-np-progress');
+    if (progress) progress.classList.toggle('is-readonly', m.companion === true && m.canSeek === false);
     if (visible) ensureLyricsForMedia();
     renderLyricsPreview();
     const toggle = el.querySelector('[data-we-media="toggle"]');
@@ -1081,6 +1097,8 @@
     const visualDuration = effectiveMediaDuration();
     if (durationEl) durationEl.textContent = visualDuration ? `${m.duration ? '' : '~'}${formatClock(visualDuration)}` : '--:--';
     if (fill) syncNowPlayingProgress(fill, position, visualDuration);
+    const progress = el.querySelector('.we-np-progress');
+    if (progress) progress.classList.toggle('is-readonly', m.companion === true && m.canSeek === false);
   }
 
   // ---------------------------------------------------------

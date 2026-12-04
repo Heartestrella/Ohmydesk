@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,5 +61,58 @@ func TestMediaStatusSnapshotMarksStale(t *testing.T) {
 	}
 	if got.Error != "SMTC snapshot stale" {
 		t.Fatalf("unexpected stale error: %q", got.Error)
+	}
+}
+
+func TestMediaStatusThumbnailRoundTrip(t *testing.T) {
+	image := []byte{0xFF, 0xD8, 0xFF, 0xD9}
+	service := newMediaStatusService()
+	service.publish(MediaStatus{
+		OK:           true,
+		Title:        "Cover Song",
+		ThumbnailKey: "Cover Song|Artist|Album",
+		Thumbnail:    "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(image),
+	})
+	s := &Server{token: "test-token", mediaStatus: service}
+
+	req := httptest.NewRequest(http.MethodGet, "/media/status?token=test-token", nil)
+	rec := httptest.NewRecorder()
+	s.handleMediaStatus(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var got MediaStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Thumbnail, "/media/cover?token=test-token") {
+		t.Fatalf("missing cover URL: %#v", got)
+	}
+	coverURL, err := url.Parse(got.Thumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version := coverURL.Query().Get("v"); len(version) != 12 {
+		t.Fatalf("cover version should be a content hash, got %q", version)
+	}
+
+	coverReq := httptest.NewRequest(http.MethodGet, got.Thumbnail, nil)
+	coverRec := httptest.NewRecorder()
+	s.handleMediaCover(coverRec, coverReq)
+	if coverRec.Code != http.StatusOK {
+		t.Fatalf("cover status %d", coverRec.Code)
+	}
+	if !bytes.Equal(coverRec.Body.Bytes(), image) {
+		t.Fatalf("unexpected cover bytes: %v", coverRec.Body.Bytes())
+	}
+	if contentType := coverRec.Header().Get("Content-Type"); contentType != "image/jpeg" {
+		t.Fatalf("unexpected cover content type: %q", contentType)
+	}
+
+	badReq := httptest.NewRequest(http.MethodGet, "/media/cover?token=bad", nil)
+	badRec := httptest.NewRecorder()
+	s.handleMediaCover(badRec, badReq)
+	if badRec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad cover token status %d", badRec.Code)
 	}
 }

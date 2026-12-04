@@ -1254,3 +1254,5 @@ html.we-wallpaper .rail-collapse {
   100% { transform: translateX(360%); }
 }
 .we-np-progress:hover::before { background: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border)); }
+.we-np-progress.is-readonly { cursor: default; }
+.we-np-progress.is-readonly:hover::before { background: color-mix(in srgb, var(--color-border) 70%, transparent); }

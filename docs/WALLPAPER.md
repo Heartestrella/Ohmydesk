@@ -119,6 +119,13 @@ dist/wallpaper_mypage-0.4.1.zip
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.5.12 网易云进度与拖动边界
+
+- **网易云真实进度**：companion 新增只读的网易云进程内存读取（`cloudmusic.dll` 的 `AudioPlayer` / `AudioSchedule` 特征码），用内存 `Schedule` / `Duration` 补齐 SMTC 报不出的时间轴；实测 `/media/status` 从 `duration=0` 变为真实时长，页面媒体条时间与播放器同步。
+- **来源隔离**：只有当前 SMTC source 为 `cloudmusic` 时才覆盖进度，其它播放器仍走原有 SMTC 路径，不影响 Spotify 等可拖动播放器。
+- **拖动边界**：网易云 SMTC 的 `TryChangePlaybackPositionAsync` 会返回成功但实际不跳转；AF-Media-Bar 也只读内存、没有网易云 seek。Mypage 现在对网易云隐藏假成功：`/media/seek` 返回 502，页面进度条标为只读并提示“仅同步显示”，不再出现拖完又弹回旧位置。
+- **对齐参考实现**：特征码、偏移和读取策略与 `af-desktop/AF-Media-Bar` 的 `NetEase.cs` 一致；没有复制其源码，仅移植只读逻辑。
+
 ### 0.5.11 歌词插件化
 
 - **取词从内置模块变成标准插件**：删除 `static/js/lyrics-engine.js`，新增 `static/plugins/lyrics.js` + `lyrics.manifest.json`，登记进 `store.json`；`node scripts/check-plugins.mjs` / `test-plugins.mjs` 均通过。
