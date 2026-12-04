@@ -36,6 +36,33 @@ type MediaStatus struct {
 	// the page as a short /media/cover URL, so polling stays small.
 	Thumbnail    string `json:"thumbnail,omitempty"`
 	ThumbnailKey string `json:"thumbnailKey,omitempty"`
+
+	// Sessions carries every SMTC session in the system, not just the current
+	// one. The wallpaper page filters it by the user's app setting because
+	// browsers and helper processes often publish a session of their own.
+	Sessions []MediaSession `json:"sessions,omitempty"`
+}
+
+// MediaSession is one SMTC group. App is the SourceAppUserModelId, which the
+// page matches against a substring such as "cloudmusic" or "Spotify".
+type MediaSession struct {
+	App          string  `json:"app,omitempty"`
+	Title        string  `json:"title,omitempty"`
+	Artist       string  `json:"artist,omitempty"`
+	Album        string  `json:"album,omitempty"`
+	Position     float64 `json:"position"`
+	Duration     float64 `json:"duration"`
+	State        string  `json:"state,omitempty"`
+	CanSeek      bool    `json:"canSeek"`
+	IsCurrent    bool    `json:"isCurrent,omitempty"`
+	Thumbnail    string  `json:"thumbnail,omitempty"`
+	ThumbnailKey string  `json:"thumbnailKey,omitempty"`
+	Cover        string  `json:"cover,omitempty"`
+}
+
+type thumbEntry struct {
+	data        []byte
+	contentType string
 }
 
 // mediaStatusService keeps one PowerShell SMTC reader alive and caches its
@@ -53,13 +80,27 @@ type mediaStatusService struct {
 	thumbType    string
 	thumbVersion string
 
+	// Per-session covers: app -> the thumbnailKey it was decoded from, and
+	// app -> content hash used in /media/cover?v=. Keeping them separate lets
+	// the page show the pinned app's cover even when it is not the current
+	// session.
+	thumbs        map[string]thumbEntry
+	thumbOrder    []string
+	sessionKeys   map[string]string
+	sessionCovers map[string]string
+
 	// netease supplies the timeline for NetEase Cloud Music, whose SMTC
 	// session exposes no duration/position on current builds.
 	netease *neteaseProgress
 }
 
 func newMediaStatusService() *mediaStatusService {
-	service := &mediaStatusService{stop: make(chan struct{})}
+	service := &mediaStatusService{
+		stop:          make(chan struct{}),
+		thumbs:        make(map[string]thumbEntry),
+		sessionKeys:   make(map[string]string),
+		sessionCovers: make(map[string]string),
+	}
 	service.netease = newNeteaseProgress()
 	return service
 }
@@ -138,7 +179,7 @@ func (m *mediaStatusService) publish(status MediaStatus) {
 		status.ReadAt = time.Now().UnixMilli()
 	}
 	m.mu.Lock()
-	if status.ThumbnailKey != "" && status.ThumbnailKey != m.thumbKey {
+	if status.ThumbnailKey != m.thumbKey {
 		m.thumbKey = status.ThumbnailKey
 		m.thumb = nil
 		m.thumbType = ""
@@ -146,17 +187,65 @@ func (m *mediaStatusService) publish(status MediaStatus) {
 		if status.Thumbnail != "" {
 			if data, contentType, ok := decodeImageDataURI(status.Thumbnail); ok {
 				sum := sha1.Sum(data)
+				version := hex.EncodeToString(sum[:])[:12]
 				m.thumb = data
 				m.thumbType = contentType
-				m.thumbVersion = hex.EncodeToString(sum[:])[:12]
+				m.thumbVersion = version
+				m.putThumbLocked(version, data, contentType)
 			}
 		}
 	}
 	status.Thumbnail = ""
 	status.ThumbnailKey = ""
+	for i := range status.Sessions {
+		sess := &status.Sessions[i]
+		if sess.App == "" {
+			continue
+		}
+		if sess.ThumbnailKey == "" {
+			delete(m.sessionKeys, sess.App)
+			delete(m.sessionCovers, sess.App)
+			sess.Thumbnail = ""
+			continue
+		}
+		oldKey, hadKey := m.sessionKeys[sess.App]
+		if !hadKey || oldKey != sess.ThumbnailKey {
+			m.sessionKeys[sess.App] = sess.ThumbnailKey
+			delete(m.sessionCovers, sess.App)
+			if sess.Thumbnail != "" {
+				if data, contentType, ok := decodeImageDataURI(sess.Thumbnail); ok {
+					sum := sha1.Sum(data)
+					version := hex.EncodeToString(sum[:])[:12]
+					m.putThumbLocked(version, data, contentType)
+					m.sessionCovers[sess.App] = version
+				}
+			}
+		}
+		sess.Thumbnail = ""
+		sess.ThumbnailKey = ""
+	}
 	m.status = status
 	m.updated = time.Now()
 	m.mu.Unlock()
+}
+
+// putThumbLocked stores a cover by content hash. Callers hold m.mu.
+func (m *mediaStatusService) putThumbLocked(version string, data []byte, contentType string) {
+	if m.thumbs == nil {
+		m.thumbs = make(map[string]thumbEntry)
+	}
+	if _, exists := m.thumbs[version]; !exists {
+		m.thumbOrder = append(m.thumbOrder, version)
+	}
+	m.thumbs[version] = thumbEntry{data: data, contentType: contentType}
+	for len(m.thumbOrder) > 32 {
+		old := m.thumbOrder[0]
+		m.thumbOrder = m.thumbOrder[1:]
+		if old == m.thumbVersion {
+			continue
+		}
+		delete(m.thumbs, old)
+	}
 }
 
 func decodeImageDataURI(value string) ([]byte, string, bool) {
@@ -201,6 +290,11 @@ func (m *mediaStatusService) Snapshot() MediaStatus {
 	m.mu.RLock()
 	status := m.status
 	updated := m.updated
+	if len(status.Sessions) > 0 {
+		// The handler decorates each session with a cover URL; copy the slice so
+		// that does not mutate the cached snapshot.
+		status.Sessions = append([]MediaSession(nil), status.Sessions...)
+	}
 	m.mu.RUnlock()
 	if updated.IsZero() {
 		return MediaStatus{OK: false, Error: "SMTC reader starting"}
@@ -240,6 +334,39 @@ func (m *mediaStatusService) thumbnailURL(r *http.Request, token string) string 
 	return fmt.Sprintf("http://%s/media/cover?token=%s&v=%s", host, url.QueryEscape(token), url.QueryEscape(thumbVersion))
 }
 
+func (m *mediaStatusService) coverURL(r *http.Request, token, version string) string {
+	if version == "" {
+		return ""
+	}
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1:17321"
+	}
+	return fmt.Sprintf("http://%s/media/cover?token=%s&v=%s", host, url.QueryEscape(token), url.QueryEscape(version))
+}
+
+func (m *mediaStatusService) coverVersion(app string) string {
+	if m == nil || app == "" {
+		return ""
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.sessionCovers[app]
+}
+
+func (m *mediaStatusService) thumbByVersion(version string) ([]byte, string) {
+	if m == nil {
+		return nil, ""
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	entry, ok := m.thumbs[version]
+	if !ok || len(entry.data) == 0 {
+		return nil, ""
+	}
+	return append([]byte(nil), entry.data...), entry.contentType
+}
+
 func (s *Server) handleMediaCover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -254,7 +381,13 @@ func (s *Server) handleMediaCover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, contentType, _ := s.mediaStatus.thumbnail()
+	var data []byte
+	var contentType string
+	if version := r.URL.Query().Get("v"); version != "" {
+		data, contentType = s.mediaStatus.thumbByVersion(version)
+	} else {
+		data, contentType, _ = s.mediaStatus.thumbnail()
+	}
 	if len(data) == 0 {
 		http.NotFound(w, r)
 		return
@@ -287,5 +420,8 @@ func (s *Server) handleMediaStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	status := s.mediaStatus.Snapshot()
 	status.Thumbnail = s.mediaStatus.thumbnailURL(r, s.token)
+	for i := range status.Sessions {
+		status.Sessions[i].Cover = s.mediaStatus.coverURL(r, s.token, s.mediaStatus.coverVersion(status.Sessions[i].App))
+	}
 	writeJSON(w, http.StatusOK, status)
 }

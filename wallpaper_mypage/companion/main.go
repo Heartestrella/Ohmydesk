@@ -581,14 +581,27 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Action string `json:"action"`
+		App    string `json:"app"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
 		return
 	}
 	action := strings.ToLower(strings.TrimSpace(req.Action))
-	log.Printf("media action: %s", action)
-	if err := sendMediaAction(action); err != nil {
+	app := strings.TrimSpace(req.App)
+	if len(app) > 512 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "app too long"})
+		return
+	}
+	log.Printf("media action: %s app=%q", action, app)
+	var err error
+	if app != "" {
+		// 壁纸钉了某个媒体应用：只控制它，不要打到 current session。
+		err = sendMediaActionForApp(action, app)
+	} else {
+		err = sendMediaAction(action)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
@@ -609,6 +622,7 @@ func (s *Server) handleMediaSeek(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Seconds float64 `json:"seconds"`
+		App     string  `json:"app"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
@@ -618,18 +632,30 @@ func (s *Server) handleMediaSeek(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "seconds out of range"})
 		return
 	}
-	log.Printf("media seek: %.2fs", req.Seconds)
-	if s.mediaStatus != nil {
-		status := s.mediaStatus.Snapshot()
-		if strings.Contains(strings.ToLower(status.Source), "cloudmusic") {
-			// NetEase returns success from TryChangePlaybackPositionAsync but
-			// ignores the request; its SMTC controls also report no seek.
-			// Returning 502 avoids a fake optimistic jump in the page.
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "网易云不提供系统拖动接口，进度仅支持同步显示"})
-			return
-		}
+	app := strings.TrimSpace(req.App)
+	if len(app) > 512 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "app too long"})
+		return
 	}
-	if err := seekMedia(req.Seconds); err != nil {
+	log.Printf("media seek: %.2fs app=%q", req.Seconds, app)
+	source := app
+	if source == "" && s.mediaStatus != nil {
+		source = s.mediaStatus.Snapshot().Source
+	}
+	if strings.Contains(strings.ToLower(source), "cloudmusic") {
+		// NetEase returns success from TryChangePlaybackPositionAsync but
+		// ignores the request; its SMTC controls also report no seek.
+		// Returning 502 avoids a fake optimistic jump in the page.
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "网易云不提供系统拖动接口，进度仅支持同步显示"})
+		return
+	}
+	var err error
+	if app != "" {
+		err = seekMediaForApp(app, req.Seconds)
+	} else {
+		err = seekMedia(req.Seconds)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}

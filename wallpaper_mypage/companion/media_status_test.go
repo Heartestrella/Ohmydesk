@@ -64,6 +64,50 @@ func TestMediaStatusSnapshotMarksStale(t *testing.T) {
 	}
 }
 
+func TestMediaStatusSessionCovers(t *testing.T) {
+	image := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	service := newMediaStatusService()
+	service.publish(MediaStatus{
+		OK: true,
+		Sessions: []MediaSession{{
+			App:          "cloudmusic.exe",
+			Title:        "Beautiful Now",
+			Artist:       "Zedd",
+			State:        "Playing",
+			ThumbnailKey: "cloudmusic.exe|Beautiful Now|Zedd|",
+			Thumbnail:    "data:image/png;base64," + base64.StdEncoding.EncodeToString(image),
+		}},
+	})
+	s := &Server{token: "test-token", mediaStatus: service}
+
+	req := httptest.NewRequest(http.MethodGet, "/media/status?token=test-token", nil)
+	rec := httptest.NewRecorder()
+	s.handleMediaStatus(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var got MediaStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sessions) != 1 || got.Sessions[0].App != "cloudmusic.exe" {
+		t.Fatalf("sessions missing: %#v", got.Sessions)
+	}
+	if !strings.Contains(got.Sessions[0].Cover, "/media/cover?token=test-token") {
+		t.Fatalf("missing session cover URL: %#v", got.Sessions[0])
+	}
+
+	coverReq := httptest.NewRequest(http.MethodGet, got.Sessions[0].Cover, nil)
+	coverRec := httptest.NewRecorder()
+	s.handleMediaCover(coverRec, coverReq)
+	if coverRec.Code != http.StatusOK {
+		t.Fatalf("cover status %d", coverRec.Code)
+	}
+	if !bytes.Equal(coverRec.Body.Bytes(), image) {
+		t.Fatalf("unexpected session cover bytes: %v", coverRec.Body.Bytes())
+	}
+}
+
 func TestMediaStatusThumbnailRoundTrip(t *testing.T) {
 	image := []byte{0xFF, 0xD8, 0xFF, 0xD9}
 	service := newMediaStatusService()

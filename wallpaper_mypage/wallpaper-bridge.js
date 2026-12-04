@@ -31,6 +31,8 @@
     shortcutsurl: 'http://127.0.0.1:17321',
     shortcutstoken: 'gh039test',
     shortcutlimit: 12,
+    // 只监听指定应用的 SMTC（AUMID / 进程名关键字）。留空时沿用系统当前会话。
+    smtcapp: '',
     showstatus: true,
     theme: 'dark',
     backgroundtype: 'theme',
@@ -79,6 +81,10 @@
       source: 'we',
       canSeek: true,
       timelineKnown: false,
+      // 从 sessions 里选中的 SMTC 应用；placeholder 表示设置了应用但没找到。
+      app: '',
+      placeholder: false,
+      pin: '',
     },
     lyrics: {
       key: '',
@@ -124,6 +130,8 @@
           state.props[key] = properties[key].value;
         }
       });
+      // 改了“只监听应用”就立刻按新筛选条件取一次，不等下一个 500ms 轮询。
+      if (properties.smtcapp) state.companionMedia.lastPollAt = 0;
       applyProperties();
       applyLyricsView(readLyricsView());
     },
@@ -234,6 +242,8 @@
         state.media.title = nextTitle;
         state.media.artist = event.artist || event.subTitle || '';
         state.media.album = event.albumTitle || '';
+        state.media.placeholder = false;
+        state.media.app = '';
         renderNowPlaying();
       });
     }
@@ -324,6 +334,36 @@
     return playback.paused;
   }
 
+  // 把 AUMID / 进程名翻成人能看懂的名字，同时保留原始值用于匹配。
+  const SMTC_APP_NAMES = [
+    [/cloudmusic|netease/i, '网易云音乐'],
+    [/qqmusic/i, 'QQ 音乐'],
+    [/kugou/i, '酷狗音乐'],
+    [/spotify/i, 'Spotify'],
+    [/qishui|soda/i, '汽水音乐'],
+    [/msedge|chrome|firefox|brave|opera|vivaldi/i, '浏览器'],
+    [/zunemusic|music\.ui/i, '媒体播放器'],
+  ];
+
+  function smtcAppLabel(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    for (const [pattern, label] of SMTC_APP_NAMES) {
+      if (pattern.test(raw)) return label;
+    }
+    const tail = raw.replace(/!.*$/, '').split(/[\\/]/).pop() || raw;
+    return tail.replace(/\.exe$/i, '');
+  }
+
+  function smtcAppMatches(session, needle) {
+    const pin = String(needle || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!pin) return false;
+    const app = String(session && session.app || '').toLowerCase();
+    if (!app) return false;
+    const label = smtcAppLabel(app).toLowerCase().replace(/\s+/g, '');
+    return app.includes(pin) || label.includes(pin);
+  }
+
   function startCompanionMediaWatch() {
     const watch = state.companionMedia;
     const endpoint = companionURL('/media/status');
@@ -388,20 +428,89 @@
     m.seekGuardUntil = 0;
     m.timelineKnown = false;
     m.source = 'companion';
+    m.app = '';
+    m.placeholder = false;
+    m.pin = '';
+    renderNowPlaying();
+  }
+
+  // 设置了“只监听应用”却找不到对应会话时，不退回当前会话——那正是串进程的来源。
+  // 连续两次空轮询后显示占位条，并列出系统里现有的应用名。
+  function applyPinnedMediaMissing(pin, sessions) {
+    const watch = state.companionMedia;
+    watch.emptyPolls += 1;
+    if (watch.emptyPolls < 2) return;
+    const names = [];
+    for (const session of Array.isArray(sessions) ? sessions : []) {
+      const label = smtcAppLabel(session && session.app);
+      if (label && !names.includes(label)) names.push(label);
+    }
+    const m = state.media;
+    const signature = `${pin}|${names.join('\u0000')}`;
+    if (m.placeholder && m.pin === signature) {
+      renderNowPlaying();
+      return;
+    }
+    const self = smtcAppLabel(pin) || pin;
+    m.title = '未找到媒体应用';
+    m.artist = names.length
+      ? `「${self}」· 当前：${names.slice(0, 3).join('、')}`
+      : `「${self}」`;
+    m.album = '';
+    m.thumbnail = '';
+    m.state = playbackConstants().stopped;
+    m.position = 0;
+    m.positionAt = performance.now();
+    m.duration = 0;
+    m.canSeek = false;
+    m.timelineKnown = false;
+    m.seekGuardUntil = 0;
+    m.companion = true;
+    m.companionAt = Date.now();
+    m.companionError = '';
+    m.source = 'companion';
+    m.enabled = true;
+    m.app = '';
+    m.placeholder = true;
+    m.pin = signature;
+    // 占位条没有曲目，清掉上一首的歌词，避免“未找到媒体应用”旁边还挂着别的歌词。
+    state.lyrics.key = `${m.title}\u0000${m.artist}`;
+    state.lyrics.lines = [];
+    state.lyrics.status = 'none';
+    state.lyrics.source = '';
+    state.lyrics.duration = 0;
     renderNowPlaying();
   }
 
   function applyCompanionMedia(data) {
     const m = state.media;
     const watch = state.companionMedia;
+    const pin = String(state.props.smtcapp || '').trim();
+    if (pin) {
+      const sessions = Array.isArray(data.sessions) ? data.sessions : null;
+      // 旧版 companion 没有 sessions，只能沿用当前会话，避免整条媒体条消失。
+      if (sessions) {
+        const hit = sessions.find((session) => smtcAppMatches(session, pin));
+        if (!hit) {
+          applyPinnedMediaMissing(pin, sessions);
+          return;
+        }
+        data = hit;
+      }
+    }
     const nextTitle = String(data.title || '').trim();
     const nextArtist = String(data.artist || '').trim();
     const nextAlbum = String(data.album || '').trim();
-    const nextThumbnail = String(data.thumbnail || '').trim();
+    const nextThumbnail = String(data.cover || data.thumbnail || '').trim();
+    const nextApp = String(data.app || data.source || '').trim();
     if (!nextTitle && !nextArtist) {
       companionMediaEmpty();
       return;
     }
+
+    m.placeholder = false;
+    m.pin = '';
+    m.app = nextApp;
 
     const nextState = companionPlaybackState(data.state);
     const now = performance.now();
@@ -732,16 +841,20 @@
   }
 
   function mediaControl(action) {
+    if (state.media.placeholder) return;
     const u = companionURL('/media');
     if (!u) return;
+    const pin = String(state.props.smtcapp || '').trim();
     fetch(u.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
+      // 钉了应用时精确控制该 SMTC 会话，否则沿用系统媒体键。
+      body: JSON.stringify({ action, app: pin ? (state.media.app || '') : '' }),
     }).catch(() => { /* companion 未启动时静默 */ });
   }
 
   async function mediaSeek(seconds, previous) {
+    if (state.media.placeholder) return false;
     const now = performance.now();
     // 先做乐观更新：拖动松手后歌词立即按目标时间重排；随后忽略
     // 播放器/WE 回传的旧 Timeline，直到真实位置追上或守卫超时。
@@ -768,7 +881,10 @@
         method: 'POST',
         mode: 'cors',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seconds }),
+        body: JSON.stringify({
+          seconds,
+          app: String(state.props.smtcapp || '').trim() ? (state.media.app || '') : '',
+        }),
       });
       if (!res.ok) {
         state.media.seekGuardUntil = 0;
@@ -883,8 +999,10 @@
       title.title = m.title || '';
     }
     if (artist) {
-      artist.textContent = shortMediaText(cleanMediaTitle(m.artist || m.album) || '系统媒体', 20);
-      artist.title = m.artist || m.album || '';
+      const artistText = cleanMediaTitle(m.artist || m.album) || '系统媒体';
+      artist.textContent = shortMediaText(artistText, m.placeholder ? 52 : 20);
+      const appLabel = m.app ? smtcAppLabel(m.app) : '';
+      artist.title = [m.artist || m.album, appLabel].filter(Boolean).join(' · ') || artistText;
     }
     if (cover) {
       if (m.thumbnail) {
@@ -918,6 +1036,7 @@
   // ---------------------------------------------------------
   function ensureLyricsForMedia() {
     const m = state.media;
+    if (m.placeholder) return;
     const title = String(m.title || '').trim();
     const artist = String(m.artist || '').trim();
     if (!title) return;

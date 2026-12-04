@@ -203,6 +203,13 @@
         "max": 0.8,
         "fraction": true,
         "precision": 2
+      },
+      "smtcapp": {
+        "index": 21,
+        "order": 121,
+        "text": "只监听媒体应用（如 网易云 / QQ音乐 / Spotify，留空=系统当前）",
+        "type": "textinput",
+        "value": ""
       }
     }
   },

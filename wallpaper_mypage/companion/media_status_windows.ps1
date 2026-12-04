@@ -15,7 +15,8 @@ function Await($WinRtTask, $ResultType) {
 $manager = $null
 
 function Write-Status($obj) {
-  $json = $obj | ConvertTo-Json -Compress
+  # 会话是嵌套数组，-Depth 不够会被 ConvertTo-Json 折成字符串。
+  $json = $obj | ConvertTo-Json -Compress -Depth 6
   [Console]::Out.WriteLine($json)
   [Console]::Out.Flush()
 }
@@ -59,10 +60,10 @@ function Get-ThumbnailDataUri($thumbRef) {
   }
 }
 
-$lastThumbKey = ''
-$lastThumbUri = ''
-$lastThumbAttempt = [DateTime]::UtcNow
-$thumbDirty = $false
+# 每个应用单独记一次封面，避免多会话轮询时互相覆盖。
+$lastThumbKeys = @{}
+$lastThumbUris = @{}
+$lastThumbAttempts = @{}
 
 while ($true) {
   if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }
@@ -71,15 +72,22 @@ while ($true) {
     if ($null -eq $manager) {
       $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
     }
-    $session = $manager.GetCurrentSession()
-    if ($null -eq $session) {
-      $lastThumbKey = ''
-      $lastThumbUri = ''
-      Write-Status ([ordered]@{ ok = $false; error = 'no media session'; readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() })
-    } else {
-      $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-      $timeline = $session.GetTimelineProperties()
-      $info = $session.GetPlaybackInfo()
+
+    $current = $manager.GetCurrentSession()
+    $currentApp = ''
+    if ($null -ne $current) { $currentApp = [string]$current.SourceAppUserModelId }
+
+    $sessions = @()
+    foreach ($session in $manager.GetSessions()) {
+      if ($null -eq $session) { continue }
+      $app = [string]$session.SourceAppUserModelId
+      try {
+        $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+        $timeline = $session.GetTimelineProperties()
+        $info = $session.GetPlaybackInfo()
+      } catch {
+        continue
+      }
 
       $title = [string]$props.Title
       $artist = [string]$props.Artist
@@ -89,19 +97,23 @@ while ($true) {
       if ($position -lt 0) { $position = 0 }
       if ($duration -lt 0) { $duration = 0 }
 
-      $thumbKey = $title + '|' + $artist + '|' + $album
-      $thumbDirty = $false
+      $thumbKey = $app + '|' + $title + '|' + $artist + '|' + $album
       $now = [DateTime]::UtcNow
-      $needsThumb = ($thumbKey -ne $lastThumbKey) -or ([string]::IsNullOrEmpty($lastThumbUri) -and ($now - $lastThumbAttempt).TotalSeconds -ge 5)
+      $needsThumb = ($thumbKey -ne $lastThumbKeys[$app])
+      if (-not $needsThumb -and [string]::IsNullOrEmpty($lastThumbUris[$app])) {
+        $attempt = $lastThumbAttempts[$app]
+        if ($null -eq $attempt -or ($now - $attempt).TotalSeconds -ge 5) { $needsThumb = $true }
+      }
+      $thumbUri = ''
       if ($needsThumb) {
-        $lastThumbKey = $thumbKey
-        $lastThumbAttempt = $now
-        $lastThumbUri = Get-ThumbnailDataUri $props.Thumbnail
-        $thumbDirty = $true
+        $lastThumbKeys[$app] = $thumbKey
+        $lastThumbAttempts[$app] = $now
+        $thumbUri = Get-ThumbnailDataUri $props.Thumbnail
+        $lastThumbUris[$app] = $thumbUri
       }
 
-      $status = [ordered]@{
-        ok = $true
+      $row = [ordered]@{
+        app = $app
         title = $title
         artist = $artist
         album = $album
@@ -109,18 +121,66 @@ while ($true) {
         duration = $duration
         state = [string]$info.PlaybackStatus
         canSeek = [bool]$info.Controls.IsPlaybackPositionEnabled
-        source = [string]$session.SourceAppUserModelId
+        isCurrent = ($app -ne '' -and $app -eq $currentApp)
         thumbnailKey = $thumbKey
         readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
       }
-      if ($thumbDirty) { $status['thumbnail'] = $lastThumbUri }
+      if ($needsThumb -and -not [string]::IsNullOrEmpty($thumbUri)) { $row['thumbnail'] = $thumbUri }
+      $sessions += $row
+    }
+
+    if ($sessions.Count -eq 0) {
+      $lastThumbKeys = @{}
+      $lastThumbUris = @{}
+      $lastThumbAttempts = @{}
+      Write-Status ([ordered]@{
+        ok = $false
+        error = 'no media session'
+        sessions = @()
+        readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+      })
+    } else {
+      # 顶层字段保持旧契约（当前会话）；前端按设置挑 sessions 里的任意一组。
+      $top = $null
+      if ($currentApp -ne '') {
+        $top = $sessions | Where-Object { $_.app -eq $currentApp } | Select-Object -First 1
+      }
+      if ($null -eq $top) {
+        $top = $sessions | Where-Object { $_.state -eq 'Playing' -and $_.title -ne '' } | Select-Object -First 1
+      }
+      if ($null -eq $top) {
+        $top = $sessions | Where-Object { $_.title -ne '' } | Select-Object -First 1
+      }
+      if ($null -eq $top) { $top = $sessions[0] }
+
+      $status = [ordered]@{
+        ok = $true
+        title = $top.title
+        artist = $top.artist
+        album = $top.album
+        position = $top.position
+        duration = $top.duration
+        state = $top.state
+        canSeek = $top.canSeek
+        source = $top.app
+        thumbnailKey = $top.thumbnailKey
+        sessions = $sessions
+        readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+      }
+      if ($top.Contains('thumbnail')) { $status['thumbnail'] = $top['thumbnail'] }
       Write-Status $status
     }
   } catch {
     $manager = $null
-    $lastThumbKey = ''
-    $lastThumbUri = ''
-    Write-Status ([ordered]@{ ok = $false; error = [string]$_.Exception.Message; readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() })
+    $lastThumbKeys = @{}
+    $lastThumbUris = @{}
+    $lastThumbAttempts = @{}
+    Write-Status ([ordered]@{
+      ok = $false
+      error = [string]$_.Exception.Message
+      sessions = @()
+      readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+    })
   }
 
   Start-Sleep -Milliseconds 250
