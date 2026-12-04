@@ -13,6 +13,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "hitokoto 随机句子 适合放在首页当一句轻量提醒",
+  "tags": [
+    "桌面与组件",
+    "一言"
+  ],
   "entry": "./plugins/quote.js",
   "cors": [
     "https://v1.hitokoto.cn"

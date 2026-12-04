@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "读取 npm registry 的版本、许可证、依赖数和包体积 免密钥",
+  "tags": [
+    "工具与效率",
+    "npm"
+  ],
   "entry": "./plugins/npm.js",
   "cors": [
     "https://registry.npmjs.org"

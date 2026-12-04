@@ -80,6 +80,7 @@ if ($env:OneDriveCommercial) { Add-DesktopDirectory (Join-Path $env:OneDriveComm
 
 $items = New-Object System.Collections.ArrayList
 $seenFiles = @{}
+$seenEntries = @{}
 $wsh = New-Object -ComObject WScript.Shell
 
 foreach ($dir in $directories) {
@@ -116,6 +117,17 @@ foreach ($dir in $directories) {
 
       $icon = Get-ShortcutIconData -ShortcutPath $fullPath -TargetPath $target -IconLocation $iconLocation
       $displayName = if ($_.BaseName) { $_.BaseName } else { $_.Name }
+
+      # 用户桌面、公共桌面和 OneDrive 桌面可能指向同一套快捷方式；只按文件路径
+      # 去重会把同一个应用算多次。这里按“显示名 + 目标”去重，保留先枚举到的项。
+      $dedupeTarget = if ($url) { $url } elseif ($target) { $target } else { $arguments }
+      $dedupeKey = (($displayName + '|' + $dedupeTarget).ToLowerInvariant())
+      if ($seenEntries.ContainsKey($dedupeKey)) { return }
+      $seenEntries[$dedupeKey] = $true
+
+      # 目标、URL、参数全空的快捷方式无法启动，通常是损坏项或安装残留；
+      # 留在列表里只会出现空图标，并让数量对不上。
+      if (-not $target -and -not $url -and -not $arguments) { return }
 
       [void]$items.Add([pscustomobject]@{
         id         = Get-StableId $fullPath

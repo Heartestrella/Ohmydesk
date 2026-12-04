@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+  "tags": [
+    "媒体与播放",
+    "歌词"
+  ],
   "entry": "./plugins/lyrics.js",
   "cors": [
     "https://lrclib.net"

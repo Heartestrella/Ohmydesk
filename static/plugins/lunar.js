@@ -73,6 +73,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "农历、二十四节气、自定义倒计时 纯前端计算",
+  "tags": [
+    "时间与日历",
+    "农历"
+  ],
   "entry": "./plugins/lunar.js",
   "cors": [],
   "apis": [],

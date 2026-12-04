@@ -17,6 +17,7 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "读取 GitHub 公共 API",
+  "tags": ["数据与行情", "GitHub"],
   "entry": "./plugins/github.js",
   "cors": ["https://api.github.com"],
   "apis": ["http"],
@@ -28,8 +29,9 @@
 }
 ```
 
+- `tags`：插件标签，字符串数组，最多 8 个；第一个标签决定安装页的主分区，其余标签用于筛选和展示。每个标签 1–16 个字符，允许中文、字母、数字、空格和 `._+#-`。
 - `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
-- `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。
+- `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用 `companion: ['media']`。
 - `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。`"*"` 为高危。
 - `weapi`：允许读取的 Wallpaper Engine 数据，当前支持 `host`、`props`、`fps`、`paused`、`media`、`audio`、`isWallpaper`、`*`。
 - `settings` / `settingsHtml`：插件设置面板的声明。首页不再为了读设置而 import 插件代码。
@@ -50,6 +52,10 @@ CORS 拒绝：manifest.cors 未声明 https://example.com
 
 ```js
 await ctx.fetchJson(url, { timeout: 8000 });          // http
+await ctx.fetchText(url, { timeout: 8000 });          // http，返回文本
+await ctx.ui.openExternal('https://example.com');      // openExternal
+await ctx.ui.notify('任务完成', 'ok');                  // notify
+await ctx.clipboard.readText();                         // clipboard，只读
 await ctx.storage.get('key', fallback);                 // storage
 await ctx.companion.get('sysinfo');                     // companion
 await ctx.companion.post('convert', { body: {...} });   // companion action
@@ -58,6 +64,13 @@ await ctx.api.call('we.get', { key: 'fps' });           // 等价底层调用
 ```
 
 宿主侧 `PluginHostApi.dispatch(manifest, method, params)` 统一做权限检查、CORS 校验、响应大小限制、重定向后再次校验和 companion token 注入。插件拿不到 companion 地址或 token。
+
+新增强的边界：
+
+- `fetchJson` / `fetchText` 共用同一套 CORS、5MB 上限、GET/POST 限制和重定向复检；`fetchText` 不自动解析 JSON。
+- `ui.notify` 只接受 240 字符以内的文本，按插件每分钟最多 20 条，避免刷屏；`level` 只支持 `ok` / `err`。
+- `clipboard` 目前只提供 `readText()`，返回最多 100KB；不提供静默写剪贴板，避免插件覆盖用户内容。壁纸模式优先调用 companion 的 `/clipboard`，浏览器模式回退 `navigator.clipboard`。
+- `ui.openExternal` 只允许 http(s)，按插件每分钟最多 10 次；壁纸模式交给 companion 的系统浏览器入口。
 
 `ctx.companion.get()` 优先走 companion 的 `/api?op=...` 统一入口，旧版 companion 没有 `/api` 时自动回退到原端点。
 
@@ -136,7 +149,7 @@ const data = await ctx.companion.get('lyrics', {
 
 ## 安装器行为
 
-`store.json` 的每个条目需要 `manifestUrl` 和 `permissions` 摘要。安装/更新时：
+`store.json` 的每个条目需要 `manifestUrl`、`permissions` 摘要和 `tags`；`tags` 必须与 manifest 中的顺序一致。安装/更新时：
 
 1. 读取并校验 manifest；
 2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；

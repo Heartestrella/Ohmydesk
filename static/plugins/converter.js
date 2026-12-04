@@ -6,6 +6,10 @@ export const manifest = {
   "version": "1.1.0",
   "author": "wallpaper_mypage",
   "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
+  "tags": [
+    "工具与效率",
+    "文件"
+  ],
   "entry": "./plugins/converter.js",
   "cors": [],
   "apis": [],

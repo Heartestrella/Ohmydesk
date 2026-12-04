@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "本地生成正弦 / 余弦曲线 演示 chart 视图",
+  "tags": [
+    "示例",
+    "图表"
+  ],
   "entry": "./plugins/sine.js",
   "cors": [],
   "apis": [],

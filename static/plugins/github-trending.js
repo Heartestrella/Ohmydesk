@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "最近创建、star 增长快的 GitHub 仓库",
+  "tags": [
+    "数据与行情",
+    "GitHub"
+  ],
   "entry": "./plugins/github-trending.js",
   "cors": [
     "https://api.github.com"

@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "HEX / RGB / HSL 互转 附同色系与对比度",
+  "tags": [
+    "工具与效率",
+    "设计"
+  ],
   "entry": "./plugins/color.js",
   "cors": [],
   "apis": [],

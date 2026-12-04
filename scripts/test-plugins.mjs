@@ -43,7 +43,7 @@ const pass = (id, msg) => passes.push(`[${id}] ${msg}`);
 
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const FIELD_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]*$/;
-const SETTING_TYPES = new Set(['text', 'number', 'textarea', 'select', 'switch', 'list']);
+const SETTING_TYPES = new Set(['text', 'number', 'textarea', 'select', 'switch', 'list', 'shortcuts']);
 const VIEWS = new Set(['kv', 'chart', 'table', 'list', 'text', 'audio', 'html', 'raw', 'upload', 'converter']);
 const UNSAFE_HTML = [
   [/<script\b/i, 'script 标签'],

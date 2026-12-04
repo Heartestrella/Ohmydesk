@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "Nager.Date 公共假日 显示接下来的节日和倒计时",
+  "tags": [
+    "时间与日历",
+    "假期"
+  ],
   "entry": "./plugins/holidays.js",
   "cors": [
     "https://date.nager.at"

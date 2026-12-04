@@ -197,7 +197,7 @@
     wpKeyboardEl: null,
     wpKeyboardTarget: null,
     uploadJobs: new Map(),
-    pluginLimit: 10,
+    pluginTag: '',
     alarmFired: new Set(),
     alarmAudio: null,
     windowZ: 40,
@@ -1334,7 +1334,7 @@
     return { init, timeout };
   }
 
-  async function pluginHttpFetch(manifest, params = {}) {
+  async function pluginHttpRequest(manifest, params = {}) {
     requirePluginApi(manifest, 'http');
     const url = String(params.url || '').trim();
     if (!url) throw new Error('缺少接口地址');
@@ -1361,8 +1361,77 @@
     const text = await res.text();
     if (text.length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return text;
+  }
+
+  async function pluginHttpFetch(manifest, params = {}) {
+    const text = await pluginHttpRequest(manifest, params);
     try { return JSON.parse(text); }
     catch (_) { throw new Error('接口返回的不是 JSON'); }
+  }
+
+  async function pluginHttpText(manifest, params = {}) {
+    return pluginHttpRequest(manifest, params);
+  }
+
+  const PLUGIN_NOTIFY_LOG = new Map();
+
+  function pluginNotify(manifest, params = {}) {
+    requirePluginApi(manifest, 'notify');
+    const message = String(params.message || '').trim();
+    if (!message) throw new Error('通知内容不能为空');
+    if (message.length > 240) throw new Error('通知内容超过 240 字符');
+    const now = Date.now();
+    const key = String(manifest.id || '');
+    const recent = (PLUGIN_NOTIFY_LOG.get(key) || []).filter((ts) => now - ts < 60000);
+    if (recent.length >= 20) throw new Error('通知过于频繁，请稍后再试');
+    recent.push(now);
+    PLUGIN_NOTIFY_LOG.set(key, recent);
+    toast(message, params.level === 'err' ? 'err' : 'ok');
+    return true;
+  }
+
+  const PLUGIN_OPEN_LOG = new Map();
+
+  async function pluginOpenExternal(manifest, params = {}) {
+    requirePluginApi(manifest, 'openExternal');
+    const url = String(params.url || '');
+    if (!/^https?:\/\//i.test(url)) throw new Error('只允许打开 http(s) 链接');
+    const now = Date.now();
+    const key = String(manifest.id || '');
+    const recent = (PLUGIN_OPEN_LOG.get(key) || []).filter((ts) => now - ts < 60000);
+    if (recent.length >= 10) throw new Error('打开链接过于频繁，请稍后再试');
+    recent.push(now);
+    PLUGIN_OPEN_LOG.set(key, recent);
+    if (isWallpaperMode()) return openExternalFromWallpaper(url);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+
+  async function pluginClipboardRead(manifest) {
+    requirePluginApi(manifest, 'clipboard');
+    let text = '';
+    // 壁纸 CEF 里 navigator.clipboard.readText() 可能一直 pending；
+    // 有 companion 时优先走它的只读接口。
+    const endpoint = companionEndpoint('/clipboard');
+    if (endpoint) {
+      try {
+        const res = await fetch(endpoint, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          text = String(data.text || '');
+        }
+      } catch (_) { /* 回退浏览器剪贴板 */ }
+    }
+    if (!text && navigator.clipboard?.readText) {
+      try {
+        text = await Promise.race([
+          navigator.clipboard.readText(),
+          new Promise((resolve) => window.setTimeout(() => resolve(''), 700)),
+        ]);
+      } catch (_) { /* ignore */ }
+    }
+    return String(text || '').slice(0, 100000);
   }
 
   async function pluginCompanionCall(manifest, op, params = {}) {
@@ -1437,6 +1506,12 @@
       switch (method) {
         case 'http.fetch':
           return pluginHttpFetch(manifest, params);
+        case 'http.text':
+          return pluginHttpText(manifest, params);
+        case 'ui.notify':
+          return pluginNotify(manifest, params);
+        case 'clipboard.read':
+          return pluginClipboardRead(manifest);
         case 'storage.get':
           requirePluginApi(manifest, 'storage');
           return readPluginStorage(manifest, params.key, params.fallback ?? null);
@@ -1459,10 +1534,7 @@
         case 'we.get':
           return pluginWeGet(manifest, String(params.key || ''));
         case 'ui.openExternal':
-          requirePluginApi(manifest, 'openExternal');
-          if (!/^https?:\/\//i.test(String(params.url || ''))) throw new Error('只允许打开 http(s) 链接');
-          if (isWallpaperMode()) return openExternalFromWallpaper(params.url);
-          return window.open(params.url, '_blank', 'noopener,noreferrer');
+          return pluginOpenExternal(manifest, params);
         default:
           throw new Error(`未知插件 API：${method}`);
       }
@@ -1483,6 +1555,7 @@
       },
       manifest: manifest ? { ...manifest } : null,
       fetchJson: (url, options = {}) => PluginHostApi.dispatch(manifest, 'http.fetch', { url, options }),
+      fetchText: (url, options = {}) => PluginHostApi.dispatch(manifest, 'http.text', { url, options }),
       pickPath,
       fmtBytes,
       storageEstimate: () => PluginHostApi.dispatch(manifest, 'storage.estimate', {}),
@@ -1502,6 +1575,13 @@
         set: (key, value) => PluginHostApi.dispatch(manifest, 'storage.set', { key, value }),
         remove: (key) => PluginHostApi.dispatch(manifest, 'storage.remove', { key }),
         keys: (prefix = '') => PluginHostApi.dispatch(manifest, 'storage.keys', { prefix }),
+      },
+      ui: {
+        openExternal: (url) => PluginHostApi.dispatch(manifest, 'ui.openExternal', { url }),
+        notify: (message, level = 'ok') => PluginHostApi.dispatch(manifest, 'ui.notify', { message, level }),
+      },
+      clipboard: {
+        readText: () => PluginHostApi.dispatch(manifest, 'clipboard.read', {}),
       },
     };
   }
@@ -2639,10 +2719,10 @@
       options: {
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
-        pluginVersion: entry.version || '1.1.0',
+        pluginVersion: entry.version || '1.2.1',
         runtime: 'worker',
         timeout: 8000,
-        limit: 12,
+        limit: 0,
         refresh: 300,
       },
     });
@@ -7117,8 +7197,6 @@
     Promise.resolve(saveConfig({ silent: true })).catch(() => { /* ignore */ });
   }
 
-  const PLUGIN_PAGE_SIZE = 10;
-
   async function renderPluginCatalog() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -7156,28 +7234,34 @@
 
   async function confirmPluginInstall(entry, manifest) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
-    const needs = warnings.length || manifest.risk === 'high';
-    if (!needs) return true;
+    const description = String(entry.description || manifest.description || '').trim();
+    const tags = Array.isArray(entry.tags) && entry.tags.length
+      ? entry.tags
+      : (Array.isArray(manifest.tags) ? manifest.tags : []);
     const lines = [
-      `插件「${entry.name}」申请了较高权限：`,
-      PluginSecurity.permissionText(manifest),
+      description || '（这个插件没有填写描述）',
+      ...(tags.length ? [`标签：${tags.join(' / ')}`] : []),
       '',
-      ...warnings.map((line) => `• ${line}`),
+      `作者：${entry.author || manifest.author || '未署名'}    版本：v${pluginVersionOf(entry)}`,
+      `能力：${PluginSecurity.permissionText(manifest)}`,
+      ...(warnings.length ? ['', '风险提示：', ...warnings.map((line) => `• ${line}`)] : []),
       '',
-      '只安装你信任来源的插件。',
+      warnings.length || manifest.risk === 'high'
+        ? '只安装你信任来源的插件。'
+        : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
     return shellConfirm(lines.join('\n'), {
-      title: '安装高风险插件',
-      okText: '仍然安装',
+      title: `安装「${entry.name}」`,
+      okText: '安装',
       cancelText: '取消',
-      danger: true,
+      danger: manifest.risk === 'high',
     });
   }
 
   function pluginMatchesSearch(entry, query) {
     const q = String(query || '').trim();
     if (!q) return true;
-    const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine]
+    const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine, ...(Array.isArray(entry?.tags) ? entry.tags : [])]
       .filter((value) => value != null && String(value).trim() !== '');
     const matcher = window.MypagePinyin;
     if (!matcher) {
@@ -7189,6 +7273,39 @@
     return fields.some((value) => matcher.match(value, q));
   }
 
+  function pluginTags(entry) {
+    const tags = Array.isArray(entry?.tags)
+      ? entry.tags.map((tag) => String(tag || '').trim()).filter(Boolean).slice(0, 8)
+      : [];
+    return tags.length ? tags : ['未分类'];
+  }
+
+  function pluginCardHtml(p, index) {
+    const installed = installedPluginWidgets(p);
+    const version = pluginVersionOf(p);
+    const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    const action = stale ? 'data-update-plugin' : 'data-add-plugin';
+    const label = stale ? '更新' : installed.length ? '再添加' : '安装';
+    const official = p.official !== false;
+    return `
+      <div class="plugin-card${installed.length ? ' installed' : ''}">
+        <div class="plugin-card-top">
+          <span class="plugin-ico">${glyphIcon(p.icon)}</span>
+          <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
+          <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
+          <span class="plugin-ver">v${esc(version)}</span>
+        </div>
+        <p>${esc(p.description)}</p>
+        <div class="plugin-tags">${pluginTags(p).map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>
+        ${pluginPermissionChips(p)}
+        <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
+        <div class="plugin-actions">
+          <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
+          ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
+        </div>
+      </div>`;
+  }
+
   async function renderPluginCatalogInner() {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
@@ -7198,12 +7315,43 @@
     const meta = state.storeMeta || {};
     const workerOk = typeof Worker !== 'undefined';
     const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
-    const limit = clamp(Number(state.pluginLimit) || PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
     const query = String(state.pluginQuery || '').trim();
+    const selectedTag = String(state.pluginTag || '').trim();
     const matched = all
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => pluginMatchesSearch(entry, query));
-    const list = matched.slice(0, limit);
+
+    // 标签来自 manifest/store 的 tags，不猜插件类型；同一个插件可以带多个标签。
+    const tagCounts = new Map();
+    for (const entry of all) {
+      const tag = pluginTags(entry)[0];
+      tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+    }
+    const tagNames = [...tagCounts.keys()];
+    const tagFiltered = matched.filter(({ entry }) => !selectedTag || pluginTags(entry).includes(selectedTag));
+
+    // 默认按第一个标签分区；选中某个标签时只展示该标签下的结果。
+    const groups = [];
+    if (selectedTag) {
+      groups.push({ tag: selectedTag, items: tagFiltered });
+    } else {
+      const byPrimary = new Map();
+      for (const item of tagFiltered) {
+        const tag = pluginTags(item.entry)[0];
+        if (!byPrimary.has(tag)) byPrimary.set(tag, []);
+        byPrimary.get(tag).push(item);
+      }
+      for (const tag of tagNames) {
+        if (byPrimary.has(tag)) groups.push({ tag, items: byPrimary.get(tag) });
+      }
+    }
+    const visibleTotal = tagFiltered.length;
+    const tagBar = `
+      <div class="plugin-tag-bar" role="group" aria-label="插件分区">
+        <button class="plugin-tag-chip${selectedTag ? '' : ' active'}" type="button" data-plugin-tag="" aria-pressed="${selectedTag ? 'false' : 'true'}">全部<span>${all.length}</span></button>
+        ${tagNames.map((tag) => `<button class="plugin-tag-chip${selectedTag === tag ? ' active' : ''}" type="button" data-plugin-tag="${esc(tag)}" aria-pressed="${selectedTag === tag ? 'true' : 'false'}">${esc(tag)}<span>${tagCounts.get(tag) || 0}</span></button>`).join('')}
+      </div>`;
+
     wrap.innerHTML = `
       <div class="plugin-status ${workerOk ? 'ok' : 'warn'}">
         <i class="dot ${workerOk ? 'ok' : 'warn'}"></i>
@@ -7217,41 +7365,20 @@
         <span class="plugin-search-hint">全拼 / 首字母</span>
         ${query ? `<button class="btn tiny ghost" type="button" data-plugin-search-clear>清除</button>` : ''}
       </div>
+      ${tagBar}
       <div class="plugin-store-bar">
-        <span>官方插件列表 · ${all.length} 个${query ? ` · 匹配 ${matched.length} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span>官方插件列表 · ${all.length} 个${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
           <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
         </span>
       </div>
-      ${list.length ? `<div class="plugin-grid">
-        ${list.map(({ entry: p, index }) => {
-          const installed = installedPluginWidgets(p);
-          const version = pluginVersionOf(p);
-          const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
-          const action = stale ? 'data-update-plugin' : 'data-add-plugin';
-          const label = stale ? '更新' : installed.length ? '再添加' : '安装';
-          const official = p.official !== false;
-          return `
-          <div class="plugin-card${installed.length ? ' installed' : ''}">
-            <div class="plugin-card-top">
-              <span class="plugin-ico">${glyphIcon(p.icon)}</span>
-              <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
-              <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
-              <span class="plugin-ver">v${esc(version)}</span>
-            </div>
-            <p>${esc(p.description)}</p>
-            ${pluginPermissionChips(p)}
-            <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
-            <div class="plugin-actions">
-              <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
-              ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
-            </div>
-          </div>`;
-        }).join('')}
-      </div>` : `<div class="plugin-empty">没有匹配「${esc(query)}」的插件</div>`}
-      ${matched.length > list.length ? `<div class="plugin-catalog-more"><button class="btn tiny ghost" type="button" data-plugin-more>展开更多（${list.length}/${matched.length}）</button></div>` : ''}
-      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 每次显示 ${list.length}/${query ? matched.length : all.length}</span></div>
+      ${groups.length ? groups.map(({ tag, items }) => `
+        <section class="plugin-section">
+          <div class="plugin-section-head"><strong>${esc(tag)}</strong><span>${items.length} 个</span></div>
+          <div class="plugin-grid">${items.map(({ entry, index }) => pluginCardHtml(entry, index)).join('')}</div>
+        </section>`).join('') : `<div class="plugin-empty">没有匹配「${esc(query || selectedTag || '插件')}」的插件</div>`}
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 显示 ${visibleTotal}/${all.length}</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
@@ -7705,10 +7832,13 @@
       mountFormHtml(slot, `
         <div class="plugin-settings">
           <div class="plugin-settings-head">插件设置</div>
+          ${manifest.description ? `<p class="plugin-settings-desc">${esc(manifest.description)}</p>` : ''}
+          ${Array.isArray(manifest.tags) && manifest.tags.length ? `<div class="plugin-settings-tags">${manifest.tags.map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>` : ''}
           ${perms}
           ${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}
           ${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}
         </div>`);
+      void hydrateShortcutPickers(slot, opts);
     } catch (err) {
       mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">manifest 加载失败：${esc(err.message || '加载失败')}</p></div>`);
     }
@@ -7729,6 +7859,8 @@
         return `<label class="field switch-field"><span>${esc(f.label)}${hint}</span><input type="checkbox" data-field="${esc(f.key)}" ${v ? 'checked' : ''}></label>`;
       case 'list':
         return `<div class="field"><span>${esc(f.label)}${hint}</span>${renderListEditor(f, v)}</div>`;
+      case 'shortcuts':
+        return renderShortcutPicker(f, v);
       default:
         return `<label class="field"><span>${esc(f.label)}${hint}</span><input data-field="${esc(f.key)}" type="${f.secret ? 'password' : (f.type === 'number' ? 'number' : 'text')}" step="any" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
     }
@@ -7770,6 +7902,129 @@
     editor.insertBefore(row, addBtn);
   }
 
+  function renderShortcutPicker(field, value) {
+    const explicit = Array.isArray(value);
+    const selected = explicit ? value.map((id) => String(id)) : [];
+    const hint = field.hint ? `<em class="hint">${esc(field.hint)}</em>` : '';
+    return `
+      <div class="field"><span>${esc(field.label)}${hint}</span>
+        <div class="shortcut-picker" data-shortcut-picker="${esc(field.key)}" data-explicit="${explicit ? '1' : '0'}" data-selected="${esc(JSON.stringify(selected))}">
+          <div class="shortcut-picker-tools">
+            <span class="shortcut-picker-count" data-shortcut-count>正在读取…</span>
+            <span class="shortcut-picker-tools-actions">
+              <button type="button" class="pa-btn" data-shortcut-all>全选</button>
+              <button type="button" class="pa-btn" data-shortcut-none>清空</button>
+            </span>
+          </div>
+          <div class="shortcut-picker-list" data-shortcut-list>
+            <p class="css-hint">正在读取桌面快捷方式…</p>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function shortcutPickerIcon(item) {
+    if (item.icon) {
+      return `<img class="shortcut-picker-icon" src="${esc(item.icon)}" alt="" loading="lazy">`;
+    }
+    const letter = String(item.name || '?').trim().slice(0, 1).toUpperCase() || '?';
+    return `<span class="shortcut-picker-icon shortcut-picker-fallback">${esc(letter)}</span>`;
+  }
+
+  function shortcutPickerRow(item, selected) {
+    const meta = item.url || item.target || '';
+    return `
+      <div class="shortcut-picker-row" data-id="${esc(item.id)}">
+        <label class="shortcut-picker-check">
+          <input type="checkbox" data-shortcut-check ${selected ? 'checked' : ''}>
+          ${shortcutPickerIcon(item)}
+          <span class="shortcut-picker-name" title="${esc(meta)}">${esc(item.name)}<em>${esc(item.source || '')}</em></span>
+        </label>
+        <span class="shortcut-picker-move">
+          <button type="button" class="pa-btn sc-move-up" data-shortcut-up aria-label="上移">${icon('chevron-left')}</button>
+          <button type="button" class="pa-btn sc-move-down" data-shortcut-down aria-label="下移">${icon('chevron-left')}</button>
+        </span>
+      </div>`;
+  }
+
+  function updateShortcutPickerCount(picker) {
+    if (!picker) return;
+    const total = $$('.shortcut-picker-row', picker).length;
+    const chosen = $$('[data-shortcut-check]', picker).filter((el) => el.checked).length;
+    const label = picker.querySelector('[data-shortcut-count]');
+    if (label) label.textContent = `已选 ${chosen} / 共 ${total}`;
+  }
+
+  function applyShortcutPickerItems(picker, items) {
+    const list = picker.querySelector('[data-shortcut-list]');
+    if (!list) return;
+    let saved = [];
+    try { saved = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
+    const byId = new Map(items.map((item) => [String(item.id), item]));
+    const ordered = [];
+    const seen = new Set();
+    saved.forEach((id) => {
+      const item = byId.get(String(id));
+      if (item && !seen.has(String(item.id))) {
+        seen.add(String(item.id));
+        ordered.push(item);
+      }
+    });
+    items.forEach((item) => {
+      if (!seen.has(String(item.id))) {
+        seen.add(String(item.id));
+        ordered.push(item);
+      }
+    });
+    if (!ordered.length) {
+      list.innerHTML = '<p class="css-hint">没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行。</p>';
+      updateShortcutPickerCount(picker);
+      return;
+    }
+    const explicit = picker.dataset.explicit === '1';
+    let checked = saved;
+    if (!explicit) {
+      const limit = Number(picker.dataset.limit);
+      checked = Number.isFinite(limit) && limit > 0
+        ? ordered.slice(0, Math.floor(limit)).map((item) => String(item.id))
+        : ordered.map((item) => String(item.id));
+    }
+    list.innerHTML = ordered.map((item) => shortcutPickerRow(item, checked.includes(String(item.id)))).join('');
+    picker.dataset.loaded = '1';
+    updateShortcutPickerCount(picker);
+  }
+
+  async function hydrateShortcutPickers(root, opts = {}) {
+    const pickers = $$('[data-shortcut-picker]', root || $('#modalBody'));
+    if (!pickers.length) return;
+    pickers.forEach((picker) => {
+      if (picker.dataset.limit == null) picker.dataset.limit = String(opts.limit ?? '');
+    });
+    const endpoint = companionEndpoint('/shortcuts');
+    if (!endpoint) {
+      pickers.forEach((picker) => {
+        const list = picker.querySelector('[data-shortcut-list]');
+        if (list) list.innerHTML = '<p class="css-hint">未配置 companion 服务，无法读取桌面快捷方式。</p>';
+      });
+      return;
+    }
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      const items = Array.isArray(data?.items)
+        ? data.items.filter((item) => item && item.id && item.name)
+        : [];
+      pickers.forEach((picker) => applyShortcutPickerItems(picker, items));
+    } catch (err) {
+      pickers.forEach((picker) => {
+        const list = picker.querySelector('[data-shortcut-list]');
+        if (list) list.innerHTML = `<p class="css-hint">读取失败：${esc(err.message || 'companion 没有响应')}</p>`;
+      });
+    }
+  }
+
   function collectForm() {
     const preset = state.modal.preset;
     const opts = {};
@@ -7789,6 +8044,19 @@
         })
         .filter((r) => Object.values(r).some((x) => x !== ''));
       opts[key] = rows;
+    });
+    $$('[data-shortcut-picker]', $('#modalBody')).forEach((picker) => {
+      const key = picker.dataset.shortcutPicker;
+      if (!key) return;
+      if (picker.dataset.loaded !== '1') {
+        if (picker.dataset.explicit === '1') {
+          try { opts[key] = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { opts[key] = []; }
+        }
+        return;
+      }
+      opts[key] = $$('.shortcut-picker-row', picker)
+        .filter((row) => row.querySelector('[data-shortcut-check]')?.checked)
+        .map((row) => row.dataset.id);
     });
     return {
       title: $('#fTitle').value.trim() || preset.defaultTitle || preset.name,
@@ -8145,17 +8413,17 @@
         void renderPluginCatalog().then(() => focusPluginSearch(0));
       });
       pluginCatalog.addEventListener('click', (e) => {
+        const tagBtn = e.target.closest('[data-plugin-tag]');
+        if (tagBtn) {
+          state.pluginTag = tagBtn.getAttribute('data-plugin-tag') || '';
+          void renderPluginCatalog();
+          return;
+        }
         const clearBtn = e.target.closest('[data-plugin-search-clear]');
         if (clearBtn) {
           state.pluginQuery = '';
           clearTimeout(state.pluginSearchTimer);
           void renderPluginCatalog().then(() => focusPluginSearch(0));
-          return;
-        }
-        const moreBtn = e.target.closest('[data-plugin-more]');
-        if (moreBtn) {
-          state.pluginLimit = clamp((Number(state.pluginLimit) || PLUGIN_PAGE_SIZE) + PLUGIN_PAGE_SIZE, PLUGIN_PAGE_SIZE, 60);
-          void renderPluginCatalog();
           return;
         }
         const retryBtn = e.target.closest('[data-plugin-retry]');
@@ -8549,6 +8817,31 @@
         state.modal = { mode: 'add', step: 2, preset };
         renderWidgetForm(preset, null);
         return;
+      }
+      const shortcutPicker = e.target.closest('[data-shortcut-picker]');
+      if (shortcutPicker) {
+        if (e.target.closest('[data-shortcut-all]') || e.target.closest('[data-shortcut-none]')) {
+          const checked = !!e.target.closest('[data-shortcut-all]');
+          $$('[data-shortcut-check]', shortcutPicker).forEach((el) => { el.checked = checked; });
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
+        const move = e.target.closest('[data-shortcut-up], [data-shortcut-down]');
+        if (move) {
+          const row = move.closest('.shortcut-picker-row');
+          const up = !!move.closest('[data-shortcut-up]');
+          if (row && up && row.previousElementSibling) {
+            row.parentElement.insertBefore(row, row.previousElementSibling);
+          } else if (row && !up && row.nextElementSibling) {
+            row.parentElement.insertBefore(row.nextElementSibling, row);
+          }
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
+        if (e.target.closest('[data-shortcut-check]')) {
+          updateShortcutPickerCount(shortcutPicker);
+          return;
+        }
       }
       if (e.target.closest('[data-add-row]')) {
         addListRow(e.target.closest('.list-editor'));

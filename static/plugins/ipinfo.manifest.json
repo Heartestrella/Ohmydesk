@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥",
+  "tags": [
+    "数据与行情",
+    "网络"
+  ],
   "entry": "./plugins/ipinfo.js",
   "cors": [
     "https://ipwho.is",

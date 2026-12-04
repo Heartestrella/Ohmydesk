@@ -16,6 +16,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "USD / CNY / EUR 等主要货币换算 currency-api 免密钥",
+  "tags": [
+    "数据与行情",
+    "汇率"
+  ],
   "entry": "./plugins/exchange.js",
   "cors": [
     "https://cdn.jsdelivr.net"

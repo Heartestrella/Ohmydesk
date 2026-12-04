@@ -2,9 +2,13 @@
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "author": "wallpaper_mypage",
   "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
+  "tags": [
+    "桌面与组件",
+    "应用"
+  ],
   "entry": "./plugins/shortcuts.js",
   "cors": [],
   "apis": [],
@@ -15,10 +19,18 @@
   "weapi": [],
   "settings": [
     {
+      "key": "selection",
+      "label": "显示与排序",
+      "type": "shortcuts",
+      "default": null,
+      "hint": "勾选要显示的图标，用上下箭头调整顺序；每个桌面应用组件可以单独配置"
+    },
+    {
       "key": "limit",
-      "label": "显示数量",
+      "label": "未选择时显示数量",
       "type": "number",
-      "default": 12
+      "default": 0,
+      "hint": "0 表示全部；手动勾选后此设置不再生效"
     },
     {
       "key": "refresh",

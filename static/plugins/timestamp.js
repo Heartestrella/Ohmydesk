@@ -7,6 +7,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "10 位 / 13 位时间戳与日期互转 按 IANA 时区显示",
+  "tags": [
+    "时间与日历",
+    "转换"
+  ],
   "entry": "./plugins/timestamp.js",
   "cors": [],
   "apis": [],

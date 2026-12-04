@@ -4,9 +4,13 @@ export const manifest = {
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "author": "wallpaper_mypage",
   "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
+  "tags": [
+    "桌面与组件",
+    "应用"
+  ],
   "entry": "./plugins/shortcuts.js",
   "cors": [],
   "apis": [],
@@ -17,10 +21,18 @@ export const manifest = {
   "weapi": [],
   "settings": [
     {
+      "key": "selection",
+      "label": "显示与排序",
+      "type": "shortcuts",
+      "default": null,
+      "hint": "勾选要显示的图标，用上下箭头调整顺序；每个桌面应用组件可以单独配置"
+    },
+    {
       "key": "limit",
-      "label": "显示数量",
+      "label": "未选择时显示数量",
       "type": "number",
-      "default": 12
+      "default": 0,
+      "hint": "0 表示全部；手动勾选后此设置不再生效"
     },
     {
       "key": "refresh",
@@ -37,7 +49,8 @@ export default {
   id: 'shortcuts',
   name: '桌面应用',
   settings: [
-    { key: 'limit', label: '显示数量', type: 'number', default: 12 },
+    { key: 'selection', label: '显示与排序', type: 'shortcuts', default: null, hint: '勾选要显示的图标，用上下箭头调整顺序；每个桌面应用组件可以单独配置' },
+    { key: 'limit', label: '未选择时显示数量', type: 'number', default: 0, hint: '0 表示全部；手动勾选后此设置不再生效' },
     { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
   ],
 
@@ -75,21 +88,32 @@ export default {
     }
 
     const rawItems = Array.isArray(snapshot?.items) ? snapshot.items : [];
-    const limit = Math.max(1, Math.min(24, Number(ctx.options.limit) || 12));
-    const items = rawItems
-      .filter((item) => item && item.id && item.name)
-      .slice(0, limit)
-      .map((item) => {
-        if (item.id === target) launchName = item.name;
-        const meta = item.target || item.url || item.kind || '';
-        return {
-          id: item.id,
-          title: item.name,
-          meta,
-          icon: item.icon || '',
-          action: { key: 'launch', label: '双击打开', activate: 'double' },
-        };
-      });
+    const valid = rawItems.filter((item) => item && item.id && item.name);
+    const selection = Array.isArray(ctx.options.selection)
+      ? ctx.options.selection.map((id) => String(id || '').trim()).filter(Boolean)
+      : null;
+    let visible = valid;
+    if (selection) {
+      const byId = new Map(valid.map((item) => [String(item.id), item]));
+      visible = selection.map((id) => byId.get(id)).filter(Boolean);
+    } else {
+      const rawLimit = Number(ctx.options.limit);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(200, Math.floor(rawLimit))
+        : 0;
+      if (limit) visible = valid.slice(0, limit);
+    }
+    const items = visible.map((item) => {
+      if (item.id === target) launchName = item.name;
+      const meta = item.target || item.url || item.kind || '';
+      return {
+        id: item.id,
+        title: item.name,
+        meta,
+        icon: item.icon || '',
+        action: { key: 'launch', label: '双击打开', activate: 'double' },
+      };
+    });
 
     const error = launchError || String(snapshot?.error || '');
     return {
@@ -100,7 +124,9 @@ export default {
         ? error
         : items.length
           ? ''
-          : '没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行',
+          : selection
+            ? '当前组件没有可显示的桌面图标；请在组件设置里重新勾选'
+            : '没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行',
       latencyMs: Math.round(performance.now() - started),
       updatedAt: Math.floor(Date.now() / 1000),
     };

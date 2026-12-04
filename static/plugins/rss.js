@@ -16,6 +16,10 @@ export const manifest = {
   "version": "1.0.0",
   "author": "wallpaper_mypage",
   "description": "读取 RSS / Atom 订阅 列出最新文章 rss2json 免密钥",
+  "tags": [
+    "数据与行情",
+    "资讯"
+  ],
   "entry": "./plugins/rss.js",
   "cors": [
     "https://api.rss2json.com"

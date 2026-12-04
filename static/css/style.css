@@ -1596,6 +1596,31 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 }
 .plugin-search input::placeholder { color: var(--color-foreground-subtlest); }
 .plugin-search-hint { flex: none; color: var(--color-foreground-subtlest); font-size: var(--text-ui-xxs); }
+.plugin-tag-bar { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 4px; }
+.plugin-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font: inherit;
+  font-size: var(--text-ui-xxs);
+  cursor: pointer;
+}
+.plugin-tag-chip:hover { border-color: var(--color-border-hover); color: var(--color-foreground); }
+.plugin-tag-chip.active { border-color: color-mix(in srgb, var(--accent) 46%, var(--color-border)); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.plugin-tag-chip span { color: var(--color-foreground-subtlest); font-family: var(--font-mono); }
+.plugin-tag-chip.active span { color: color-mix(in srgb, var(--accent) 72%, var(--color-foreground)); }
+.plugin-section { margin-top: 12px; }
+.plugin-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 5px; border-bottom: 1px dashed var(--color-border); }
+.plugin-section-head strong { font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground); }
+.plugin-section-head span { color: var(--color-foreground-subtlest); font-size: var(--text-ui-xxs); }
+.plugin-section .plugin-grid { margin-top: 7px; }
+.plugin-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.plugin-tag { padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--color-foreground-subtle) 9%, transparent); color: var(--color-foreground-subtlest); font-size: var(--text-ui-xxs); line-height: 1.5; }
 .plugin-empty {
   padding: 18px 12px;
   border: 1px dashed var(--color-border);
@@ -2017,8 +2042,46 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   border-top: 1px dashed var(--color-border);
 }
 .plugin-settings-head { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); letter-spacing: 0.02em; }
+.plugin-settings-desc { margin: 0; font-size: var(--text-ui-xs); line-height: 1.5; color: var(--color-foreground-subtle); }
+.plugin-settings-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .plugin-settings-html { font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
 .plugin-settings-html .css-hint { margin: 0; }
+
+/* 桌面应用：快捷方式勾选与排序 */
+.shortcut-picker {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-input);
+}
+.shortcut-picker-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shortcut-picker-count { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
+.shortcut-picker-tools-actions { display: inline-flex; gap: 6px; }
+.shortcut-picker-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.shortcut-picker-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 6px; border-radius: var(--radius-sm);
+}
+.shortcut-picker-row:hover { background: var(--color-surface); }
+.shortcut-picker-check { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; cursor: pointer; }
+.shortcut-picker-check input { flex: none; accent-color: var(--color-brand); }
+.shortcut-picker-icon { width: 24px; height: 24px; flex: none; object-fit: contain; border-radius: 5px; }
+.shortcut-picker-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--color-surface); color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs); font-weight: 600;
+}
+.shortcut-picker-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-ui-xs); color: var(--color-foreground);
+}
+.shortcut-picker-name em {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  font-style: normal; font-size: 10px; color: var(--color-foreground-subtlest);
+}
+.shortcut-picker-move { display: inline-flex; gap: 2px; flex: none; }
+.shortcut-picker-move .pa-btn { padding: 2px 4px; line-height: 1; }
+.sc-move-up svg { transform: rotate(90deg); }
+.sc-move-down svg { transform: rotate(-90deg); }
 
 /* 插件动作按钮 */
 .plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

@@ -84,6 +84,7 @@ function createCtx(payload) {
     manifest: payload.manifest || null,
     options: payload.options || {},
     fetchJson: (url, options = {}) => call('http.fetch', { url, options }),
+    fetchText: (url, options = {}) => call('http.text', { url, options }),
     pickPath,
     fmtBytes,
     storageEstimate: () => call('storage.estimate', {}),
@@ -101,6 +102,13 @@ function createCtx(payload) {
       set: (key, value) => call('storage.set', { key, value }),
       remove: (key) => call('storage.remove', { key }),
       keys: (prefix = '') => call('storage.keys', { prefix }),
+    },
+    ui: {
+      openExternal: (url) => call('ui.openExternal', { url }),
+      notify: (message, level = 'ok') => call('ui.notify', { message, level }),
+    },
+    clipboard: {
+      readText: () => call('clipboard.read', {}),
     },
   };
 }
