@@ -2364,6 +2364,8 @@
       scope.querySelectorAll('input, select, textarea').forEach((native) => {
         if (native.dataset.wpNative === '1') return;
         if (native.closest('#ghConfirm')) return;
+        // 桌面图标选择器整张卡片就是开关，不能再套一层原生控件代理
+        if (native.closest('[data-shortcut-picker]')) return;
         const type = String(native.type || '').toLowerCase();
         if (type === 'file' || type === 'hidden' || type === 'submit' || type === 'button') return;
         const originalClass = native.className || '';
@@ -2743,7 +2745,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.13';
+      state.version = '0.5.14';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
@@ -7931,28 +7933,42 @@
     return `<span class="shortcut-picker-icon shortcut-picker-fallback">${esc(letter)}</span>`;
   }
 
-  function shortcutPickerRow(item, selected) {
+  function shortcutPickerTile(item, selected, order) {
     const meta = item.url || item.target || '';
     return `
-      <div class="shortcut-picker-row" data-id="${esc(item.id)}">
-        <label class="shortcut-picker-check">
-          <input type="checkbox" data-shortcut-check ${selected ? 'checked' : ''}>
-          ${shortcutPickerIcon(item)}
-          <span class="shortcut-picker-name" title="${esc(meta)}">${esc(item.name)}<em>${esc(item.source || '')}</em></span>
-        </label>
-        <span class="shortcut-picker-move">
-          <button type="button" class="pa-btn sc-move-up" data-shortcut-up aria-label="上移">${icon('chevron-left')}</button>
-          <button type="button" class="pa-btn sc-move-down" data-shortcut-down aria-label="下移">${icon('chevron-left')}</button>
-        </span>
-      </div>`;
+      <label class="shortcut-picker-tile${selected ? ' is-selected' : ''}" data-id="${esc(item.id)}" data-pick-order="${selected ? Number(order) || '' : ''}" title="${esc(meta)}">
+        <input type="checkbox" data-shortcut-check ${selected ? 'checked' : ''}>
+        <span class="shortcut-picker-order" data-shortcut-order>${selected ? Number(order) || '' : ''}</span>
+        ${shortcutPickerIcon(item)}
+        <span class="shortcut-picker-name">${esc(item.name)}</span>
+      </label>`;
   }
 
   function updateShortcutPickerCount(picker) {
     if (!picker) return;
-    const total = $$('.shortcut-picker-row', picker).length;
-    const chosen = $$('[data-shortcut-check]', picker).filter((el) => el.checked).length;
+    const tiles = $$('.shortcut-picker-tile', picker);
+    const checked = tiles.filter((tile) => tile.querySelector('[data-shortcut-check]')?.checked);
+    let nextOrder = checked.reduce((max, tile) => Math.max(max, Number(tile.dataset.pickOrder) || 0), 0) + 1;
+    checked.forEach((tile) => {
+      if (!Number(tile.dataset.pickOrder)) tile.dataset.pickOrder = String(nextOrder++);
+    });
+    checked
+      .sort((a, b) => (Number(a.dataset.pickOrder) || 0) - (Number(b.dataset.pickOrder) || 0))
+      .forEach((tile, index) => {
+        tile.dataset.pickOrder = String(index + 1);
+        const badge = tile.querySelector('[data-shortcut-order]');
+        if (badge) badge.textContent = String(index + 1);
+        tile.classList.add('is-selected');
+      });
+    tiles.forEach((tile) => {
+      if (tile.querySelector('[data-shortcut-check]')?.checked) return;
+      tile.dataset.pickOrder = '';
+      const badge = tile.querySelector('[data-shortcut-order]');
+      if (badge) badge.textContent = '';
+      tile.classList.remove('is-selected');
+    });
     const label = picker.querySelector('[data-shortcut-count]');
-    if (label) label.textContent = `已选 ${chosen} / 共 ${total}`;
+    if (label) label.textContent = `已选 ${checked.length} / 共 ${tiles.length} · 点击图标选择`;
   }
 
   function applyShortcutPickerItems(picker, items) {
@@ -7962,35 +7978,31 @@
     try { saved = JSON.parse(picker.dataset.selected || '[]'); } catch (_) { saved = []; }
     if (!Array.isArray(saved)) saved = [];
     const byId = new Map(items.map((item) => [String(item.id), item]));
-    const ordered = [];
-    const seen = new Set();
-    saved.forEach((id) => {
-      const item = byId.get(String(id));
-      if (item && !seen.has(String(item.id))) {
-        seen.add(String(item.id));
-        ordered.push(item);
-      }
-    });
-    items.forEach((item) => {
-      if (!seen.has(String(item.id))) {
-        seen.add(String(item.id));
-        ordered.push(item);
-      }
-    });
-    if (!ordered.length) {
+    if (!items.length) {
       list.innerHTML = '<p class="css-hint">没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行。</p>';
       updateShortcutPickerCount(picker);
       return;
     }
     const explicit = picker.dataset.explicit === '1';
-    let checked = saved;
+    let checked = saved.filter((id) => byId.has(String(id)));
     if (!explicit) {
       const limit = Number(picker.dataset.limit);
       checked = Number.isFinite(limit) && limit > 0
-        ? ordered.slice(0, Math.floor(limit)).map((item) => String(item.id))
-        : ordered.map((item) => String(item.id));
+        ? items.slice(0, Math.floor(limit)).map((item) => String(item.id))
+        : items.map((item) => String(item.id));
     }
-    list.innerHTML = ordered.map((item) => shortcutPickerRow(item, checked.includes(String(item.id)))).join('');
+    const checkedOrder = new Map();
+    checked.forEach((id) => {
+      const key = String(id);
+      if (byId.has(key) && !checkedOrder.has(key)) checkedOrder.set(key, checkedOrder.size + 1);
+    });
+    // 保持桌面原顺序，点击时图标不跳动；显示顺序由选中角标记录。
+    list.innerHTML = items
+      .map((item) => {
+        const key = String(item.id);
+        return shortcutPickerTile(item, checkedOrder.has(key), checkedOrder.get(key));
+      })
+      .join('');
     picker.dataset.loaded = '1';
     updateShortcutPickerCount(picker);
   }
@@ -8054,9 +8066,10 @@
         }
         return;
       }
-      opts[key] = $$('.shortcut-picker-row', picker)
-        .filter((row) => row.querySelector('[data-shortcut-check]')?.checked)
-        .map((row) => row.dataset.id);
+      opts[key] = $$('.shortcut-picker-tile', picker)
+        .filter((tile) => tile.querySelector('[data-shortcut-check]')?.checked)
+        .sort((a, b) => (Number(a.dataset.pickOrder) || 0) - (Number(b.dataset.pickOrder) || 0))
+        .map((tile) => tile.dataset.id);
     });
     return {
       title: $('#fTitle').value.trim() || preset.defaultTitle || preset.name,
@@ -8805,6 +8818,11 @@
     });
 
     // 弹窗内部：选择组件 / 列表增删
+    $('#modalBody').addEventListener('change', (e) => {
+      const check = e.target.closest('[data-shortcut-check]');
+      if (!check) return;
+      updateShortcutPickerCount(check.closest('[data-shortcut-picker]'));
+    });
     $('#modalBody').addEventListener('click', (e) => {
       const ncmBtn = e.target.closest('[data-ncm-login]');
       if (ncmBtn) { startNcmLogin(ncmBtn); return; }
@@ -8823,22 +8841,6 @@
         if (e.target.closest('[data-shortcut-all]') || e.target.closest('[data-shortcut-none]')) {
           const checked = !!e.target.closest('[data-shortcut-all]');
           $$('[data-shortcut-check]', shortcutPicker).forEach((el) => { el.checked = checked; });
-          updateShortcutPickerCount(shortcutPicker);
-          return;
-        }
-        const move = e.target.closest('[data-shortcut-up], [data-shortcut-down]');
-        if (move) {
-          const row = move.closest('.shortcut-picker-row');
-          const up = !!move.closest('[data-shortcut-up]');
-          if (row && up && row.previousElementSibling) {
-            row.parentElement.insertBefore(row, row.previousElementSibling);
-          } else if (row && !up && row.nextElementSibling) {
-            row.parentElement.insertBefore(row.nextElementSibling, row);
-          }
-          updateShortcutPickerCount(shortcutPicker);
-          return;
-        }
-        if (e.target.closest('[data-shortcut-check]')) {
           updateShortcutPickerCount(shortcutPicker);
           return;
         }

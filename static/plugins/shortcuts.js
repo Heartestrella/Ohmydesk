@@ -25,7 +25,7 @@ export const manifest = {
       "label": "显示与排序",
       "type": "shortcuts",
       "default": null,
-      "hint": "勾选要显示的图标，用上下箭头调整顺序；每个桌面应用组件可以单独配置"
+      "hint": "点击图标选中/取消，左上角数字是显示顺序；每个桌面应用组件可以单独配置"
     },
     {
       "key": "limit",
@@ -49,7 +49,7 @@ export default {
   id: 'shortcuts',
   name: '桌面应用',
   settings: [
-    { key: 'selection', label: '显示与排序', type: 'shortcuts', default: null, hint: '勾选要显示的图标，用上下箭头调整顺序；每个桌面应用组件可以单独配置' },
+    { key: 'selection', label: '显示与排序', type: 'shortcuts', default: null, hint: '点击图标选中/取消，左上角数字是显示顺序；每个桌面应用组件可以单独配置' },
     { key: 'limit', label: '未选择时显示数量', type: 'number', default: 0, hint: '0 表示全部；手动勾选后此设置不再生效' },
     { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 300 },
   ],

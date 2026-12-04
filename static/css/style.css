@@ -2056,32 +2056,94 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .shortcut-picker-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .shortcut-picker-count { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
 .shortcut-picker-tools-actions { display: inline-flex; gap: 6px; }
-.shortcut-picker-list { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
-.shortcut-picker-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 4px 6px; border-radius: var(--radius-sm);
+.shortcut-picker-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 8px;
+  max-height: 430px;
+  overflow: auto;
+  padding: 2px;
 }
-.shortcut-picker-row:hover { background: var(--color-surface); }
-.shortcut-picker-check { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; cursor: pointer; }
-.shortcut-picker-check input { flex: none; accent-color: var(--color-brand); }
-.shortcut-picker-icon { width: 24px; height: 24px; flex: none; object-fit: contain; border-radius: 5px; }
+.shortcut-picker-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 104px;
+  padding: 10px 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color .12s ease, background .12s ease, transform .12s ease;
+}
+.shortcut-picker-tile:hover {
+  border-color: var(--color-border-hover);
+  transform: translateY(-1px);
+}
+.shortcut-picker-tile.is-selected {
+  border-color: color-mix(in srgb, var(--color-brand) 62%, var(--color-border));
+  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 38%, transparent);
+}
+.shortcut-picker-tile input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* 壁纸页会给原生控件套一层代理按钮；图标卡片不需要，避免多出一个圆点开关 */
+.shortcut-picker-tile .wp-safe-check { display: none !important; }
+.shortcut-picker-order {
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-foreground);
+  color: var(--color-background);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, .32);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.shortcut-picker-tile.is-selected .shortcut-picker-order { display: inline-flex; }
+.shortcut-picker-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 8px;
+}
 .shortcut-picker-fallback {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--color-surface); color: var(--color-foreground-subtle);
-  font-size: var(--text-ui-xs); font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface);
+  color: var(--color-foreground-subtle);
+  font-size: 18px;
+  font-weight: 600;
 }
 .shortcut-picker-name {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--text-ui-xs); color: var(--color-foreground);
+  width: 100%;
+  flex: none;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-foreground);
+  word-break: break-word;
 }
-.shortcut-picker-name em {
-  display: block; overflow: hidden; text-overflow: ellipsis;
-  font-style: normal; font-size: 10px; color: var(--color-foreground-subtlest);
-}
-.shortcut-picker-move { display: inline-flex; gap: 2px; flex: none; }
-.shortcut-picker-move .pa-btn { padding: 2px 4px; line-height: 1; }
-.sc-move-up svg { transform: rotate(90deg); }
-.sc-move-down svg { transform: rotate(-90deg); }
 
 /* 插件动作按钮 */
 .plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
