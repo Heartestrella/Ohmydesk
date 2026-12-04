@@ -559,6 +559,19 @@ a { color: inherit; text-decoration: none; }
   text-overflow: ellipsis;
   min-width: 0;
 }
+.card-title-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-sm);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  font: inherit;
+  font-size: var(--text-ui-sm);
+  outline: none;
+}
 
 .card-tools { display: flex; align-items: center; gap: 2px; flex: none; opacity: 0.7; transition: opacity 120ms ease; }
 .card:hover .card-tools { opacity: 1; }
@@ -1033,6 +1046,18 @@ button.plugin-list-item {
 .plugin-list-item.is-grid .plugin-list-title { max-width: 100%; font-size: var(--text-ui-xs); }
 .plugin-list-item.is-grid .plugin-list-meta { display: none; }
 .plugin-list-item.is-grid .plugin-list-acts { margin: 2px 0 0; }
+.card-shortcuts .plugin-list-item.is-grid {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.card-shortcuts .plugin-list-item.is-grid:active { cursor: grabbing; }
+.card-shortcuts .plugin-list.is-reordering { cursor: grabbing; }
+.card-shortcuts .plugin-list-item.is-dragging {
+  opacity: .42;
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+}
 
 /* 格式转换插件 */
 .plugin-upload { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -2380,6 +2405,32 @@ html[data-skin="nord"][data-theme="light"] {
    窗口式布局（桌面端）
    ========================================================= */
 .win-handle { display: none; }
+.win-corner-grip { display: none; }
+
+html[data-windows="on"] .card-shortcuts .win-corner-grip {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  z-index: 33;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--color-foreground-subtle);
+  opacity: .52;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+html[data-windows="on"] .card-shortcuts:hover .win-corner-grip {
+  opacity: 1;
+  background: var(--color-surface-hover);
+  color: var(--color-foreground-subtle);
+}
+html[data-windows="on"] .card-shortcuts .win-corner-grip:active { cursor: grabbing; }
+html[data-windows="on"] .card-shortcuts[data-pinned="1"] .win-corner-grip { display: none; }
+html[data-windows="on"] .card-shortcuts .win-corner-grip svg { width: 12px; height: 12px; }
 
 html[data-windows="on"] .grid {
   position: relative;
@@ -2417,6 +2468,13 @@ html[data-windows="on"] .card .plugin-html {
 }
 html[data-windows="on"] .card > .card-head:active { cursor: grabbing; }
 html[data-windows="on"] .card > .card-head .mini-btn { cursor: pointer; }
+html[data-windows="on"] .card-shortcuts > .card-head {
+  cursor: default;
+  padding-left: 34px;
+}
+html[data-windows="on"] .card-shortcuts > .card-head:active { cursor: default; }
+html[data-windows="on"] .card-shortcuts .card-title { cursor: text; }
+html[data-windows="on"] .card-shortcuts > .card-head::before { display: none; }
 
 html[data-windows="on"] .win-handle {
   display: block;

@@ -2745,7 +2745,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.14';
+      state.version = '0.5.15';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
@@ -4466,8 +4466,10 @@
       const card = e.target.closest('.card');
       if (!card) return;
       const handle = e.target.closest('.win-handle');
+      const grip = e.target.closest('[data-win-grip]');
       const head = e.target.closest('.card-head');
       const body = e.target.closest('.card-body');
+      const shortcuts = card.classList.contains('card-shortcuts');
       const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], video, audio, .pl-bar, .pd-seek, .plugin-upload-drop, .plugin-upload-select-btn, iframe');
       // 钉住的卡片只锁位置，不锁右键菜单；提示一次避免用户以为卡死。
       if (card.dataset.pinned === '1') {
@@ -4482,6 +4484,13 @@
         startWindowResize(e, card, handle.dataset.dir);
         return;
       }
+      if (grip) {
+        e.stopPropagation();
+        startWindowMove(e, card);
+        return;
+      }
+      // 桌面应用卡片只在左上角把手处移动，内部留给图标拖动排序。
+      if (shortcuts) return;
       if (head && !interactive) {
         e.stopPropagation();
         startWindowMove(e, card);
@@ -4519,6 +4528,7 @@
       // 标准插件声明 data-plugin-activate="double" 的图标，双击由插件动作处理；
       // 不能被“双击打开卡片/编辑”的默认逻辑吃掉。
       if (e.target.closest('.plugin-list-item[data-plugin-activate="double"]')) return;
+      if (e.target.closest('.card-shortcuts .card-title, .card-title-input, [data-win-grip]')) return;
       if (e.target.closest('a[href], button, input, select, textarea, .win-handle')) return;
       openCardTarget(card, e);
     }, true);
@@ -4592,9 +4602,14 @@
     const id = card.dataset.id;
     const w = (state.config?.widgets || []).find((x) => x.id === id);
     if (!w) return;
-    showContextMenu(e.clientX, e.clientY, [
+    const items = [
       { label: '编辑组件', run: () => openEditModal(id) },
       { label: '刷新数据', run: () => loadWidget(w, true) },
+    ];
+    if (card.classList.contains('card-shortcuts')) {
+      items.unshift({ label: '重命名标题', run: () => startCardTitleRename(card) });
+    }
+    items.push(
       { label: '重置窗口', run: () => {
         delete w.x; delete w.y; delete w.w; delete w.h;
         delete w.fx; delete w.fy; delete w.fw; delete w.fh;
@@ -4608,7 +4623,8 @@
       { label: '添加组件', run: openAddModal },
       { sep: true },
       { label: '删除组件', danger: true, run: () => removeWidget(id) },
-    ]);
+    );
+    showContextMenu(e.clientX, e.clientY, items);
   }
 
   function bindContextMenus() {
@@ -4828,19 +4844,52 @@
     return true;
   }
 
+  function startCardTitleRename(card) {
+    const w = (state.config?.widgets || []).find((x) => x.id === card.dataset.id);
+    const title = card.querySelector('.card-title');
+    if (!w || !title || card.querySelector('.card-title-input')) return;
+    const input = document.createElement('input');
+    input.className = 'card-title-input';
+    input.type = 'text';
+    input.maxLength = 48;
+    input.value = w.title || presetOf(w.type)?.defaultTitle || w.type;
+    title.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const value = input.value.trim();
+      if (save) {
+        w.title = value || presetOf(w.type)?.defaultTitle || w.type;
+        title.textContent = w.title;
+        title.title = '双击重命名';
+        persistSoon();
+        renderWidgetList();
+      }
+      input.replaceWith(title);
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+
   function buildCard(w) {
     const el = document.createElement('section');
     el.className = `card size-${w.size || 'medium'}`;
     el.style.setProperty('--card-i', String(state.config?.widgets?.indexOf(w) ?? 0));
     el.dataset.id = w.id;
     el.dataset.type = w.type;
+    const isShortcuts = w.type === 'jsplugin' && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || ''));
     // 桌面应用是常驻窗口式卡片，悬停时不要像普通内容卡一样整体上浮。
-    if (w.type === 'jsplugin' && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || ''))) {
-      el.classList.add('card-shortcuts');
-    }
+    if (isShortcuts) el.classList.add('card-shortcuts');
     el.innerHTML = `
       <header class="card-head">
-        <span class="card-title">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
+        ${isShortcuts ? `<span class="win-corner-grip" data-win-grip title="拖动移动窗口">${icon('grip')}</span>` : ''}
+        <span class="card-title" title="${isShortcuts ? '双击重命名' : ''}">${esc(w.title || presetOf(w.type)?.defaultTitle || w.type)}</span>
         <span class="card-tools">
           <span class="dot loading" data-dot></span>
           <button class="mini-btn" data-act="refresh" title="刷新">${icon('refresh')}</button>
@@ -4852,6 +4901,13 @@
         <div class="skeleton"><i style="width:62%"></i><i style="width:88%"></i><i style="width:44%"></i></div>
       </div>
       ${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((d) => `<span class="win-handle" data-dir="${d}" aria-hidden="true"></span>`).join('')}`;
+    if (isShortcuts) {
+      el.querySelector('.card-title')?.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        startCardTitleRename(el);
+      });
+    }
     el.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
@@ -4880,6 +4936,7 @@
       body.innerHTML = renderByType(w, null);
       bindPlayers(body);
       bindPluginActions(body);
+      bindShortcutIconReorder(body, w);
       bindPluginUploads(body, w);
       markCardOpenUrl(card, null, w);
       setDot(dot, 'ok');
@@ -4894,6 +4951,7 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
+      bindShortcutIconReorder(body, w);
       bindPluginUploads(body, w);
       markCardOpenUrl(card, data, w);
       setDot(dot, 'ok');
@@ -5490,6 +5548,90 @@
     return `<div class="plugin-actions">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}">${esc(a.label || a.key)}</button>`).join('')}</div>`;
   }
 
+  function bindShortcutIconReorder(root, w) {
+    if (!root || !w || root.dataset.shortcutReorderBound === '1') return;
+    if (!root.closest('.card.card-shortcuts')) return;
+    root.dataset.shortcutReorderBound = '1';
+    let drag = null;
+    let suppressClickUntil = 0;
+
+    root.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      const item = e.target.closest('.plugin-list-item[data-plugin-target]');
+      const grid = root.querySelector('.plugin-list.is-grid');
+      if (!item || !grid || !grid.contains(item)) return;
+      drag = {
+        item,
+        grid,
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId,
+        active: false,
+      };
+      try { item.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    });
+
+    root.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
+        drag.active = true;
+        drag.item.classList.add('is-dragging');
+        root.classList.add('is-reordering');
+      }
+      e.preventDefault();
+      const target = [...drag.grid.querySelectorAll('.plugin-list-item[data-plugin-target]')]
+        .find((el) => {
+          if (el === drag.item) return false;
+          const r = el.getBoundingClientRect();
+          return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+        });
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const sameRow = e.clientY >= rect.top && e.clientY <= rect.bottom;
+      const after = sameRow
+        ? e.clientX > rect.left + rect.width / 2
+        : e.clientY > rect.top + rect.height / 2;
+      if (after) target.after(drag.item);
+      else target.before(drag.item);
+    });
+
+    const finish = (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      const moved = drag.active;
+      const item = drag.item;
+      const grid = drag.grid;
+      drag = null;
+      item.classList.remove('is-dragging');
+      root.classList.remove('is-reordering');
+      if (!moved) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClickUntil = Date.now() + 350;
+      const ids = [...grid.querySelectorAll('.plugin-list-item[data-plugin-target]')]
+        .map((el) => el.dataset.pluginTarget)
+        .filter(Boolean);
+      if (!ids.length) return;
+      // 拖动只重排当前可见图标；暂时不可见的已选项保留在末尾，避免一次
+      // companion 返回不完整列表就把用户的配置丢掉。
+      const previous = Array.isArray(w.options?.selection)
+        ? w.options.selection.map((id) => String(id || '').trim()).filter(Boolean)
+        : [];
+      const present = new Set(ids);
+      const hidden = previous.filter((id) => !present.has(id));
+      w.options = w.options || {};
+      w.options.selection = [...ids, ...hidden];
+      persistSoon();
+    };
+    root.addEventListener('pointerup', finish);
+    root.addEventListener('pointercancel', finish);
+    root.addEventListener('click', (e) => {
+      if (Date.now() >= suppressClickUntil) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
   function bindPluginActions(root) {
     if (root.dataset.pluginActionsBound === '1') return;
     root.dataset.pluginActionsBound = '1';
@@ -5546,6 +5688,7 @@
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
+      bindShortcutIconReorder(body, w);
       bindPluginUploads(body, w);
     } catch (err) {
       toast(err.message || '操作失败', 'err');

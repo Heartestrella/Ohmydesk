@@ -119,6 +119,14 @@ dist/wallpaper_mypage-0.4.1.zip
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.5.15 桌面应用标题与图标拖动
+
+- **标题可改**：桌面应用卡片标题支持双击原地重命名，右键菜单也提供“重命名标题”；名称随组件配置保存。
+- **角落移动**：桌面应用卡片不再整张卡都能拖动，只在左上角把手处移动；四周缩放把手保留。
+- **图标排序**：卡片内部图标可以直接拖动调整先后，顺序会写入该组件的 `selection`，刷新后保持。
+- **交互隔离**：拖动图标不会触发打开应用；标题栏按钮、图标双击启动和右键菜单不受影响。
+- **媒体来源筛选**：`/media/status` 返回系统内全部 SMTC `sessions`（含每个会话的封面 URL）；壁纸属性新增「只监听媒体应用」，按应用名关键字在前端筛选，避免浏览器 / 游戏启动器的媒体会话把歌词串到别的进程。未命中时显示占位提示，不退回当前会话。媒体条的播放/上一首/下一首/拖动也改为按选中的应用精确调用对应 SMTC 会话，不再依赖系统媒体键。
+
 ### 0.5.14 桌面图标改为平铺选择
 
 - **平铺图标网格**：桌面应用设置不再是一行一个开关和上下箭头，改为大图标网格；点击图标即可选中/取消。
@@ -171,7 +179,7 @@ dist/wallpaper_mypage-0.4.1.zip
 
 ### 0.3.8 修复
 
-- **系统媒体控制**：companion 新增 `POST /media`，用 Windows 媒体键控制当前 SMTC 会话；壁纸底部媒体长条增加上一首 / 播放暂停 / 下一首按钮，不再只是只读展示。
+- **系统媒体控制**：companion 新增 `POST /media`，未指定应用时用 Windows 媒体键控制当前 SMTC 会话；壁纸属性设置了「只监听媒体应用」后，改为按 AUMID 精确控制该会话（`TryPlayAsync` / `TryPauseAsync` / `TrySkipNextAsync` 等）。壁纸底部媒体长条增加上一首 / 播放暂停 / 下一首按钮，不再只是只读展示。
 - **屏幕键盘**：Wallpaper Engine 的物理键盘只在「本地 URL + 隐藏桌面图标」时实验性转发；壁纸设置里的文本输入新增纯鼠标可用的屏幕键盘（右下角「⌨ 输入」），并提供剪贴板粘贴。companion 新增 `GET /clipboard` 供粘贴兜底。
 - **背景地址推断**：WE 属性只填了 `backgroundurl` / `backgroundfile`、但背景类型仍是默认 `theme` 时，按 `.webm` / `.ogv` / 图片扩展名自动推断类型，WebM 地址不再被忽略。
 - **歌词同步**：移除 Lyrica 的 10ms 定时器和双语 120ms 定时器，改为二分查找当前行 + 播放时 100ms 节流的 `requestAnimationFrame`，并监听 `timeupdate` / `seeked` / `play` / `pause`。打开歌词时如果歌曲已经在播，也会立即定位到当前句；暂停、关闭面板会清理 RAF 和监听。
@@ -228,6 +236,7 @@ dist/wallpaper_mypage-0.4.1.zip
 - 歌词由标准插件 `static/plugins/lyrics.js` 提供（`view: "html"` 卡片，同时把结构化的 `lines` 交给媒体条）。取词顺序是本地 LRC → companion 多源聚合 → 纯前端 [LRCLIB](https://lrclib.net/)：连接 companion 时优先走 `GET /api?op=lyrics&resolve=1`（QQ 音乐逐字 + 翻译优先，网易云 / 酷狗 / LRCLIB 并发，统一 Jaro-Winkler 评分，≥80 分直接采纳，128 条内存缓存）；没有 companion 或它没启动时，插件自己直连 LRCLIB，用同一套评分挑一条。
 - 旧版 `/lyrics` 数组契约保留：不带 `resolve=1` 时仍返回候选列表，第三方脚本和旧页面不受影响。
 - 当前句按播放进度高亮；第二行优先显示下一句，没有下一句时留空。长句在条内省略，不横向滚动。
+- 系统里同时存在多个 SMTC 会话时（例如浏览器标签、游戏启动器也会注册媒体会话），可在 壁纸设置 →「只监听媒体应用」填应用名关键字（`网易云` / `QQ音乐` / `Spotify` / `cloudmusic` 等）。companion 的 `GET /media/status` 现在返回全部 `sessions`，壁纸桥在前端按关键字筛选；没有命中时媒体条显示「未找到媒体应用」并列出当前可用应用，不会退回别的进程。留空则保持原来的“系统当前会话”行为。
 - 歌词请求只在曲目变化时发起，结果在内存中缓存最近 24 首；切歌会取消上一首未完成的请求。
 - 没有网络、所有来源都没有对应歌曲或歌曲没有同步歌词时，媒体条仍然显示曲名/歌手/进度，歌词区显示“暂无同步歌词”或加载失败提示。LRCLIB 对中文歌覆盖较差，纯前端模式下中文歌经常没有歌词，这是有无 companion 体验差距最大的一项。
 - `static/js/lyrics-engine.js` 已删除：页面不再有内置取词模块，壁纸桥（`loadLyrics` → `lookupLyrics`）和底部播放条都通过宿主暴露的 `window.MypageLyricsLookup` 调用同一个插件。

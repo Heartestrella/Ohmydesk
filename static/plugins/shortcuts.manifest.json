@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "wallpaper_mypage",
   "description": "读取 Windows 桌面快捷方式，双击图标启动应用；标准列表插件，可拖动缩放",
   "tags": [
@@ -23,7 +23,7 @@
       "label": "显示与排序",
       "type": "shortcuts",
       "default": null,
-      "hint": "点击图标选中/取消，左上角数字是显示顺序；每个桌面应用组件可以单独配置"
+      "hint": "点击图标选中/取消，左上角数字是显示顺序；卡片内可直接拖动图标排序"
     },
     {
       "key": "limit",
