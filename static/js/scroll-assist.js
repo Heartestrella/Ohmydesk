@@ -33,6 +33,8 @@
     '#scrollAssist',
   ].join(',');
   const BAR_SIZE = 18;
+  const BAR_INSET = 2;
+  const NATIVE_HIDDEN = 'scroll-assist-native-hidden';
   const MIN_TRACK = 56;
   const MIN_THUMB = 24;
   const HIDE_DELAY = 1600;
@@ -237,8 +239,8 @@
     bar.style.width = vertical ? `${BAR_SIZE}px` : `${trackLen}px`;
     bar.style.height = vertical ? `${trackLen}px` : `${BAR_SIZE}px`;
 
-    let left = vertical ? r.right - BAR_SIZE - 8 : r.left;
-    let top = vertical ? r.top : r.bottom - BAR_SIZE - 8;
+    let left = vertical ? r.right - BAR_SIZE - BAR_INSET : r.left;
+    let top = vertical ? r.top : r.bottom - BAR_SIZE - BAR_INSET;
     left = clamp(left, 6, Math.max(6, innerWidth - (vertical ? BAR_SIZE : trackLen) - 6));
     top = clamp(top, 6, Math.max(6, innerHeight - (vertical ? trackLen : BAR_SIZE) - 6));
     bar.style.left = `${Math.round(left)}px`;
@@ -247,25 +249,35 @@
     return true;
   }
 
+  function markNativeScrollbar(el, hidden) {
+    if (!el || !el.classList) return;
+    el.classList.toggle(NATIVE_HIDDEN, hidden);
+  }
+
   function showBar(candidate) {
     if (!candidate || !enabled()) return;
+    const next = candidate.el;
+    if (state.node && state.node !== next) markNativeScrollbar(state.node, false);
     state.candidate = candidate;
-    state.node = candidate.el;
+    state.node = next;
     state.axis = candidate.axis;
     const el = ensureBar();
     el.hidden = false;
     if (!positionBar(candidate)) {
       el.hidden = true;
+      markNativeScrollbar(next, false);
       state.candidate = null;
       state.node = null;
       return;
     }
+    markNativeScrollbar(next, true);
     cancelHide();
     scheduleHide();
   }
 
   function hideBar(force = false) {
     if (!bar || state.dragging || (!force && state.overBar)) return;
+    markNativeScrollbar(state.node, false);
     bar.hidden = true;
     state.candidate = null;
     state.node = null;

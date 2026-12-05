@@ -188,6 +188,17 @@ a { color: inherit; text-decoration: none; }
 *::-webkit-scrollbar-thumb:hover { background: var(--color-border-hover); }
 *::-webkit-scrollbar-track { background: transparent; }
 
+/* WE 内自绘滚动条出现时，仅把对应滚动容器的原生拇指变透明；
+   保留原生滚动条槽位，避免内容宽度跳动，也不影响 textarea 等原生滚动区。 */
+html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden {
+  scrollbar-color: transparent transparent;
+}
+html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit-scrollbar-thumb,
+html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit-scrollbar-thumb:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* =========================================================
@@ -3914,7 +3925,6 @@ html.we-wallpaper #searchForm .wp-native-control {
   width: 18px;
   height: 160px;
   pointer-events: auto;
-  opacity: .9;
   user-select: none;
   touch-action: none;
   transition: opacity 140ms ease;
@@ -3924,25 +3934,26 @@ html.we-wallpaper #searchForm .wp-native-control {
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-foreground) 10%, transparent);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .16);
+  background: transparent;
 }
 .scroll-assist-thumb {
   position: absolute;
-  left: 2px;
-  right: 2px;
   top: 0;
+  right: 2px;
+  left: auto;
+  width: 4px;
   min-height: 24px;
   border-radius: 999px;
-  background: var(--color-foreground-subtle);
-  opacity: .72;
+  background: var(--color-foreground);
+  opacity: .38;
   cursor: grab;
-  transition: background 120ms ease, opacity 120ms ease;
+  transition: width 120ms ease, background 120ms ease, opacity 120ms ease;
 }
 .scroll-assist-thumb:hover,
 .scroll-assist.is-dragging .scroll-assist-thumb {
+  width: 6px;
   background: var(--color-foreground);
-  opacity: 1;
+  opacity: .92;
   cursor: grabbing;
 }
 .scroll-assist.is-horizontal {
@@ -3950,13 +3961,18 @@ html.we-wallpaper #searchForm .wp-native-control {
   height: 18px;
 }
 .scroll-assist.is-horizontal .scroll-assist-thumb {
-  top: 2px;
+  top: auto;
   bottom: 2px;
   left: 0;
   right: auto;
   width: 48px;
+  height: 4px;
   min-width: 24px;
   min-height: 0;
+}
+.scroll-assist.is-horizontal .scroll-assist-thumb:hover,
+.scroll-assist.is-horizontal.is-dragging .scroll-assist-thumb {
+  height: 6px;
 }
 html.we-browser-preview .scroll-assist { display: none !important; }
 
