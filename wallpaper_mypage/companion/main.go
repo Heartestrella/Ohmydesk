@@ -31,7 +31,11 @@ import (
 	"time"
 )
 
-const version = "0.5.25"
+const version = "0.5.26"
+
+// shortcutsRefreshInterval 是后台静默枚举桌面的周期。页面请求只读缓存，
+// 不再因为缓存过期而同步等 PowerShell。
+const shortcutsRefreshInterval = 5 * time.Minute
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -47,9 +51,10 @@ type Shortcut struct {
 }
 
 type Snapshot struct {
-	UpdatedAt string     `json:"updatedAt"`
-	Items     []Shortcut `json:"items"`
-	Error     string     `json:"error,omitempty"`
+	UpdatedAt  string     `json:"updatedAt"`
+	Items      []Shortcut `json:"items"`
+	Error      string     `json:"error,omitempty"`
+	Refreshing bool       `json:"refreshing,omitempty"`
 }
 
 type Server struct {
@@ -160,7 +165,7 @@ func main() {
 			log.Printf("HTTP 服务退出：%v", err)
 		}
 	}()
-	go s.refresh()
+	go s.shortcutRefreshLoop()
 
 	// 只给真正的 WE 工程 exe 注册开机启动，避免从源码目录调试时
 	// 把启动项指向一个临时 exe。显式 -install-autostart 不受此限制。
@@ -203,6 +208,8 @@ func newServer(addr, token string) *Server {
 	}
 	s.mediaStatus = newMediaStatusService()
 	s.mediaStatus.Start()
+	// 上一次运行留下的快照先读出来，页面首屏不必等本轮扫描。
+	s.loadShortcutCache()
 	return s
 }
 
@@ -268,7 +275,6 @@ func (s *Server) refresh() {
 
 	items, err := readShortcuts(s.script)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.loading = false
 	s.lastLoad = time.Now()
 	s.snapshot.UpdatedAt = s.lastLoad.Format(time.RFC3339)
@@ -278,10 +284,101 @@ func (s *Server) refresh() {
 		if s.snapshot.Items == nil {
 			s.snapshot.Items = []Shortcut{}
 		}
+	} else {
+		s.snapshot.Items = items
+		s.snapshot.Error = ""
+	}
+	saved := s.snapshot
+	s.mu.Unlock()
+
+	if err == nil {
+		if path, pathErr := shortcutCachePath(); pathErr == nil {
+			if saveErr := saveShortcutCache(path, saved); saveErr != nil {
+				log.Printf("保存快捷方式缓存失败：%v", saveErr)
+			}
+		}
+	}
+}
+
+// shortcutRefreshLoop 定时在后台静默扫描桌面。页面请求永远只读缓存，
+// 因此新进入页面不会等待 PowerShell 启动、解析快捷方式或提取图标。
+func (s *Server) shortcutRefreshLoop() {
+	for {
+		s.mu.RLock()
+		last := s.lastLoad
+		loading := s.loading
+		s.mu.RUnlock()
+
+		if !loading {
+			if last.IsZero() {
+				s.refresh()
+				continue
+			}
+			wait := shortcutsRefreshInterval - time.Since(last)
+			if wait < 5*time.Second {
+				wait = 5 * time.Second
+			}
+			time.Sleep(wait)
+			s.refresh()
+			continue
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+func shortcutCachePath() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "wallpaper_mypage", "shortcuts.json"), nil
+}
+
+func loadShortcutCache(path string) (Snapshot, time.Time, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Snapshot{}, time.Time{}, false
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return Snapshot{}, time.Time{}, false
+	}
+	snapshot.Refreshing = false
+	var loaded time.Time
+	if snapshot.UpdatedAt != "" {
+		loaded, _ = time.Parse(time.RFC3339, snapshot.UpdatedAt)
+	}
+	if snapshot.UpdatedAt == "" && len(snapshot.Items) == 0 && snapshot.Error == "" {
+		return Snapshot{}, time.Time{}, false
+	}
+	return snapshot, loaded, true
+}
+
+func saveShortcutCache(path string, snapshot Snapshot) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	snapshot.Refreshing = false
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
+}
+
+func (s *Server) loadShortcutCache() {
+	path, err := shortcutCachePath()
+	if err != nil {
 		return
 	}
-	s.snapshot.Items = items
-	s.snapshot.Error = ""
+	snapshot, loaded, ok := loadShortcutCache(path)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.snapshot = snapshot
+	s.lastLoad = loaded
+	s.mu.Unlock()
 }
 
 func readShortcuts(script string) ([]Shortcut, error) {
@@ -466,14 +563,19 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	need := time.Since(s.lastLoad) > 20*time.Second || r.URL.Query().Get("refresh") == "1"
+	need := r.URL.Query().Get("refresh") == "1" || s.lastLoad.IsZero() || time.Since(s.lastLoad) > shortcutsRefreshInterval
+	loading := s.loading
 	s.mu.RUnlock()
-	if need {
-		s.refresh()
+	// 关键：这里不再同步刷新。先把手里的快照返回给页面，扫描放到后台；
+	// 首次安装还没有缓存时，响应会带 refreshing=true，插件可短暂轮询。
+	if need && !loading {
+		go s.refresh()
 	}
 	s.mu.RLock()
 	out := s.snapshot
+	loading = s.loading
 	s.mu.RUnlock()
+	out.Refreshing = loading || need
 	out.Items = publicShortcuts(out.Items)
 	writeJSON(w, http.StatusOK, out)
 }
