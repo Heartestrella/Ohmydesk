@@ -37,7 +37,7 @@ jobs:
             --github-output
 
       - name: Checkout plugin repo at pinned commit
-        if: steps.registry.outputs.mode != 'remove'
+        if: steps.registry.outcome == 'success' && steps.registry.outputs.mode != 'remove'
         uses: actions/checkout@v4
         with:
           repository: ${{ steps.registry.outputs.repo }}
@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate external plugin
-        if: steps.registry.outputs.mode != 'remove'
+        if: steps.registry.outcome == 'success' && steps.registry.outputs.mode != 'remove'
         env:
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
@@ -56,7 +56,7 @@ jobs:
             --summary "$RUNNER_TEMP/plugin-review.md"
 
       - name: Write removal summary
-        if: steps.registry.outputs.mode == 'remove'
+        if: steps.registry.outcome == 'success' && steps.registry.outputs.mode == 'remove'
         run: |
           cat > "$RUNNER_TEMP/plugin-review.md" <<EOF
           ## 插件注册表审查
@@ -85,6 +85,7 @@ jobs:
 
       - name: Request Copilot code review
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.COPILOT_REVIEW_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -93,10 +94,13 @@ jobs:
             echo "::notice::未配置 COPILOT_REVIEW_TOKEN；请在仓库 Settings -> Rules 中启用 Automatically request Copilot code review。"
             exit 0
           fi
-          gh api \
+          if ! gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
             "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/requested_reviewers" \
             --input - <<'JSON'
           {"reviewers":["copilot-pull-request-reviewer[bot]"]}
           JSON
+          then
+            echo "::warning::Copilot review request failed; it may already be requested, or the token lacks Copilot access."
+          fi
