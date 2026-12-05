@@ -915,6 +915,40 @@
         "媒体与播放",
         "歌词"
       ]
+    },
+    {
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
+      "id": "schedule",
+      "name": "日程表",
+      "description": "今日 / 本周安排与月历 完成状态写入插件存储 支持每天 / 每周 / 每月重复",
+      "icon": "▣",
+      "size": "medium",
+      "url": "./plugins/schedule.js",
+      "options": {
+        "events": [],
+        "range": "7",
+        "display": "list",
+        "weekStart": "mon",
+        "hideDone": false,
+        "max": 8
+      },
+      "manifestUrl": "./plugins/schedule.manifest.json",
+      "permissions": {
+        "cors": [],
+        "apis": [
+          "storage"
+        ],
+        "companion": [],
+        "weapi": [],
+        "risk": "low"
+      },
+      "tags": [
+        "时间与日历",
+        "日程"
+      ]
     }
   ],
   "specVersion": "1.0",

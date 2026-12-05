@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "id": "schedule",
+  "name": "日程表",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "今日 / 本周安排与月历 完成状态写入插件存储 支持每天 / 每周 / 每月重复",
+  "tags": [
+    "时间与日历",
+    "日程"
+  ],
+  "entry": "./plugins/schedule.js",
+  "cors": [],
+  "apis": [
+    "storage"
+  ],
+  "companion": [],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "events",
+      "label": "日程",
+      "type": "list",
+      "columns": [
+        {
+          "key": "date",
+          "label": "日期",
+          "placeholder": "2026-12-25 / 12-25 / 今天"
+        },
+        {
+          "key": "time",
+          "label": "时间",
+          "placeholder": "09:00 留空全天"
+        },
+        {
+          "key": "title",
+          "label": "日程",
+          "placeholder": "项目评审"
+        },
+        {
+          "key": "repeat",
+          "label": "重复",
+          "placeholder": "无 / 每天 / 每周 / 每月"
+        }
+      ]
+    },
+    {
+      "key": "range",
+      "label": "列表范围",
+      "type": "select",
+      "default": "7",
+      "options": [
+        {
+          "value": "today",
+          "label": "今天"
+        },
+        {
+          "value": "week",
+          "label": "本周"
+        },
+        {
+          "value": "7",
+          "label": "未来 7 天"
+        },
+        {
+          "value": "30",
+          "label": "未来 30 天"
+        }
+      ]
+    },
+    {
+      "key": "display",
+      "label": "显示方式",
+      "type": "select",
+      "default": "list",
+      "options": [
+        {
+          "value": "list",
+          "label": "列表"
+        },
+        {
+          "value": "month",
+          "label": "月历"
+        }
+      ]
+    },
+    {
+      "key": "weekStart",
+      "label": "每周起始",
+      "type": "select",
+      "default": "mon",
+      "options": [
+        {
+          "value": "mon",
+          "label": "周一"
+        },
+        {
+          "value": "sun",
+          "label": "周日"
+        }
+      ]
+    },
+    {
+      "key": "hideDone",
+      "label": "隐藏已完成",
+      "type": "switch",
+      "default": false
+    },
+    {
+      "key": "max",
+      "label": "列表最多条数",
+      "type": "number",
+      "default": 8,
+      "min": 1,
+      "max": 40
+    }
+  ],
+  "settingsHtml": "<p class=\"css-hint\">日期支持 2026-12-25、12-25、今天 / 明天；时间写 09:00，留空表示全天；「重复」填 每天 / 每周 / 每月。卡片里点「完成」或「+1 天」，状态会记在插件存储里。</p>",
+  "risk": "low"
+}

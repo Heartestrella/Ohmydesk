@@ -4009,3 +4009,91 @@ html.we-browser-preview .scroll-assist { display: none !important; }
   opacity: .45;
   line-height: 1.5;
 }
+
+/* 日程表插件（static/plugins/schedule.js） */
+.sc-cal { display: flex; flex-direction: column; gap: 8px; }
+.sc-cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sc-cal-title { font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground); }
+.sc-cal-meta {
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtlest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sc-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.sc-cal-wd {
+  text-align: center;
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtlest);
+  padding-bottom: 2px;
+}
+.sc-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 46px;
+  padding: 4px 3px;
+  border-radius: 7px;
+  background: var(--color-surface);
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+.sc-day.is-out { opacity: .32; }
+.sc-day.is-today {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+}
+.sc-day-num {
+  font-size: var(--text-ui-caption);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--color-foreground);
+}
+.sc-dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: auto;
+  min-height: 6px;
+}
+.sc-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  opacity: .8;
+}
+.sc-dot.is-done { opacity: .28; }
+.sc-more { font-size: 9px; line-height: 1; color: var(--color-foreground-subtlest); }
+.sc-cal-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+.sc-cal-sub { font-size: 10px; color: var(--color-foreground-subtlest); letter-spacing: .04em; }
+.sc-cal-line {
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-cal-empty {
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtlest);
+  line-height: 1.5;
+}
