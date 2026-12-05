@@ -541,6 +541,7 @@
         { key: 'display', label: '显示模式', type: 'select', default: 'bars', options: [
           { value: 'bars', label: '数值条' },
           { value: 'curves', label: '曲线图（Ubuntu 风格）' },
+          { value: 'mixed', label: '曲线图-混合（全部指标）' },
         ] },
         { key: 'showCpu', label: '显示 CPU 占用', type: 'switch', default: true },
         { key: 'showMemory', label: '显示内存占用', type: 'switch', default: true },
@@ -5261,6 +5262,34 @@
     </svg>`;
   }
 
+  // 多指标共用一个坐标系：百分比指标按 0–100，FPS 按自己的峰值量程。
+  function multilineChart(hist, series, height = 76) {
+    const w = 300;
+    const h = Math.max(48, Number(height) || 76);
+    const padX = 3;
+    const padY = 4;
+    const n = Math.max(1, hist.length);
+    const xAt = n === 1 ? (() => w / 2) : (i) => padX + i * (w - padX * 2) / (n - 1);
+    const yAt = (value, max) => {
+      const top = Math.max(1, Number(max) || 100);
+      const p = clamp(Number(value) || 0, 0, top) / top;
+      return h - padY - p * (h - padY * 2);
+    };
+    const grid = [0.25, 0.5, 0.75].map((p) => {
+      const y = (h - padY - p * (h - padY * 2)).toFixed(1);
+      return `<line class="spark-grid" x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}"/>`;
+    }).join('');
+    const lines = series.map((s) => {
+      const pts = hist.map((sample, i) => `${xAt(i).toFixed(1)},${yAt(sample[s.key], s.max).toFixed(1)}`);
+      if (!pts.length) return '';
+      const d = `M${pts[0]}${pts.slice(1).map((p) => `L${p}`).join('')}`;
+      const last = pts[pts.length - 1].split(',');
+      return `<path class="perf-mixed-line" style="--spark:${s.color}" d="${d}"></path>
+        <circle class="perf-mixed-dot" style="--spark:${s.color}" cx="${last[0]}" cy="${last[1]}" r="2.4"></circle>`;
+    }).join('');
+    return `<svg class="perf-mixed-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${grid}${lines}</svg>`;
+  }
+
   function spanLabel(hist) {
     if (!hist.length) return '采样中';
     if (hist.length < 2) return '采样中';
@@ -6439,28 +6468,31 @@
     return hist;
   }
 
-  function renderRuntimeCurves(d, w, hist, refresh) {
+  function runtimeSeries(d, w, hist) {
     const o = w?.options || {};
     const has = Boolean(d && d.supported);
     const show = (key) => o[key] !== false;
     const rows = [];
 
     if (show('showCpu') && has) {
+      const value = Number(d.cpuPercent || 0);
       rows.push({
-        name: 'CPU', key: 'cpu', text: `${Number(d.cpuPercent || 0).toFixed(1)}%`,
-        max: 100, color: 'var(--color-chart-1)',
+        name: 'CPU', key: 'cpu', text: `${value.toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-1)', value,
       });
     }
     if (show('showMemory') && has) {
+      const value = Number(d.memPercent || 0);
       rows.push({
-        name: '内存', key: 'mem', text: `${Number(d.memPercent || 0).toFixed(1)}%`,
-        max: 100, color: 'var(--color-chart-2)',
+        name: '内存', key: 'mem', text: `${value.toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-2)', value,
       });
     }
     if (show('showDisk') && has) {
+      const value = Number(d.diskPercent || 0);
       rows.push({
-        name: '磁盘', key: 'disk', text: `${Number(d.diskPercent || 0).toFixed(1)}%`,
-        max: 100, color: 'var(--color-chart-3)',
+        name: '磁盘', key: 'disk', text: `${value.toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-3)', value,
       });
     }
     const fps = runtimeNumber(d?.fps, 1000);
@@ -6468,23 +6500,37 @@
       const peak = Math.max(60, ...hist.map((s) => Number(s.fps) || 0));
       rows.push({
         name: 'FPS', key: 'fps', text: `${Math.round(fps)} FPS`,
-        max: Math.ceil(peak / 30) * 30, color: 'var(--color-chart-6)',
+        max: Math.ceil(peak / 30) * 30, color: 'var(--color-chart-6)', value: fps,
       });
     }
+    return rows;
+  }
 
+  function runtimeFoot(d, w, has, fps) {
+    const o = w?.options || {};
+    const foot = [];
+    if (o.showUptime !== false && has) foot.push(`运行 ${fmtUptime(d.uptimeSeconds)}`);
+    if (!has && fps) foot.push('companion 未连接，仅显示帧率');
+    if (d?.note) foot.push(d.note);
+    return foot;
+  }
+
+  function runtimeFootHtml(foot, refresh) {
+    if (!foot.length) return '';
+    const tail = foot.slice(1).join(' · ') || `每 ${refresh}s 刷新`;
+    return `<div class="perf-curve-foot"><span>${esc(foot[0])}</span><span>${esc(tail)}</span></div>`;
+  }
+
+  function renderRuntimeCurves(d, w, hist, refresh) {
+    const rows = runtimeSeries(d, w, hist);
+    const has = Boolean(d && d.supported);
     if (!rows.length) {
       return has
         ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
         : '<div class="empty">companion 未连接；请先启动壁纸助手</div>';
     }
-
-    const foot = [];
-    if (show('showUptime') && has) foot.push(`运行 ${fmtUptime(d.uptimeSeconds)}`);
-    if (!has && fps) foot.push('companion 未连接，仅显示帧率');
-    if (d?.note) foot.push(d.note);
-    const footHtml = foot.length
-      ? `<div class="perf-curve-foot"><span>${esc(foot[0])}</span><span>${esc(foot.slice(1).join(' · ') || `每 ${refresh}s 刷新`)}</span></div>`
-      : '';
+    const fps = rows.find((row) => row.key === 'fps')?.value || 0;
+    const foot = runtimeFoot(d, w, has, fps);
 
     return `
       <div class="perf-curves">
@@ -6498,7 +6544,37 @@
             </div>`).join('')}
         </div>
         <div class="spark-axis"><span>${esc(spanLabel(hist))}</span><span>现在</span></div>
-        ${footHtml}
+        ${runtimeFootHtml(foot, refresh)}
+      </div>`;
+  }
+
+  function renderRuntimeMixed(d, w, hist, refresh) {
+    const rows = runtimeSeries(d, w, hist);
+    const has = Boolean(d && d.supported);
+    if (!rows.length) {
+      return has
+        ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
+        : '<div class="empty">companion 未连接；请先启动壁纸助手</div>';
+    }
+    const fps = rows.find((row) => row.key === 'fps');
+    const hasPercent = rows.some((row) => row.key !== 'fps');
+    const foot = runtimeFoot(d, w, has, fps?.value || 0);
+
+    return `
+      <div class="perf-curves perf-mixed">
+        <div class="perf-curve-head"><span>混合曲线</span><span>${hist.length} 点</span></div>
+        <div class="perf-mixed-scale">
+          <span>${hasPercent ? 'CPU/内存/磁盘 0–100%' : '仅帧率'}</span>
+          <span>${fps ? `FPS 0–${fps.max}` : '仅百分比'}</span>
+        </div>
+        <div class="perf-mixed-chart">${multilineChart(hist, rows, 70)}</div>
+        <div class="perf-mixed-legend">
+          ${rows.map((row) => `
+            <span class="perf-mixed-item" style="--spark:${row.color}" title="${esc(row.name)} ${esc(row.text)}">
+              <i class="perf-mixed-swatch"></i><span>${esc(row.name)}</span><b>${esc(row.text)}</b>
+            </span>`).join('')}
+        </div>
+        ${runtimeFootHtml(foot, refresh)}
       </div>`;
   }
 
@@ -6512,6 +6588,9 @@
 
     if (o.display === 'curves') {
       return renderRuntimeCurves(d, w, hist, refresh);
+    }
+    if (o.display === 'mixed') {
+      return renderRuntimeMixed(d, w, hist, refresh);
     }
 
     const items = [];
