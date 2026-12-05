@@ -3,7 +3,7 @@ export const manifest = {
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟理智",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "wallpaper_mypage",
   "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
   "tags": [
@@ -219,6 +219,67 @@ async function directSigned(ctx, cred, token, path, query = {}) {
   return data;
 }
 
+async function directSignedPost(ctx, cred, token, path, body) {
+  const timestamp = String(Math.floor(Date.now() / 1000) - 2);
+  // 签名覆盖的必须是实际发出的字节，所以 JSON 只序列化一次。
+  const payloadBody = JSON.stringify(body || {});
+  const signatureHeaders = {
+    platform: '3',
+    timestamp,
+    dId: DEVICE_ID,
+    vName: '1.0.0',
+  };
+  const payload = path + payloadBody + timestamp + JSON.stringify(signatureHeaders);
+  const hmac = await hmacSha256Hex(token, payload);
+  const sign = md5Hex(hmac);
+  const data = await ctx.fetchJson(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...signatureHeaders,
+      cred,
+      sign,
+    },
+    body: payloadBody,
+    timeout: 12000,
+  });
+  if (data && data.code !== undefined && Number(data.code) !== 0) {
+    throw new Error(data.message || '森空岛返回错误');
+  }
+  return data;
+}
+
+const ARKNIGHTS_GAME_ID = 1;
+
+// readAttendance 只关心“总共几天 / 今天签没签”，东八区日切与 Go 侧保持一致。
+function readAttendance(payload) {
+  const records = payload && payload.data && payload.data.records;
+  if (!Array.isArray(records)) return null;
+  const stamps = records
+    .map((record) => normalizeUnix(record && record.ts))
+    .filter((stamp) => stamp > 0);
+  const serverNow = normalizeUnix(payload && payload.data && payload.data.currentTs)
+    || Math.floor(Date.now() / 1000);
+  const dayIndex = (stamp) => Math.floor((stamp + 8 * 3600) / 86400);
+  const total = Number(payload && payload.data && payload.data.total);
+  return {
+    total: Number.isFinite(total) && total > 0 ? total : stamps.length,
+    today: stamps.some((stamp) => dayIndex(stamp) === dayIndex(serverNow)),
+  };
+}
+
+function statusExtras(status) {
+  const out = {};
+  Object.keys(status || {}).forEach((key) => {
+    if (['ap', 'avatar', 'charInfo', 'name', 'level', 'server', 'channel', 'uid'].includes(key)) return;
+    const value = status[key];
+    if (typeof value === 'string' && value.trim()) out[key] = value;
+    else if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  });
+  return out;
+}
+
 async function directLegacy(ctx, cred) {
   const data = await ctx.fetchJson(`${API_BASE}/api/v1/user/me`, {
     method: 'GET',
@@ -287,7 +348,7 @@ function chooseBindingRole(payload, hint) {
   return fallback;
 }
 
-async function queryDirect(ctx, credential, roleHint) {
+async function queryDirect(ctx, credential, roleHint, action = '') {
   const parsed = parseCredential(credential);
   if (!parsed.cred || !parsed.token) {
     if (parsed.cred) {
@@ -313,7 +374,9 @@ async function queryDirect(ctx, credential, roleHint) {
         },
         serverTs: normalizeUnix(pickNumberDeep(data, 'currentTs') || Date.now() / 1000),
         fetchedAt: Math.floor(Date.now() / 1000),
-        note: '旧接口只返回算术值；填 cred+token 可获得精确恢复时间和角色等级',
+        note: action === 'sign'
+          ? '旧接口不支持签到，请填 {"cred":"...","token":"..."} 或交给 companion'
+          : '旧接口只返回算术值；填 cred+token 可获得精确恢复时间和角色等级',
       };
     }
     const error = new Error('当前没有可直连的 cred+token');
@@ -332,6 +395,41 @@ async function queryDirect(ctx, credential, roleHint) {
     name: String(status.name || role.name || '博士'),
     level: Number(status.level) || role.level || 0,
   };
+
+  let signed = false;
+  let signMessage = '';
+  if (action === 'sign') {
+    try {
+      await directSignedPost(ctx, parsed.cred, parsed.token, '/api/v1/game/attendance', {
+        uid: role.uid,
+        gameId: ARKNIGHTS_GAME_ID,
+      });
+      signed = true;
+      signMessage = '签到成功';
+    } catch (err) {
+      // 重复签到（今天已签）不是错误，卡片照常展示记录。
+      if (/已签到|重复/.test(String((err && err.message) || ''))) {
+        signed = true;
+        signMessage = '今天已经签到过了';
+      } else {
+        signMessage = `签到失败：${cleanError(err)}`;
+      }
+    }
+  }
+
+  let attendance = null;
+  try {
+    attendance = readAttendance(await directSigned(
+      ctx,
+      parsed.cred,
+      parsed.token,
+      '/api/v1/game/attendance',
+      { uid: role.uid },
+    ));
+  } catch (err) {
+    attendance = null;
+  }
+
   return {
     ok: true,
     source: 'skland-direct',
@@ -342,23 +440,71 @@ async function queryDirect(ctx, credential, roleHint) {
       lastApAddTime: normalizeUnix(ap.lastApAddTime),
       completeRecoveryTime: normalizeUnix(ap.completeRecoveryTime),
     },
+    status: statusExtras(status),
+    attendance,
+    signed,
+    signMessage,
     serverTs: normalizeUnix(info?.data?.currentTs || Date.now() / 1000),
     fetchedAt: Math.floor(Date.now() / 1000),
   };
 }
 
-async function queryCompanion(ctx, credential, roleHint) {
+async function queryCompanion(ctx, credential, roleHint, action = '') {
   if (!ctx.companion || typeof ctx.companion.post !== 'function') {
     throw new Error('companion 不可用');
   }
   let payload = await ctx.companion.post('arknights', {
-    body: { credential, role: roleHint },
+    body: { credential, role: roleHint, action },
   });
   if (payload && payload.ok && payload.data && payload.data.ap) payload = payload.data;
   if (!payload || payload.ok === false || !payload.ap) {
     throw new Error((payload && payload.error) || 'companion 没有返回理智数据');
   }
   return payload;
+}
+
+const STATUS_LABELS = {
+  mainStageProgress: '主线进度',
+  charCount: '干员数',
+  registerTs: '注册时间',
+  lastOnlineTs: '上次在线',
+  secretary: '助理',
+  serverName: '服务器名称',
+};
+const STATUS_TIME_KEYS = new Set(['registerTs', 'lastOnlineTs']);
+
+function fmtStamp(value) {
+  const stamp = normalizeUnix(value);
+  if (!stamp) return String(value);
+  const date = new Date(stamp * 1000);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+// extraRows 把 status 里认识的字段翻译成中文；森空岛的字段名还没全验证，
+// 所以未知的标量值按原名兜底展示，宁可露出原字段也不整段消失。
+function extraRows(status) {
+  if (!status || typeof status !== 'object') return [];
+  const rows = [];
+  const used = new Set();
+  Object.keys(STATUS_LABELS).forEach((key) => {
+    if (!Object.prototype.hasOwnProperty.call(status, key)) return;
+    const value = status[key];
+    if (value === null || value === '' || typeof value === 'object') return;
+    used.add(key);
+    rows.push({
+      label: STATUS_LABELS[key],
+      value: STATUS_TIME_KEYS.has(key) ? fmtStamp(value) : String(value),
+    });
+  });
+  const handled = new Set(['ap', 'avatar', 'charInfo', 'name', 'level', 'server', 'channel', 'uid']);
+  Object.keys(status).forEach((key) => {
+    if (used.has(key) || handled.has(key) || rows.length >= 8) return;
+    const value = status[key];
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim())) {
+      rows.push({ label: key, value: String(value) });
+    }
+  });
+  return rows;
 }
 
 function fmtDuration(seconds) {
@@ -422,10 +568,12 @@ export default {
     }
 
     const roleHint = String(options.role || '').trim();
+    // 宿主点「签到」时会带 __action 重跑，其余情况都是纯查询。
+    const action = String(options.__action || '');
     let result;
     let directError;
     try {
-      result = await queryDirect(ctx, credential, roleHint);
+      result = await queryDirect(ctx, credential, roleHint, action);
     } catch (err) {
       directError = err;
       if (!shouldFallback(err)) {
@@ -435,7 +583,7 @@ export default {
 
     if (!result) {
       try {
-        result = await queryCompanion(ctx, credential, roleHint);
+        result = await queryCompanion(ctx, credential, roleHint, action);
       } catch (err) {
         return emptyView(
           '查询失败',
@@ -489,14 +637,30 @@ export default {
       values.push({ label: '服务器', value: role.server || role.channel || '—' });
     }
 
+    const attendance = result.attendance;
+    if (attendance) {
+      values.push({ label: '本月签到', value: `${Number(attendance.total) || 0} 天` });
+      values.push({ label: '今日', value: attendance.today ? '已签到' : '未签到' });
+    }
+    values.push(...extraRows(result.status));
+
+    const signedToday = !!(attendance && attendance.today);
+
     const source = result.source === 'skland-direct'
       ? '森空岛直连'
       : (result.source === 'skland-legacy' ? '森空岛直连·旧接口' : '森空岛 companion');
     const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
+    const hintParts = [
+      source,
+      `更新 ${updated.toLocaleTimeString('zh-CN', { hour12: false })}`,
+    ];
+    if (result.signMessage) hintParts.push(result.signMessage);
+    if (result.note) hintParts.push(result.note);
     return {
       view: 'kv',
       values,
-      hint: `${source} · 更新 ${updated.toLocaleTimeString('zh-CN', { hour12: false })}${result.note ? ` · ${result.note}` : ''}`,
+      hint: hintParts.join(' · '),
+      actions: [{ key: 'sign', label: signedToday ? '今日已签到' : '一键签到' }],
       updatedAt: Math.floor(Date.now() / 1000),
     };
   },

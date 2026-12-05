@@ -6,7 +6,7 @@
     {
       "id": "arknights",
       "name": "明日方舟理智",
-      "description": "森空岛凭证查询当前理智、下一点恢复和回满时间；需要本机 companion",
+      "description": "森空岛凭证查询理智与恢复时间，卡片内一键签到并展示签到天数等账号信息",
       "icon": "◈",
       "size": "medium",
       "url": "./plugins/arknights.js",
@@ -15,7 +15,7 @@
         "role": "",
         "showMeta": true
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",

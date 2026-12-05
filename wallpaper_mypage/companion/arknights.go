@@ -38,6 +38,8 @@ var (
 type arknightsInput struct {
 	Credential string `json:"credential"`
 	Role       string `json:"role"`
+	// Action 为空表示只查询；"sign" 表示顺手签到。
+	Action string `json:"action"`
 }
 
 type arknightsCredential struct {
@@ -58,13 +60,17 @@ type arknightsRole struct {
 }
 
 type arknightsResult struct {
-	OK       bool           `json:"ok"`
-	Source   string         `json:"source"`
-	Role     *arknightsRole `json:"role,omitempty"`
-	AP       map[string]any `json:"ap"`
-	ServerTS int64          `json:"serverTs"`
-	Fetched  int64          `json:"fetchedAt"`
-	Note     string         `json:"note,omitempty"`
+	OK          bool                 `json:"ok"`
+	Source      string               `json:"source"`
+	Role        *arknightsRole       `json:"role,omitempty"`
+	AP          map[string]any       `json:"ap"`
+	Status      map[string]any       `json:"status,omitempty"`
+	Attendance  *arknightsAttendance `json:"attendance,omitempty"`
+	Signed      bool                 `json:"signed,omitempty"`
+	SignMessage string               `json:"signMessage,omitempty"`
+	ServerTS    int64                `json:"serverTs"`
+	Fetched     int64                `json:"fetchedAt"`
+	Note        string               `json:"note,omitempty"`
 }
 
 type sklandEnvelope struct {
@@ -112,19 +118,25 @@ type sklandPlayerEnvelope struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Data    struct {
-		CurrentTS int64 `json:"currentTs"`
-		Status    struct {
-			UID   string `json:"uid"`
-			Name  string `json:"name"`
-			Level int    `json:"level"`
-			AP    struct {
-				Current              int   `json:"current"`
-				Max                  int   `json:"max"`
-				LastAPAddTime        int64 `json:"lastApAddTime"`
-				CompleteRecoveryTime int64 `json:"completeRecoveryTime"`
-			} `json:"ap"`
-		} `json:"status"`
+		CurrentTS int64           `json:"currentTs"`
+		Status    json.RawMessage `json:"status"`
 	} `json:"data"`
+}
+
+// statusMap 把 status 原样转成 map。森空岛返回的字段比我们声明的多，
+// 写死结构体会把主线进度、注册时间这类有用信息直接丢掉。
+func (e *sklandPlayerEnvelope) statusMap() map[string]any {
+	if e == nil || len(e.Data.Status) == 0 {
+		return map[string]any{}
+	}
+	var status map[string]any
+	if err := json.Unmarshal(e.Data.Status, &status); err != nil {
+		return map[string]any{}
+	}
+	if status == nil {
+		return map[string]any{}
+	}
+	return status
 }
 
 // handleArknights 是插件专用的本机代理入口。cred+token 的签名请求
@@ -151,13 +163,14 @@ func (s *Server) handleArknights(w http.ResponseWriter, r *http.Request) {
 	} else {
 		input.Credential = r.URL.Query().Get("credential")
 		input.Role = r.URL.Query().Get("role")
+		input.Action = r.URL.Query().Get("action")
 	}
 	if strings.TrimSpace(input.Credential) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "缺少森空岛凭证"})
 		return
 	}
 
-	result, err := queryArknights(input.Credential, input.Role)
+	result, err := queryArknights(input.Credential, input.Role, strings.TrimSpace(input.Action))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -165,7 +178,7 @@ func (s *Server) handleArknights(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func queryArknights(raw, roleHint string) (*arknightsResult, error) {
+func queryArknights(raw, roleHint, action string) (*arknightsResult, error) {
 	cred, signToken, accountToken, err := resolveArknightsCredential(raw)
 	if err != nil {
 		return nil, err
@@ -188,34 +201,68 @@ func queryArknights(raw, roleHint string) (*arknightsResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := fetchArknightsInfo(cred, signToken, role.UID)
+	info, status, err := fetchArknightsInfo(cred, signToken, role.UID)
 	if err != nil {
 		return nil, err
 	}
-	if info.Data.Status.Name != "" {
-		role.Name = info.Data.Status.Name
+	if name := stringValue(status["name"]); name != "" {
+		role.Name = name
 	}
-	if info.Data.Status.Level > 0 {
-		role.Level = info.Data.Status.Level
+	if level, ok := numberValue(status["level"]); ok && level > 0 {
+		role.Level = int(level)
 	}
 	serverTS := normalizeUnix(info.Data.CurrentTS)
 	if serverTS == 0 {
 		serverTS = time.Now().Unix()
 	}
-	ap := info.Data.Status.AP
-	return &arknightsResult{
-		OK:     true,
-		Source: "skland",
-		Role:   role,
-		AP: map[string]any{
-			"current":              ap.Current,
-			"max":                  ap.Max,
-			"lastApAddTime":        normalizeUnix(ap.LastAPAddTime),
-			"completeRecoveryTime": normalizeUnix(ap.CompleteRecoveryTime),
-		},
+	ap, _ := status["ap"].(map[string]any)
+	result := &arknightsResult{
+		OK:       true,
+		Source:   "skland",
+		Role:     role,
+		Status:   arknightsStatusExtras(status),
 		ServerTS: serverTS,
 		Fetched:  time.Now().Unix(),
-	}, nil
+	}
+	result.AP = map[string]any{
+		"current":              arknightsNumber(ap, "current"),
+		"max":                  arknightsNumber(ap, "max"),
+		"lastApAddTime":        normalizeUnix(int64(arknightsNumber(ap, "lastApAddTime"))),
+		"completeRecoveryTime": normalizeUnix(int64(arknightsNumber(ap, "completeRecoveryTime"))),
+	}
+
+	if action == "sign" {
+		message, signErr := signArknightsAttendance(cred, signToken, role.UID)
+		if signErr != nil {
+			result.SignMessage = "签到失败：" + signErr.Error()
+		} else {
+			result.Signed = true
+			result.SignMessage = message
+		}
+		// 签到后重新读一次记录，卡片上的“本月签到 / 今日”才是最新值。
+		if attendance, attErr := fetchArknightsAttendance(cred, signToken, role.UID, serverTS); attErr == nil {
+			result.Attendance = attendance
+		}
+	} else if attendance, attErr := fetchArknightsAttendance(cred, signToken, role.UID, serverTS); attErr == nil {
+		result.Attendance = attendance
+	}
+	return result, nil
+}
+
+// normalizeArknightsToken 容忍用户把整条 cookie 粘进来：取 ACCOUNT_TOKEN= 之后那一段，
+// 顺带去掉引号和分号。鹰角 grant 接口要求 token 是裸 base64，带前缀会直接 400。
+func normalizeArknightsToken(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if idx := strings.Index(value, "ACCOUNT_TOKEN="); idx >= 0 {
+		value = value[idx+len("ACCOUNT_TOKEN="):]
+		if cut := strings.IndexAny(value, ";\n\r"); cut >= 0 {
+			value = value[:cut]
+		}
+	}
+	return strings.Trim(strings.TrimSpace(value), "\"'")
 }
 
 func resolveArknightsCredential(raw string) (cred, signToken, accountToken string, err error) {
@@ -230,7 +277,7 @@ func resolveArknightsCredential(raw string) (cred, signToken, accountToken strin
 		}
 		cred = strings.TrimSpace(payload.Cred)
 		signToken = arknightsFirstNonEmpty(payload.SignToken, payload.Token)
-		accountToken = arknightsFirstNonEmpty(payload.AccountToken, payload.AccountSnake)
+		accountToken = normalizeArknightsToken(arknightsFirstNonEmpty(payload.AccountToken, payload.AccountSnake))
 		if cred != "" && signToken != "" {
 			return cred, signToken, "", nil
 		}
@@ -244,7 +291,7 @@ func resolveArknightsCredential(raw string) (cred, signToken, accountToken strin
 		return "", "", "", errors.New("凭据 JSON 需要 cred+token 或 accountToken")
 	}
 	// 直接粘贴一整串时按 ACCOUNT_TOKEN 处理，这是普通用户最容易拿到的值。
-	return "", "", raw, nil
+	return "", "", normalizeArknightsToken(raw), nil
 }
 
 func exchangeArknightsToken(accountToken string) (cred, signToken, userID string, err error) {
@@ -377,22 +424,26 @@ func roleMatches(role arknightsRole, item sklandBinding, hint string) bool {
 	return false
 }
 
-func fetchArknightsInfo(cred, signToken, uid string) (*sklandPlayerEnvelope, error) {
+func fetchArknightsInfo(cred, signToken, uid string) (*sklandPlayerEnvelope, map[string]any, error) {
 	body, err := sklandGet(cred, signToken, "/api/v1/game/player/info", url.Values{"uid": {uid}})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var env sklandPlayerEnvelope
 	if err := json.Unmarshal(body, &env); err != nil {
-		return nil, errors.New("森空岛玩家信息不是有效 JSON")
+		return nil, nil, errors.New("森空岛玩家信息不是有效 JSON")
 	}
 	if env.Code != 0 {
-		return nil, fmt.Errorf("读取玩家信息失败：%s", arknightsFirstNonEmpty(env.Message, "凭证可能已失效"))
+		return nil, nil, fmt.Errorf("读取玩家信息失败：%s", arknightsFirstNonEmpty(env.Message, "凭证可能已失效"))
 	}
-	if env.Data.Status.AP.Max <= 0 && env.Data.Status.AP.Current <= 0 {
-		return nil, errors.New("森空岛没有返回理智数据")
+	status := env.statusMap()
+	ap, _ := status["ap"].(map[string]any)
+	current, _ := numberValue(ap["current"])
+	max, _ := numberValue(ap["max"])
+	if current <= 0 && max <= 0 {
+		return nil, nil, errors.New("森空岛没有返回理智数据")
 	}
-	return &env, nil
+	return &env, status, nil
 }
 
 func queryArknightsLegacy(cred, roleHint string) (*arknightsResult, error) {
@@ -445,6 +496,153 @@ func queryArknightsLegacy(cred, roleHint string) (*arknightsResult, error) {
 		Fetched:  time.Now().Unix(),
 		Note:     "旧接口只返回算术值；填入 cred+token 可获得角色名和精确恢复时间",
 	}, nil
+}
+
+// ---------------------------------------------------------------
+// 签到
+// ---------------------------------------------------------------
+
+const sklandArknightsGameID = 1
+
+// sklandLocation 固定东八区：森空岛的“今天”按服务器日切，跨日判断不能跟着宿主机走。
+var sklandLocation = time.FixedZone("CST", 8*3600)
+
+type arknightsAttendance struct {
+	Total   int     `json:"total"`
+	Today   bool    `json:"today"`
+	Records []int64 `json:"records,omitempty"`
+}
+
+type sklandAttendanceEnvelope struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    struct {
+		Total   int `json:"total"`
+		Records []struct {
+			GameID int   `json:"gameId"`
+			TS     int64 `json:"ts"`
+		} `json:"records"`
+	} `json:"data"`
+}
+
+func fetchArknightsAttendance(cred, signToken, uid string, serverTS int64) (*arknightsAttendance, error) {
+	body, err := sklandGet(cred, signToken, "/api/v1/game/attendance", url.Values{"uid": {uid}})
+	if err != nil {
+		return nil, err
+	}
+	var env sklandAttendanceEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, errors.New("签到记录不是有效 JSON")
+	}
+	if env.Code != 0 {
+		return nil, fmt.Errorf("读取签到记录失败：%s", arknightsFirstNonEmpty(env.Message, "凭证可能已失效"))
+	}
+	out := &arknightsAttendance{Total: env.Data.Total}
+	for _, record := range env.Data.Records {
+		if record.TS <= 0 {
+			continue
+		}
+		out.Records = append(out.Records, normalizeUnix(record.TS))
+		if sameArknightsDay(record.TS, serverTS) {
+			out.Today = true
+		}
+	}
+	if out.Total <= 0 {
+		out.Total = len(out.Records)
+	}
+	return out, nil
+}
+
+// signArknightsAttendance 返回给用户看的文案；今天已经签过不算失败。
+func signArknightsAttendance(cred, signToken, uid string) (string, error) {
+	body, err := sklandPost(cred, signToken, "/api/v1/game/attendance", map[string]any{
+		"uid":    uid,
+		"gameId": sklandArknightsGameID,
+	})
+	if err != nil {
+		if isArknightsSignedAlready(err.Error()) {
+			return "今天已经签到过了", nil
+		}
+		return "", err
+	}
+	var env sklandEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		return "", errors.New("签到返回不是有效 JSON")
+	}
+	if env.Code != 0 {
+		message := arknightsFirstNonEmpty(env.Message, "签到失败")
+		if isArknightsSignedAlready(message) {
+			return message, nil
+		}
+		return "", errors.New(message)
+	}
+	return "签到成功", nil
+}
+
+func isArknightsSignedAlready(text string) bool {
+	return strings.Contains(text, "已签到") || strings.Contains(text, "重复")
+}
+
+func sameArknightsDay(a, b int64) bool {
+	if a <= 0 {
+		return false
+	}
+	if b <= 0 {
+		b = time.Now().Unix()
+	}
+	x := time.Unix(a, 0).In(sklandLocation)
+	y := time.Unix(b, 0).In(sklandLocation)
+	return x.Year() == y.Year() && x.YearDay() == y.YearDay()
+}
+
+// arknightsStatusExtras 只把基础类型透给前端：对象类字段（头像、干员列表）
+// 体积大又没用，直接丢掉；前端按已知键名渲染。
+func arknightsStatusExtras(status map[string]any) map[string]any {
+	out := map[string]any{}
+	for key, value := range status {
+		switch key {
+		case "ap", "avatar", "charInfo", "name", "level", "server", "channel", "uid":
+			continue
+		}
+		switch item := value.(type) {
+		case string:
+			if strings.TrimSpace(item) != "" {
+				out[key] = item
+			}
+		case float64, bool, json.Number:
+			out[key] = item
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func arknightsNumber(data map[string]any, key string) float64 {
+	value, _ := numberValue(data[key])
+	return value
+}
+
+func sklandPost(cred, signToken, path string, body any) ([]byte, error) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, sklandAPIBase+path, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	// 签名覆盖的必须是真正发出去的字节，所以用同一份 payload 生成 header。
+	headers, err := sklandSignHeaders(cred, signToken, path, "", string(payload))
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return doArknightsRequest(req)
 }
 
 func sklandGet(cred, signToken, path string, query url.Values) ([]byte, error) {
