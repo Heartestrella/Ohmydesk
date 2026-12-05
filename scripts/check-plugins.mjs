@@ -29,7 +29,7 @@ const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', '
 const COMPANION = new Set([
   'health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'media', 'clipboard',
   'open-url', 'launch', 'convert', 'convert-status', 'convert-file', 'media-file',
-  'wallpaper-cover', 'wallpaper-media', 'wallpaper-convert', '*',
+  'wallpaper-cover', 'wallpaper-media', 'wallpaper-convert', 'arknights', 'http', '*',
 ]);
 const WEAPI = new Set(['host', 'props', 'fps', 'paused', 'media', 'audio', 'isWallpaper', '*']);
 const UNSAFE_HTML = [
@@ -102,7 +102,7 @@ function normalizeOrigin(value) {
 function riskOf(m) {
   if (['cors', 'apis', 'companion', 'weapi'].some((key) => (m[key] || []).includes('*'))) return 'high';
   if ((m.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x))) return 'medium';
-  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file'].includes(x))) return 'medium';
+  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'arknights', 'http'].includes(x))) return 'medium';
   return 'low';
 }
 

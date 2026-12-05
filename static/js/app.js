@@ -1149,6 +1149,8 @@
     shortcuts: '/shortcuts',
     wallpapers: '/wallpapers',
     lyrics: '/lyrics',
+    arknights: '/arknights',
+    http: '/http',
     media: '/media',
     clipboard: '/clipboard',
     'open-url': '/open-url',
@@ -1334,12 +1336,72 @@
     return { init, timeout };
   }
 
+  function pluginCookieValue(rawOptions) {
+    const options = rawOptions && typeof rawOptions === 'object' ? rawOptions : {};
+    const raw = options.cookie !== undefined ? options.cookie : options.cookies;
+    if (raw == null || raw === '') return '';
+    let cookie = '';
+    if (typeof raw === 'string') {
+      cookie = raw;
+    } else if (Array.isArray(raw)) {
+      cookie = raw.map((item) => String(item || '').trim()).filter(Boolean).join('; ');
+    } else if (typeof raw === 'object') {
+      cookie = Object.entries(raw)
+        .filter(([key, value]) => key && value != null)
+        .map(([key, value]) => `${key}=${value}`)
+        .join('; ');
+    } else {
+      throw new Error('options.cookie 必须是字符串或对象');
+    }
+    cookie = cookie.trim();
+    if (!cookie) return '';
+    if (cookie.length > 16 * 1024 || /[\r\n]/.test(cookie)) {
+      throw new Error('Cookie 过长或包含非法换行');
+    }
+    return cookie;
+  }
+
+  async function pluginCompanionHttpRequest(manifest, url, options, cookie) {
+    requireCompanionOp(manifest, 'http');
+    const { init, timeout } = pluginHttpOptions(options);
+    const headers = {};
+    for (const [key, value] of Object.entries(init.headers || {})) {
+      if (key.toLowerCase() === 'cookie' || key.toLowerCase() === 'host') continue;
+      headers[key] = String(value);
+    }
+    const result = await pluginCompanionCall(manifest, 'http', {
+      body: {
+        url,
+        method: init.method,
+        headers,
+        body: init.body == null ? '' : String(init.body),
+        cookie,
+        timeout,
+        allowLocalNetwork: manifest.allowLocalNetwork === true,
+      },
+    });
+    if (!result || result.ok === false) {
+      throw new Error((result && result.error) || 'companion 请求失败');
+    }
+    const status = Number(result.status) || 0;
+    if (status && (status < 200 || status >= 300)) throw new Error(`HTTP ${status}`);
+    const text = String(result.body == null ? '' : result.body);
+    if (text.length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
+    return text;
+  }
+
   async function pluginHttpRequest(manifest, params = {}) {
     requirePluginApi(manifest, 'http');
     const url = String(params.url || '').trim();
     if (!url) throw new Error('缺少接口地址');
     const check = PluginSecurity.originAllowed(manifest, url);
     if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
+    const rawOptions = params.options && typeof params.options === 'object' ? params.options : {};
+    const cookie = pluginCookieValue(rawOptions);
+    if (cookie || rawOptions.credentials === 'include') {
+      if (!cookie) throw new Error('带 Cookie 的请求需要传 options.cookie；companion 没有浏览器 Cookie 罐');
+      return pluginCompanionHttpRequest(manifest, url, rawOptions, cookie);
+    }
     const { init, timeout } = pluginHttpOptions(params.options);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
@@ -1436,6 +1498,13 @@
 
   async function pluginCompanionCall(manifest, op, params = {}) {
     requireCompanionOp(manifest, op);
+    if (op === 'http') {
+      // 通用 Cookie 代理也必须服从 manifest.cors；否则 companion: ["http"]
+      // 会变成绕过域名白名单的任意请求入口。
+      const target = String(params && params.body && params.body.url || '').trim();
+      const check = PluginSecurity.originAllowed(manifest, target);
+      if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
+    }
     const path = COMPANION_PATHS[op];
     if (!path) throw new Error(`未知 companion 接口：${op}`);
     const query = { ...(params && typeof params.query === 'object' ? params.query : {}) };
@@ -2749,7 +2818,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.18';
+      state.version = '0.5.19';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {

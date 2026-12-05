@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "arknights",
+  "name": "明日方舟理智",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间，凭证只保存在本机",
+  "tags": [
+    "游戏与娱乐",
+    "明日方舟"
+  ],
+  "entry": "./plugins/arknights.js",
+  "cors": [
+    "https://zonai.skland.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [
+    "arknights"
+  ],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "credential",
+      "label": "森空岛凭证",
+      "type": "textarea",
+      "default": "",
+      "placeholder": "粘贴 ACCOUNT_TOKEN，或 {\"cred\":\"...\",\"token\":\"...\"}",
+      "hint": "只写入本机组件设置，通过 companion 代请求森空岛"
+    },
+    {
+      "key": "role",
+      "label": "角色（可选）",
+      "type": "text",
+      "default": "",
+      "placeholder": "UID / 昵称，留空使用默认角色",
+      "hint": "多角色账号可填其中任意一项"
+    },
+    {
+      "key": "refresh",
+      "label": "刷新间隔（秒）",
+      "type": "number",
+      "default": 600,
+      "hint": "理智每 6 分钟恢复 1 点，建议 300–600"
+    },
+    {
+      "key": "showMeta",
+      "label": "显示角色和服务器",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "settingsHtml": "<p class=\"css-hint\">登录 <a href=\"https://game.skland.com\" target=\"_blank\" rel=\"noopener\">森空岛</a> 后，从浏览器 Cookie 复制 <code>ACCOUNT_TOKEN</code> 填入即可；也可以填已有 cred 与 sign token 的 JSON。插件只通过本机 companion 请求森空岛，不上传到其他服务器。</p>",
+  "risk": "medium"
+}

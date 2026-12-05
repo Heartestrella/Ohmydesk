@@ -119,6 +119,14 @@ dist/wallpaper_mypage-0.4.1.zip
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
 
+### 0.5.19 插件基座 Cookie HTTP 代理
+
+- **标准接口**：插件继续使用 `ctx.fetchJson` / `ctx.fetchText`；请求选项带 `cookie` 时，宿主自动改走本机 companion 的 `POST /http`，不需要插件自己拼 companion 地址或 token。
+- **权限**：manifest 必须同时声明 `apis: ["http"]`、目标 `cors` origin 和 `companion: ["http"]`；宿主会在直连和 companion 两条路径上都做域名白名单校验。
+- **安全边界**：Cookie 不进入浏览器 Cookie 罐，不写 URL query；companion 只代理 GET/POST，限制 16KB Cookie、5MB 响应、30 秒超时，不跟随重定向；默认拒绝 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
+- **测试**：新增 companion 的 `http_proxy_test.go`，覆盖 Cookie 透传、上游非 2xx 状态和 token 校验；插件侧仍走 `fetchJson` 契约测试。
+- **版本**：同步到 `0.5.19`。
+
 ### 0.5.18 自绘滚动条与播放进度条拖动修复
 
 - **停用旧滚动兜底**：不再在指针停靠边缘时自动连续滚动，也不再生成上下/左右两个悬浮按钮；旧逻辑的行为说明保留在 `scroll-assist.js` 末尾，回滚可从 0.5.17 的 git 历史恢复。

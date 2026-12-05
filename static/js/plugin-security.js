@@ -46,6 +46,8 @@
     'wallpaper-cover',
     'wallpaper-media',
     'wallpaper-convert',
+    'arknights',
+    'http',
     '*',
   ]);
 
@@ -63,7 +65,7 @@
   const SETTING_TYPES = new Set(['text', 'number', 'textarea', 'select', 'switch', 'list', 'shortcuts']);
   const RISKY_APIS = new Set(['openExternal', 'clipboard', 'notify']);
   const RISKY_COMPANION = new Set([
-    'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file',
+    'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http',
   ]);
 
   function list(value) {

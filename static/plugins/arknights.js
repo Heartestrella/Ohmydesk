@@ -1,0 +1,503 @@
+/* @mypage-manifest */
+export const manifest = {
+  "schema": 1,
+  "id": "arknights",
+  "name": "明日方舟理智",
+  "version": "1.0.0",
+  "author": "wallpaper_mypage",
+  "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
+  "tags": [
+    "游戏与娱乐",
+    "明日方舟"
+  ],
+  "entry": "./plugins/arknights.js",
+  "cors": [
+    "https://zonai.skland.com"
+  ],
+  "apis": [
+    "http"
+  ],
+  "companion": [
+    "arknights"
+  ],
+  "weapi": [],
+  "settings": [
+    {
+      "key": "credential",
+      "label": "森空岛凭证",
+      "type": "textarea",
+      "default": "",
+      "placeholder": "ACCOUNT_TOKEN，或 {\"cred\":\"...\",\"token\":\"...\"}",
+      "hint": "只写入本机组件设置；cred+token 优先直连，ACCOUNT_TOKEN 由 companion 换证"
+    },
+    {
+      "key": "role",
+      "label": "角色（可选）",
+      "type": "text",
+      "default": "",
+      "placeholder": "UID / 昵称，留空使用默认角色",
+      "hint": "多角色账号可填其中任意一项"
+    },
+    {
+      "key": "refresh",
+      "label": "刷新间隔（秒）",
+      "type": "number",
+      "default": 600,
+      "hint": "理智每 6 分钟恢复 1 点，建议 300–600"
+    },
+    {
+      "key": "showMeta",
+      "label": "显示角色和服务器",
+      "type": "switch",
+      "default": true
+    }
+  ],
+  "settingsHtml": "<p class=\"css-hint\">登录 <a href=\"https://game.skland.com\" target=\"_blank\" rel=\"noopener\">森空岛</a> 后，从浏览器 Cookie 复制 <code>ACCOUNT_TOKEN</code> 填入即可；也支持 <code>{\"cred\":\"...\",\"token\":\"...\"}</code> 直连。凭证只保存在本机，插件不会上传到其他服务器。</p>",
+  "risk": "medium"
+};
+
+const API_BASE = 'https://zonai.skland.com';
+const RECOVERY_SECONDS = 360;
+
+function toNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeUnix(value) {
+  const n = toNumber(value);
+  return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+}
+
+function parseCredential(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return {};
+  if (!text.startsWith('{')) return { accountToken: text };
+  let obj;
+  try { obj = JSON.parse(text); }
+  catch (_) { throw new Error('凭证 JSON 格式无效'); }
+  const cred = String(obj.cred || '').trim();
+  const token = String(obj.token || obj.signToken || '').trim();
+  let accountToken = String(obj.accountToken || obj.account_token || '').trim();
+  if (!accountToken && !cred && token) accountToken = token;
+  return { cred, token, accountToken };
+}
+
+function randomHex(length) {
+  const bytes = new Uint8Array(Math.max(1, Math.ceil(length / 2)));
+  if (globalThis.crypto && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, length);
+}
+
+const DEVICE_ID = randomHex(16);
+
+// MD5 是森空岛签名里唯一没有 WebCrypto 原生实现的算法，这里保留一个纯 JS 版本。
+const MD5_S = [
+  7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+  5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+  4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+  6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+];
+const MD5_K = Array.from({ length: 64 }, (_, index) => (
+  Math.floor(Math.abs(Math.sin(index + 1)) * 4294967296) >>> 0
+));
+
+function md5Hex(input) {
+  const bytes = Array.from(new TextEncoder().encode(String(input)));
+  const bitLength = bytes.length * 8;
+  const padded = bytes.slice();
+  padded.push(0x80);
+  while (padded.length % 64 !== 56) padded.push(0);
+  const low = bitLength >>> 0;
+  const high = Math.floor(bitLength / 4294967296) >>> 0;
+  for (let i = 0; i < 4; i += 1) padded.push((low >>> (i * 8)) & 255);
+  for (let i = 0; i < 4; i += 1) padded.push((high >>> (i * 8)) & 255);
+
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+  const words = new Array(16);
+
+  for (let offset = 0; offset < padded.length; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      const at = offset + i * 4;
+      words[i] = (padded[at] | (padded[at + 1] << 8) | (padded[at + 2] << 16) | (padded[at + 3] << 24)) >>> 0;
+    }
+    let a = a0;
+    let b = b0;
+    let c = c0;
+    let d = d0;
+    for (let i = 0; i < 64; i += 1) {
+      let f;
+      let g;
+      if (i < 16) {
+        f = (b & c) | (~b & d);
+        g = i;
+      } else if (i < 32) {
+        f = (d & b) | (~d & c);
+        g = (5 * i + 1) % 16;
+      } else if (i < 48) {
+        f = b ^ c ^ d;
+        g = (3 * i + 5) % 16;
+      } else {
+        f = c ^ (b | ~d);
+        g = (7 * i) % 16;
+      }
+      const sum = (f + a + MD5_K[i] + words[g]) >>> 0;
+      const rotated = ((sum << MD5_S[i]) | (sum >>> (32 - MD5_S[i]))) >>> 0;
+      a = d;
+      d = c;
+      c = b;
+      b = (b + rotated) >>> 0;
+    }
+    a0 = (a0 + a) >>> 0;
+    b0 = (b0 + b) >>> 0;
+    c0 = (c0 + c) >>> 0;
+    d0 = (d0 + d) >>> 0;
+  }
+
+  const hexLE = (value) => {
+    let out = '';
+    for (let i = 0; i < 4; i += 1) out += ((value >>> (i * 8)) & 255).toString(16).padStart(2, '0');
+    return out;
+  };
+  return `${hexLE(a0)}${hexLE(b0)}${hexLE(c0)}${hexLE(d0)}`;
+}
+
+async function hmacSha256Hex(key, data) {
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  if (!subtle) {
+    const error = new Error('当前环境不支持 WebCrypto');
+    error.code = 'NO_WEBCRYPTO';
+    throw error;
+  }
+  const encoder = new TextEncoder();
+  const cryptoKey = await subtle.importKey(
+    'raw',
+    encoder.encode(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await subtle.sign('HMAC', cryptoKey, encoder.encode(data));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function directSigned(ctx, cred, token, path, query = {}) {
+  const timestamp = String(Math.floor(Date.now() / 1000) - 2);
+  const rawQuery = new URLSearchParams(query).toString();
+  const signatureHeaders = {
+    platform: '3',
+    timestamp,
+    dId: DEVICE_ID,
+    vName: '1.0.0',
+  };
+  const payload = path + rawQuery + timestamp + JSON.stringify(signatureHeaders);
+  const hmac = await hmacSha256Hex(token, payload);
+  const sign = md5Hex(hmac);
+  const url = `${API_BASE}${path}${rawQuery ? `?${rawQuery}` : ''}`;
+  const data = await ctx.fetchJson(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      ...signatureHeaders,
+      cred,
+      sign,
+    },
+    timeout: 12000,
+  });
+  if (data && data.code !== undefined && Number(data.code) !== 0) {
+    throw new Error(data.message || '森空岛返回错误');
+  }
+  return data;
+}
+
+async function directLegacy(ctx, cred) {
+  const data = await ctx.fetchJson(`${API_BASE}/api/v1/user/me`, {
+    method: 'GET',
+    headers: { Cred: cred, Accept: 'application/json' },
+    timeout: 12000,
+  });
+  if (data && data.code !== undefined && Number(data.code) !== 0) {
+    throw new Error(data.message || '森空岛返回错误');
+  }
+  return data;
+}
+
+function pickNumberDeep(value, key, depth = 0) {
+  if (!value || depth > 3) return undefined;
+  if (Object.prototype.hasOwnProperty.call(value, key)) {
+    const number = Number(value[key]);
+    if (Number.isFinite(number)) return number;
+  }
+  for (const child of Object.values(value)) {
+    if (child && typeof child === 'object') {
+      const found = pickNumberDeep(child, key, depth + 1);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+function roleMatches(role, binding, hint) {
+  if (!hint) return false;
+  const needle = hint.toLowerCase();
+  if (String(role.uid || '').toLowerCase() === needle) return true;
+  if (String(role.name || '').toLowerCase().includes(needle)) return true;
+  if (String(role.server || '').toLowerCase().includes(needle)) return true;
+  for (const item of binding.roles || []) {
+    if (String(item.roleId || '').toLowerCase() === needle) return true;
+    if (String(item.nickname || '').toLowerCase().includes(needle)) return true;
+  }
+  return false;
+}
+
+function chooseBindingRole(payload, hint) {
+  const apps = payload?.data?.list || payload?.list || [];
+  let fallback = null;
+  for (const app of apps) {
+    if (app.appCode !== 'arknights') continue;
+    for (const binding of app.bindingList || []) {
+      if (binding.isDelete) continue;
+      const role = {
+        uid: String(binding.uid || ''),
+        name: String(binding.nickName || ''),
+        server: String(binding.channelName || ''),
+        level: 0,
+      };
+      const roles = binding.roles || [];
+      const selected = roles.find((item) => item.isDefault) || roles[0];
+      if (selected) {
+        role.name = String(selected.nickname || role.name);
+        role.server = String(selected.serverName || role.server);
+        role.level = Number(selected.level) || 0;
+      }
+      if (roleMatches(role, binding, hint)) return role;
+      if (!fallback || binding.isDefault) fallback = role;
+    }
+  }
+  if (!fallback) throw new Error('该森空岛账号下没有找到明日方舟角色');
+  return fallback;
+}
+
+async function queryDirect(ctx, credential, roleHint) {
+  const parsed = parseCredential(credential);
+  if (!parsed.cred || !parsed.token) {
+    if (parsed.cred) {
+      const data = await directLegacy(ctx, parsed.cred);
+      const current = pickNumberDeep(data, 'current');
+      const last = pickNumberDeep(data, 'lastApAddTime');
+      if (current === undefined || last === undefined) {
+        throw new Error('旧接口未返回 current/lastApAddTime');
+      }
+      const dataNode = data?.data && typeof data.data === 'object' ? data.data : data;
+      return {
+        ok: true,
+        source: 'skland-legacy',
+        role: {
+          name: String(dataNode.nickName || dataNode.nickname || ''),
+          server: String(dataNode.channelName || ''),
+        },
+        ap: {
+          current,
+          max: pickNumberDeep(data, 'max') || 0,
+          lastApAddTime: normalizeUnix(last),
+          completeRecoveryTime: normalizeUnix(pickNumberDeep(data, 'completeRecoveryTime') || 0),
+        },
+        serverTs: normalizeUnix(pickNumberDeep(data, 'currentTs') || Date.now() / 1000),
+        fetchedAt: Math.floor(Date.now() / 1000),
+        note: '旧接口只返回算术值；填 cred+token 可获得精确恢复时间和角色等级',
+      };
+    }
+    const error = new Error('当前没有可直连的 cred+token');
+    error.code = 'DIRECT_UNAVAILABLE';
+    throw error;
+  }
+
+  const binding = await directSigned(ctx, parsed.cred, parsed.token, '/api/v1/game/player/binding');
+  const role = chooseBindingRole(binding, roleHint);
+  const info = await directSigned(ctx, parsed.cred, parsed.token, '/api/v1/game/player/info', { uid: role.uid });
+  const status = info?.data?.status || {};
+  const ap = status.ap || {};
+  if (ap.current === undefined || ap.max === undefined) throw new Error('森空岛没有返回理智数据');
+  const resultRole = {
+    ...role,
+    name: String(status.name || role.name || '博士'),
+    level: Number(status.level) || role.level || 0,
+  };
+  return {
+    ok: true,
+    source: 'skland-direct',
+    role: resultRole,
+    ap: {
+      current: Number(ap.current) || 0,
+      max: Number(ap.max) || 0,
+      lastApAddTime: normalizeUnix(ap.lastApAddTime),
+      completeRecoveryTime: normalizeUnix(ap.completeRecoveryTime),
+    },
+    serverTs: normalizeUnix(info?.data?.currentTs || Date.now() / 1000),
+    fetchedAt: Math.floor(Date.now() / 1000),
+  };
+}
+
+async function queryCompanion(ctx, credential, roleHint) {
+  if (!ctx.companion || typeof ctx.companion.post !== 'function') {
+    throw new Error('companion 不可用');
+  }
+  let payload = await ctx.companion.post('arknights', {
+    body: { credential, role: roleHint },
+  });
+  if (payload && payload.ok && payload.data && payload.data.ap) payload = payload.data;
+  if (!payload || payload.ok === false || !payload.ap) {
+    throw new Error((payload && payload.error) || 'companion 没有返回理智数据');
+  }
+  return payload;
+}
+
+function fmtDuration(seconds) {
+  let total = Math.max(0, Math.ceil(toNumber(seconds)));
+  if (total <= 0) return '已回满';
+  if (total < 60) return `${total} 秒`;
+  const days = Math.floor(total / 86400);
+  total -= days * 86400;
+  const hours = Math.floor(total / 3600);
+  total -= hours * 3600;
+  const minutes = Math.floor(total / 60);
+  const secs = total - minutes * 60;
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  if (minutes > 0) return `${minutes} 分 ${secs} 秒`;
+  return `${secs} 秒`;
+}
+
+function emptyView(message, hint = '') {
+  return {
+    view: 'kv',
+    values: [
+      { label: '当前理智', value: '—' },
+      { label: '状态', value: message },
+    ],
+    hint,
+  };
+}
+
+function cleanError(err) {
+  return String((err && err.message) || err || '未知错误')
+    .replace(/\s+/g, ' ')
+    .slice(0, 180);
+}
+
+function shouldFallback(err) {
+  return err && (
+    err.code === 'DIRECT_UNAVAILABLE'
+    || err.code === 'NO_WEBCRYPTO'
+    || /CORS|网络|Failed to fetch|fetch failed|WebCrypto/i.test(String(err.message || ''))
+  );
+}
+
+export default {
+  id: 'arknights',
+  name: '明日方舟理智',
+  settings: manifest.settings,
+  settingsHtml: manifest.settingsHtml,
+
+  async run(ctx) {
+    const options = ctx.options || {};
+    const credential = String(options.credential || '').trim();
+    if (!credential) {
+      return emptyView(
+        '先填写森空岛凭证',
+        '登录 game.skland.com 后从 Cookie 复制 ACCOUNT_TOKEN；也可填 {"cred":"...","token":"..."} 直连。',
+      );
+    }
+    if (credential.length > 16 * 1024) {
+      return emptyView('凭证过长', '请只粘贴 ACCOUNT_TOKEN 或完整的凭据 JSON。');
+    }
+
+    const roleHint = String(options.role || '').trim();
+    let result;
+    let directError;
+    try {
+      result = await queryDirect(ctx, credential, roleHint);
+    } catch (err) {
+      directError = err;
+      if (!shouldFallback(err)) {
+        return emptyView('查询失败', cleanError(err));
+      }
+    }
+
+    if (!result) {
+      try {
+        result = await queryCompanion(ctx, credential, roleHint);
+      } catch (err) {
+        return emptyView(
+          '查询失败',
+          directError && directError.code === 'DIRECT_UNAVAILABLE'
+            ? `ACCOUNT_TOKEN 需要本机 companion；或改填 {"cred":"...","token":"..."} 直连。${cleanError(err)}`
+            : cleanError(err),
+        );
+      }
+    }
+
+    const ap = result.ap || {};
+    const max = Math.max(0, Math.floor(toNumber(ap.max)));
+    const current = Math.max(0, toNumber(ap.current));
+    const last = normalizeUnix(ap.lastApAddTime);
+    const serverNow = normalizeUnix(result.serverTs) || Math.floor(Date.now() / 1000);
+    const elapsed = last > 0 ? Math.max(0, serverNow - last) : 0;
+    let projected = current + elapsed / RECOVERY_SECONDS;
+    if (max > 0) projected = Math.min(max, projected);
+    else projected = Math.max(current, projected);
+
+    const complete = normalizeUnix(ap.completeRecoveryTime);
+    const fullIn = complete > serverNow
+      ? complete - serverNow
+      : (max > 0 ? Math.max(0, (max - projected) * RECOVERY_SECONDS) : 0);
+    const sinceLast = last > 0 ? Math.max(0, serverNow - last) : 0;
+    const nextIn = max > 0 && projected >= max
+      ? 0
+      : (last > 0 ? Math.max(0, RECOVERY_SECONDS - (sinceLast % RECOVERY_SECONDS)) : 0);
+
+    const role = result.role || {};
+    const values = [
+      {
+        label: '当前理智',
+        value: String(Math.floor(projected + 1e-7)),
+        unit: max > 0 ? `/ ${max}` : '',
+      },
+      {
+        label: '下一点恢复',
+        value: max > 0 && projected >= max ? '已回满' : (last > 0 ? fmtDuration(nextIn) : '—'),
+      },
+      {
+        label: '完全恢复',
+        value: max > 0 && projected >= max ? '已回满' : (max > 0 ? fmtDuration(fullIn) : '上限未知'),
+      },
+    ];
+    if (options.showMeta !== false) {
+      values.push({
+        label: '角色',
+        value: `${role.name || '博士'}${role.level ? ` · Lv.${role.level}` : ''}`,
+      });
+      values.push({ label: '服务器', value: role.server || role.channel || '—' });
+    }
+
+    const source = result.source === 'skland-direct'
+      ? '森空岛直连'
+      : (result.source === 'skland-legacy' ? '森空岛直连·旧接口' : '森空岛 companion');
+    const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
+    return {
+      view: 'kv',
+      values,
+      hint: `${source} · 更新 ${updated.toLocaleTimeString('zh-CN', { hour12: false })}${result.note ? ` · ${result.note}` : ''}`,
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+  },
+};

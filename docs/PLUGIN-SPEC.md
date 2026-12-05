@@ -32,7 +32,7 @@
 - `tags`：插件标签，字符串数组，最多 8 个；第一个标签决定安装页的主分区，其余标签用于筛选和展示。每个标签 1–16 个字符，允许中文、字母、数字、空格和 `._+#-`。
 - `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
 - `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用 `companion: ['media']`。
-- `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。`"*"` 为高危。
+- `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。其中 `http` 用于标准 `fetchJson` / `fetchText` 的带 Cookie 代理，需同时声明目标 `cors`。`"*"` 为高危。
 - `weapi`：允许读取的 Wallpaper Engine 数据，当前支持 `host`、`props`、`fps`、`paused`、`media`、`audio`、`isWallpaper`、`*`。
 - `settings` / `settingsHtml`：插件设置面板的声明。首页不再为了读设置而 import 插件代码。
 - `risk`：构建时由权限计算，安装器也会重新计算；不要手写 `low` 规避检查。
@@ -73,6 +73,24 @@ await ctx.api.call('we.get', { key: 'fps' });           // 等价底层调用
 - `ui.openExternal` 只允许 http(s)，按插件每分钟最多 10 次；壁纸模式交给 companion 的系统浏览器入口。
 
 `ctx.companion.get()` 优先走 companion 的 `/api?op=...` 统一入口，旧版 companion 没有 `/api` 时自动回退到原端点。
+
+### 带 Cookie 的请求
+
+浏览器直连仍然不允许插件携带 Cookie。需要登录态时，插件在 manifest 声明 `companion: ["http"]`，并通过标准 `fetchJson` / `fetchText` 传 `cookie`：
+
+```js
+const data = await ctx.fetchJson('https://api.example.com/me', {
+  cookie: 'session=abc123',
+  timeout: 12000,
+});
+```
+
+- 宿主先按 `manifest.cors` 校验目标 origin，再把请求交给本机 companion `/http`；
+- Cookie 只支持字符串或对象（对象会拼成 `k=v; k2=v2`），最长 16KB，不能包含换行；
+- companion 只代理 GET/POST，不跟随重定向，响应上限 5MB，请求超时上限 30 秒；
+- 目标为 localhost / 局域网地址时必须显式设置 `allowLocalNetwork: true`；
+- Cookie 不会写入浏览器 Cookie 罐，也不会放进 URL query 或日志；插件需要持久化时自行用 `ctx.storage` 保存；
+- 未声明 `companion: ["http"]` 会直接报 `插件未在 manifest 声明 companion：http`。
 
 ## 标准视图
 
@@ -144,7 +162,7 @@ const data = await ctx.companion.get('lyrics', {
 - `view: 'audio'` 需要 `apis: ['media']`，否则宿主拒绝加载外部音视频。
 - `view: 'html'` 输出会经过标签/属性清洗；`settingsHtml` 也会清洗，禁止脚本、iframe、内联事件和 `url()` 样式。
 - 远程插件必须 HTTPS；远程 manifest 必须与插件同源。
-- 插件 HTTP 只允许 GET/POST，禁止携带 Cookie，远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
+- 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `companion: ["http"]`，由本机 companion 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
 - `cors: ["*"]`、`apis: ["*"]`、`companion: ["*"]`、`weapi: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
 
 ## 安装器行为

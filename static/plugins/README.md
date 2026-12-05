@@ -46,9 +46,10 @@ export default {
 | `ctx.env.worker` | 是否在 Worker 中执行 |
 | `ctx.env.timezone` / `language` / `pageUrl` | 浏览器环境 |
 | `ctx.options` | 卡片编辑器里的选项 |
-| `await ctx.fetchJson(url, options)` | 统一宿主 HTTP，要求 JSON，受 manifest.cors 限制 |
-| `await ctx.fetchText(url, options)` | 统一宿主 HTTP，返回文本，受 manifest.cors 限制 |
+| `await ctx.fetchJson(url, options)` | 统一宿主 HTTP，要求 JSON，受 manifest.cors 限制；传 `cookie` 时需要 `companion: ['http']` |
+| `await ctx.fetchText(url, options)` | 统一宿主 HTTP，返回文本，受 manifest.cors 限制；传 `cookie` 时同样走 companion |
 | `await ctx.companion.get(op)` | 统一 companion 读接口，受 manifest.companion 限制 |
+| `await ctx.companion.post(op, params)` | 统一 companion 动作接口，受 manifest.companion 限制 |
 | `await ctx.we.get(key)` | 统一 Wallpaper Engine 数据，受 manifest.weapi 限制 |
 | `await ctx.ui.openExternal(url)` | 用系统浏览器打开 http(s)，需 `apis: ['openExternal']`，每分钟最多 10 次 |
 | `await ctx.ui.notify(message, level)` | 右上角 Toast，level 为 `ok` / `err`，需 `apis: ['notify']`，每分钟最多 20 条 |
@@ -61,6 +62,16 @@ export default {
 | `ctx.pickPath(obj, 'a.b.0.c')` | 点路径取值，`#` 取数组/对象长度 |
 | `ctx.fmtBytes(n)` | 字节格式化 |
 | `ctx.sleep(ms)` | Promise 延时 |
+
+需要登录 Cookie 的接口，先声明 `companion: ['http']`，再在标准请求里传 `cookie`：
+
+```js
+const me = await ctx.fetchJson('https://api.example.com/me', {
+  cookie: 'session=abc123',
+});
+```
+
+宿主仍会按 `manifest.cors` 校验域名，然后把请求交给本机 companion；浏览器直连不会携带 Cookie。
 
 ## 内置插件
 
