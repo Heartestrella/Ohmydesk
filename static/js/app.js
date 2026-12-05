@@ -2749,7 +2749,7 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.17';
+      state.version = '0.5.18';
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {
@@ -6664,13 +6664,14 @@
     el.dataset.seekBound = '1';
     el.style.touchAction = 'none';
     let dragging = false;
+    let pointerId = null;
     let lastPointer = 0;
-    const apply = (event, commit) => {
+    const apply = (clientX, commit) => {
       const st = getSt();
       if (!st) return;
       const rect = el.getBoundingClientRect();
       if (!rect.width) return;
-      const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
       const dur = audioDurationOf(st);
       if (!dur) return;
       const seconds = ratio * dur;
@@ -6679,34 +6680,61 @@
     };
     const move = (event) => {
       if (!dragging) return;
-      apply(event, false);
-      event.preventDefault();
+      if (pointerId !== null && event.pointerId !== undefined && event.pointerId !== pointerId) return;
+      apply(event.clientX, false);
+      if (event.cancelable) event.preventDefault();
     };
-    const end = (event) => {
+    function cleanup() {
+      document.removeEventListener('pointermove', move, true);
+      document.removeEventListener('pointerup', finish, true);
+      document.removeEventListener('pointercancel', cancel, true);
+      document.removeEventListener('mousemove', move, true);
+      document.removeEventListener('mouseup', finish, true);
+    }
+    function finish(event, commit = true) {
       if (!dragging) return;
+      if (pointerId !== null && event.pointerId !== undefined && event.pointerId !== pointerId) return;
+      const id = pointerId;
       dragging = false;
+      pointerId = null;
+      cleanup();
+      if (id !== null) {
+        try { el.releasePointerCapture(id); } catch (_) { /* ignore */ }
+      }
+      if (commit) apply(event.clientX, true);
       lastPointer = Date.now();
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      try { el.releasePointerCapture(event.pointerId); } catch (_) { /* ignore */ }
-      apply(event, true);
-    };
-    el.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
+    }
+    function cancel(event) {
+      finish(event, false);
+    }
+    const begin = (event, usePointer) => {
+      if (dragging) return;
+      if (event.button !== undefined && event.button !== 0) return;
       dragging = true;
+      pointerId = usePointer ? event.pointerId : null;
       lastPointer = Date.now();
-      try { el.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
-      apply(event, false);
-      event.preventDefault();
+      if (usePointer) {
+        try { el.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      }
+      apply(event.clientX, false);
+      if (event.cancelable) event.preventDefault();
       event.stopPropagation();
-      window.addEventListener('pointermove', move, { passive: false });
-      window.addEventListener('pointerup', end);
-      window.addEventListener('pointercancel', end);
-    });
+      if (usePointer) {
+        document.addEventListener('pointermove', move, { passive: false, capture: true });
+        document.addEventListener('pointerup', finish, { passive: false, capture: true });
+        document.addEventListener('pointercancel', cancel, { passive: false, capture: true });
+      } else {
+        document.addEventListener('mousemove', move, { passive: false, capture: true });
+        document.addEventListener('mouseup', finish, { passive: false, capture: true });
+      }
+    };
+    // PointerEvent 正常时 mousedown 会被 dragging 挡住；旧 CEF 只派发
+    // mouse 事件时仍能靠下面这条路径拖动。
+    el.addEventListener('pointerdown', (event) => begin(event, true));
+    el.addEventListener('mousedown', (event) => begin(event, false));
     el.addEventListener('click', (event) => {
       // 旧 CEF 可能只有 click；pointerdown 已经处理时用时间戳跳过重复跳转。
-      if (Date.now() - lastPointer > 450) apply(event, true);
+      if (Date.now() - lastPointer > 450) apply(event.clientX, true);
     });
   }
 

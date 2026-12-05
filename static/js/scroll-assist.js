@@ -1,34 +1,59 @@
 /*
- * Wallpaper Engine 滚轮替代。
+ * Wallpaper Engine 自绘滚动条。
  *
- * WE 的 Web 壁纸只转发鼠标移动和左键，不转发 wheel / mousewheel。
- * 这个模块在壁纸模式里提供两种不依赖滚轮的滚动方式：
- * 1. 鼠标进入可滚动区域时，在右侧/底部显示上下或左右滚动按钮；
- * 2. 鼠标停在滚动区域的上/下（或左/右）边缘时，自动连续滚动。
+ * WE 的 Web 壁纸只转发鼠标移动和左键点击，不转发 wheel / mousewheel。
+ * 旧版的两套兜底（边缘自动滚动、上下/左右悬浮按钮）暂时停用，改为
+ * 一个可按住拖动的自绘滚动条：pointerdown 捕获，pointermove 按比例
+ * 映射到 scrollTop / scrollLeft，pointerup 释放。
  *
- * 普通浏览器和 we-browser-preview 不启用，保留原生滚轮。
+ * 普通浏览器和 we-browser-preview 不启用，保留原生滚轮/滚动条。
  */
 (() => {
   'use strict';
 
   const root = document.documentElement;
-  const SKIP_SELECTOR = 'textarea, select, input, [contenteditable="true"], .code-editor, .pd-lyrics-scroll, #scrollAssist';
-  const EDGE_MIN = 24;
-  const EDGE_MAX = 52;
+  const SKIP_SELECTOR = [
+    'textarea',
+    'select',
+    'input',
+    '[contenteditable="true"]',
+    '.code-editor',
+    '.pd-lyrics-scroll',
+    '.pd-bar',
+    '.pd-seek',
+    '.pd-controls',
+    '.pd-tools',
+    '.pl-bar',
+    '.pl-controls',
+    '.pl-btn',
+    'button',
+    'a',
+    'video',
+    'audio',
+    '#scrollAssist',
+  ].join(',');
+  const BAR_SIZE = 18;
+  const MIN_TRACK = 56;
+  const MIN_THUMB = 24;
+  const HIDE_DELAY = 1600;
   const state = {
+    candidate: null,
     node: null,
     axis: 'y',
-    dir: 0,
-    dist: 0,
-    band: EDGE_MIN,
-    startedAt: 0,
-    raf: 0,
+    dragging: false,
+    pointerId: null,
+    startPos: 0,
+    startScroll: 0,
+    trackSpan: 0,
+    maxScroll: 0,
     hideTimer: 0,
     lastMove: 0,
-    controlHover: false,
+    overBar: false,
   };
-  let control = null;
-  let lastCandidate = null;
+
+  let bar = null;
+  let track = null;
+  let thumb = null;
 
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   const pageEl = () => document.scrollingElement || document.documentElement;
@@ -44,8 +69,7 @@
 
   function scrollable(el, axis) {
     if (!(el instanceof Element)) return false;
-    // document.scrollingElement 没有 overflow:auto，但页面本身仍可能滚动；
-    // 静态预览和部分 CEF 版本走的就是这条路径。
+    // document.scrollingElement 没有 overflow:auto，但页面本身仍可能滚动。
     const page = el === pageEl();
     if (!page) {
       const cs = getComputedStyle(el);
@@ -55,15 +79,6 @@
     return axis === 'y'
       ? el.scrollHeight > el.clientHeight + 1
       : el.scrollWidth > el.clientWidth + 1;
-  }
-
-  function canScroll(el, axis, dir) {
-    if (axis === 'y') {
-      const max = el.scrollHeight - el.clientHeight;
-      return dir < 0 ? el.scrollTop > 0 : el.scrollTop < max - 1;
-    }
-    const max = el.scrollWidth - el.clientWidth;
-    return dir < 0 ? el.scrollLeft > 0 : el.scrollLeft < max - 1;
   }
 
   function chain(el) {
@@ -92,8 +107,7 @@
     const add = (el) => {
       for (const node of chain(el)) {
         if (seen.has(node)) continue;
-        // 设置窗/弹窗打开时，只接受浮层内部的滚动容器；
-        // elementsFromPoint 会把背后的 .main 也带出来，必须在这里截掉。
+        // 设置窗/弹窗打开时，只接受浮层内部的滚动容器。
         if (overlay && node !== overlay && !overlay.contains(node)) continue;
         seen.add(node);
         out.push(node);
@@ -104,7 +118,6 @@
       (document.elementsFromPoint(x, y) || []).forEach(add);
     }
     // 固定/悬浮设置窗的滚动体不一定是 event.target 的祖先；按位置补一层。
-    // 设置窗/弹窗打开时不能把背后的 .main 加进来，否则内容区没得滚时会误滚背景。
     document.querySelectorAll('.main, .rail, .editor-body, .modal-body, .card-body, .plugin-list, .tabs')
       .forEach((el) => {
         if (seen.has(el) || !inRect(el, x, y)) return;
@@ -127,8 +140,7 @@
   function scrollTarget(target, x, y) {
     if (!target || target.closest(SKIP_SELECTOR) || overlayTarget(target)) return null;
     const nodes = nodesAt(target, x, y);
-    // 按“离指针最近”的顺序逐个容器判断，而不是先全局找纵向再找横向；
-    // 否则设置窗 tab 条会被下面的 .main 纵向滚动抢走。
+    // 按“离指针最近”的顺序逐个容器判断，而不是先全局找纵向再找横向。
     for (const el of nodes) {
       if (!inRect(el, x, y)) continue;
       if (scrollable(el, 'y')) return { el, axis: 'y' };
@@ -137,183 +149,287 @@
     return null;
   }
 
-  function edgeOf(target, x, y) {
-    if (!target || target.closest(SKIP_SELECTOR) || overlayTarget(target)) return null;
-    const nodes = nodesAt(target, x, y);
-    let best = null;
-    for (const el of nodes) {
-      if (!inRect(el, x, y)) continue;
-      const r = rectOf(el);
-      const band = clamp(Math.min(r.width, r.height) * 0.1, EDGE_MIN, EDGE_MAX);
-      const options = [];
-      if (r.height > 64 && scrollable(el, 'y')) {
-        const top = y - r.top;
-        const bottom = r.bottom - y;
-        if (top <= band && canScroll(el, 'y', -1)) options.push({ el, axis: 'y', dir: -1, dist: top, band });
-        if (bottom <= band && canScroll(el, 'y', 1)) options.push({ el, axis: 'y', dir: 1, dist: bottom, band });
-      }
-      if (r.width > 64 && scrollable(el, 'x')) {
-        const left = x - r.left;
-        const right = r.right - x;
-        if (left <= band && canScroll(el, 'x', -1)) options.push({ el, axis: 'x', dir: -1, dist: left, band });
-        if (right <= band && canScroll(el, 'x', 1)) options.push({ el, axis: 'x', dir: 1, dist: right, band });
-      }
-      if (!options.length) continue;
-      options.sort((a, b) => a.dist - b.dist);
-      if (!best || options[0].dist < best.dist) best = options[0];
+  function ensureBar() {
+    if (bar) return bar;
+    bar = document.createElement('div');
+    bar.id = 'scrollAssist';
+    bar.className = 'scroll-assist';
+    bar.hidden = true;
+    bar.innerHTML = '<div class="scroll-assist-track"><div class="scroll-assist-thumb"></div></div>';
+    document.body.appendChild(bar);
+    track = bar.firstElementChild;
+    thumb = track.firstElementChild;
+    track.addEventListener('pointerenter', () => {
+      state.overBar = true;
+      cancelHide();
+    });
+    track.addEventListener('pointerleave', () => {
+      state.overBar = false;
+      scheduleHide();
+    });
+    track.addEventListener('pointerdown', onPointerDown);
+    // 旧 CEF 有时只派发 mouse 事件；PointerEvent 正常时 mousedown 会被
+    // state.dragging 挡住，不会重复开始拖动。
+    track.addEventListener('mousedown', onMouseDown);
+    return bar;
+  }
+
+  function axisPosition(event) {
+    return state.axis === 'y' ? event.clientY : event.clientX;
+  }
+
+  function trackMetrics() {
+    const el = state.node;
+    if (!el) return null;
+    const max = state.axis === 'y'
+      ? Math.max(0, el.scrollHeight - el.clientHeight)
+      : Math.max(0, el.scrollWidth - el.clientWidth);
+    const trackRect = track.getBoundingClientRect();
+    const trackLen = state.axis === 'y' ? trackRect.height : trackRect.width;
+    const thumbLen = state.axis === 'y'
+      ? thumb.getBoundingClientRect().height
+      : thumb.getBoundingClientRect().width;
+    return { max, trackLen, thumbLen, span: Math.max(0, trackLen - thumbLen) };
+  }
+
+  function updateThumb() {
+    if (!bar || bar.hidden || !state.node) return;
+    const el = state.node;
+    const max = state.axis === 'y'
+      ? el.scrollHeight - el.clientHeight
+      : el.scrollWidth - el.clientWidth;
+    if (max <= 0) {
+      hideBar(true);
+      return;
     }
-    return best;
+    const trackRect = track.getBoundingClientRect();
+    const trackLen = state.axis === 'y' ? trackRect.height : trackRect.width;
+    const client = state.axis === 'y' ? el.clientHeight : el.clientWidth;
+    const total = state.axis === 'y' ? el.scrollHeight : el.scrollWidth;
+    const ratio = clamp((state.axis === 'y' ? el.scrollTop : el.scrollLeft) / max, 0, 1);
+    const thumbLen = clamp(Math.round(trackLen * client / Math.max(1, total)), MIN_THUMB, Math.max(MIN_THUMB, trackLen - 2));
+    const offset = Math.round(ratio * Math.max(0, trackLen - thumbLen));
+
+    if (state.axis === 'y') {
+      thumb.style.width = '';
+      thumb.style.height = `${thumbLen}px`;
+      thumb.style.left = '';
+      thumb.style.top = `${offset}px`;
+    } else {
+      thumb.style.height = '';
+      thumb.style.width = `${thumbLen}px`;
+      thumb.style.top = '';
+      thumb.style.left = `${offset}px`;
+    }
   }
 
-  function ensureControl() {
-    if (control) return control;
-    control = document.createElement('div');
-    control.id = 'scrollAssist';
-    control.className = 'scroll-assist';
-    control.hidden = true;
-    control.innerHTML = `
-      <button type="button" data-scroll-dir="-1" title="向上/向左滚动" aria-label="向上或向左滚动">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
-      </button>
-      <button type="button" data-scroll-dir="1" title="向下/向右滚动" aria-label="向下或向右滚动">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      </button>`;
-    document.body.appendChild(control);
-    control.addEventListener('pointerenter', () => {
-      state.controlHover = true;
-      stopAuto();
-      if (state.hideTimer) { clearTimeout(state.hideTimer); state.hideTimer = 0; }
-    });
-    control.addEventListener('pointerleave', () => {
-      state.controlHover = false;
-      scheduleHide();
-    });
-    control.addEventListener('click', (event) => {
-      const btn = event.target.closest('[data-scroll-dir]');
-      if (!btn || !lastCandidate) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const { el, axis } = lastCandidate;
-      if (!el || !el.isConnected) return;
-      const dir = Number(btn.dataset.scrollDir) || 1;
-      const amount = Math.max(96, Math.round((axis === 'y' ? el.clientHeight : el.clientWidth) * 0.82));
-      if (axis === 'y') el.scrollBy({ top: dir * amount, behavior: 'smooth' });
-      else el.scrollBy({ left: dir * amount, behavior: 'smooth' });
-      showControl(lastCandidate);
-      scheduleHide();
-    });
-    return control;
-  }
-
-  function placeControl(candidate) {
-    const el = ensureControl();
+  function positionBar(candidate) {
+    if (!candidate || !candidate.el || !candidate.el.isConnected) return false;
     const r = rectOf(candidate.el);
-    const horizontal = candidate.axis === 'x';
-    el.classList.toggle('is-horizontal', horizontal);
-    const w = el.offsetWidth || (horizontal ? 68 : 34);
-    const h = el.offsetHeight || (horizontal ? 34 : 68);
-    const left = horizontal
-      ? clamp(r.left + (r.width - w) / 2, 8, innerWidth - w - 8)
-      : clamp(r.right - w - 8, 8, innerWidth - w - 8);
-    const top = horizontal
-      ? clamp(r.bottom - h - 8, 8, innerHeight - h - 8)
-      : clamp(r.top + (r.height - h) / 2, 8, innerHeight - h - 8);
-    el.style.left = `${Math.round(left)}px`;
-    el.style.top = `${Math.round(top)}px`;
+    const vertical = candidate.axis === 'y';
+    const available = vertical
+      ? Math.min(r.height, innerHeight)
+      : Math.min(r.width, innerWidth);
+    if (available < MIN_TRACK + 10) return false;
+
+    const trackLen = Math.max(MIN_TRACK, Math.round(available - 16));
+    bar.classList.toggle('is-horizontal', !vertical);
+    bar.style.width = vertical ? `${BAR_SIZE}px` : `${trackLen}px`;
+    bar.style.height = vertical ? `${trackLen}px` : `${BAR_SIZE}px`;
+
+    let left = vertical ? r.right - BAR_SIZE - 8 : r.left;
+    let top = vertical ? r.top : r.bottom - BAR_SIZE - 8;
+    left = clamp(left, 6, Math.max(6, innerWidth - (vertical ? BAR_SIZE : trackLen) - 6));
+    top = clamp(top, 6, Math.max(6, innerHeight - (vertical ? trackLen : BAR_SIZE) - 6));
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+    updateThumb();
+    return true;
   }
 
-  function showControl(candidate) {
+  function showBar(candidate) {
     if (!candidate || !enabled()) return;
-    lastCandidate = { el: candidate.el, axis: candidate.axis };
-    const el = ensureControl();
-    placeControl(candidate);
+    state.candidate = candidate;
+    state.node = candidate.el;
+    state.axis = candidate.axis;
+    const el = ensureBar();
     el.hidden = false;
-    if (state.controlHover) return;
+    if (!positionBar(candidate)) {
+      el.hidden = true;
+      state.candidate = null;
+      state.node = null;
+      return;
+    }
+    cancelHide();
     scheduleHide();
   }
 
-  function hideControl() {
-    if (!control || state.controlHover) return;
-    control.hidden = true;
+  function hideBar(force = false) {
+    if (!bar || state.dragging || (!force && state.overBar)) return;
+    bar.hidden = true;
+    state.candidate = null;
+    state.node = null;
+  }
+
+  function cancelHide() {
+    if (state.hideTimer) {
+      clearTimeout(state.hideTimer);
+      state.hideTimer = 0;
+    }
   }
 
   function scheduleHide() {
-    if (state.hideTimer) clearTimeout(state.hideTimer);
+    if (state.dragging || state.overBar) return;
+    cancelHide();
     state.hideTimer = setTimeout(() => {
       state.hideTimer = 0;
-      if (!state.controlHover) hideControl();
-    }, 1600);
+      hideBar();
+    }, HIDE_DELAY);
   }
 
-  function stopAuto() {
-    if (state.raf) cancelAnimationFrame(state.raf);
-    state.raf = 0;
-    state.node = null;
-    state.dir = 0;
+  function pointerRatio(event) {
+    const r = track.getBoundingClientRect();
+    const len = state.axis === 'y' ? r.height : r.width;
+    const pos = state.axis === 'y' ? event.clientY - r.top : event.clientX - r.left;
+    return clamp(pos / Math.max(1, len), 0, 1);
   }
 
-  function tick(now) {
+  function scrollToRatio(ratio) {
     const el = state.node;
-    if (!el || !state.dir || !el.isConnected) { stopAuto(); return; }
-    if (now - state.startedAt < 120) { state.raf = requestAnimationFrame(tick); return; }
-    if (!canScroll(el, state.axis, state.dir)) { stopAuto(); return; }
-    const closeness = clamp(1 - state.dist / Math.max(1, state.band), 0, 1);
-    const step = Math.max(3, Math.round(3 + closeness * 13));
-    if (state.axis === 'y') el.scrollTop += state.dir * step;
-    else el.scrollLeft += state.dir * step;
-    state.raf = requestAnimationFrame(tick);
+    if (!el) return;
+    const max = state.axis === 'y'
+      ? Math.max(0, el.scrollHeight - el.clientHeight)
+      : Math.max(0, el.scrollWidth - el.clientWidth);
+    const target = clamp(ratio, 0, 1) * max;
+    if (state.axis === 'y') el.scrollTop = target;
+    else el.scrollLeft = target;
+    updateThumb();
   }
 
-  function startAuto(edge) {
-    if (!edge) { stopAuto(); return; }
-    if (state.node === edge.el && state.axis === edge.axis && state.dir === edge.dir) {
-      state.dist = edge.dist;
-      state.band = edge.band;
-      return;
+  function beginDrag(event, usePointer) {
+    if (state.dragging || !state.node) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (event.target !== thumb) scrollToRatio(pointerRatio(event));
+
+    state.dragging = true;
+    state.pointerId = usePointer ? event.pointerId : null;
+    state.startPos = axisPosition(event);
+    state.startScroll = state.axis === 'y' ? state.node.scrollTop : state.node.scrollLeft;
+    const metrics = trackMetrics();
+    state.trackSpan = metrics ? metrics.span : 0;
+    state.maxScroll = metrics ? metrics.max : 0;
+    bar.classList.add('is-dragging');
+
+    if (usePointer) {
+      try { bar.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+      document.addEventListener('pointermove', onPointerMove, { passive: false, capture: true });
+      document.addEventListener('pointerup', endDrag, { passive: false, capture: true });
+      document.addEventListener('pointercancel', endDrag, { passive: false, capture: true });
+    } else {
+      document.addEventListener('mousemove', onMouseMove, { passive: false, capture: true });
+      document.addEventListener('mouseup', endDrag, { passive: false, capture: true });
     }
-    stopAuto();
-    state.node = edge.el;
-    state.axis = edge.axis;
-    state.dir = edge.dir;
-    state.dist = edge.dist;
-    state.band = edge.band;
-    state.startedAt = performance.now();
-    state.raf = requestAnimationFrame(tick);
+  }
+
+  function dragTo(event) {
+    if (!state.dragging || !state.node) return;
+    const delta = axisPosition(event) - state.startPos;
+    if (state.maxScroll <= 0 || state.trackSpan <= 0) return;
+    const next = clamp(
+      state.startScroll + (delta / state.trackSpan) * state.maxScroll,
+      0,
+      state.maxScroll,
+    );
+    if (state.axis === 'y') state.node.scrollTop = next;
+    else state.node.scrollLeft = next;
+    if (event.cancelable) event.preventDefault();
+    updateThumb();
+  }
+
+  function onPointerMove(event) {
+    if (state.pointerId !== null && event.pointerId !== state.pointerId) return;
+    dragTo(event);
+  }
+
+  function onMouseMove(event) {
+    if (state.pointerId !== null) return;
+    dragTo(event);
+  }
+
+  function endDrag(event) {
+    if (!state.dragging) return;
+    if (event && state.pointerId !== null && event.pointerId !== undefined && event.pointerId !== state.pointerId) return;
+    const id = state.pointerId;
+    state.dragging = false;
+    state.pointerId = null;
+    bar.classList.remove('is-dragging');
+    document.removeEventListener('pointermove', onPointerMove, true);
+    document.removeEventListener('pointerup', endDrag, true);
+    document.removeEventListener('pointercancel', endDrag, true);
+    document.removeEventListener('mousemove', onMouseMove, true);
+    document.removeEventListener('mouseup', endDrag, true);
+    if (id !== null) {
+      try { bar.releasePointerCapture(id); } catch (_) { /* ignore */ }
+    }
+    updateThumb();
+    scheduleHide();
+  }
+
+  function onPointerDown(event) {
+    if (event.button !== 0 || state.dragging) return;
+    beginDrag(event, true);
+  }
+
+  function onMouseDown(event) {
+    if (event.button !== 0 || state.dragging) return;
+    beginDrag(event, false);
   }
 
   function onMove(event) {
-    if (!enabled()) { stopAuto(); hideControl(); return; }
+    if (!enabled()) {
+      hideBar(true);
+      return;
+    }
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    // 指针移到悬浮按钮上：保留当前目标，不要因为按钮不在滚动体内而清空。
     if (target.closest('#scrollAssist')) return;
+    if (event.buttons) return;
+
     const now = performance.now();
     if (now - state.lastMove < 24) return;
     state.lastMove = now;
 
-    if (event.buttons) { stopAuto(); return; }
-    if (target.closest(SKIP_SELECTOR)) { stopAuto(); scheduleHide(); return; }
-
     const candidate = scrollTarget(target, event.clientX, event.clientY);
-    if (candidate) {
-      showControl(candidate);
-    } else {
-      scheduleHide();
+    if (candidate) showBar(candidate);
+    else scheduleHide();
+  }
+
+  function onScroll() {
+    if (!bar || bar.hidden || !state.candidate || state.dragging) return;
+    if (!state.candidate.el.isConnected) {
+      hideBar(true);
+      return;
     }
-    startAuto(edgeOf(target, event.clientX, event.clientY));
+    positionBar(state.candidate);
+  }
+
+  function onResize() {
+    if (!bar || bar.hidden || !state.candidate) return;
+    if (!positionBar(state.candidate)) hideBar(true);
   }
 
   function bind() {
-    if (document.body) {
-      ensureControl();
-    }
+    if (document.body) ensureBar();
     document.addEventListener('pointermove', onMove, { passive: true, capture: true });
     document.addEventListener('mousemove', onMove, { passive: true, capture: true });
-    document.addEventListener('pointerdown', (event) => {
-      if (!event.target.closest || !event.target.closest('#scrollAssist')) stopAuto();
-    }, true);
-    window.addEventListener('blur', () => { stopAuto(); hideControl(); });
-    document.addEventListener('scroll', () => { if (!enabled()) hideControl(); }, true);
+    document.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('blur', () => {
+      endDrag();
+      hideBar(true);
+    });
   }
 
   if (document.readyState === 'loading') {
@@ -321,4 +437,13 @@
   } else {
     bind();
   }
+
+  /*
+   * 旧版逻辑暂时停用（保留说明，回滚时从 v0.5.17 的 git 历史恢复）：
+   * 1. 指针停在滚动区域边缘 24–52px 内 120ms 后连续自动滚动；
+   *    速度 3–16px/帧，容易过头。
+   * 2. 右侧/底部两个悬浮按钮，一次滚动 82% 视口，并使用 smooth，
+   *    容易不够或过头。
+   * 现在只保留上面的可拖动自绘滚动条。
+   */
 })();

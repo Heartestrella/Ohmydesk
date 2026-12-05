@@ -2036,8 +2036,16 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .pl-btn.play:hover { border-color: var(--color-foreground-subtler, var(--color-border)); }
 .pl-btn .ui-icon { width: 14px; height: 14px; }
 .pl-btn.play .ui-icon { width: 16px; height: 16px; }
-.pl-bar { position: relative; height: 5px; border-radius: 999px; background: var(--color-surface); cursor: pointer; overflow: hidden; }
-.pl-bar i { display: block; height: 100%; width: 0; background: var(--color-foreground-subtle); border-radius: inherit; }
+.pl-bar { position: relative; height: 18px; border-radius: 999px; background: transparent; cursor: pointer; touch-action: none; }
+.pl-bar::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 7px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+.pl-bar i { position: absolute; left: 0; top: 7px; display: block; height: 4px; width: 0; background: var(--color-foreground-subtle); border-radius: inherit; pointer-events: none; }
 .pl-times { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
 .pl-list { list-style: none; margin: 2px 0 0; padding: 0; overflow-y: auto; }
 .pl-hint { padding: 6px 10px 0; font-size: var(--text-ui-xxs); color: var(--color-foreground-subtlest); }
@@ -2804,25 +2812,25 @@ body.has-dock .main { padding-bottom: 132px; }
 
 .pd-line { display: flex; align-items: center; gap: 9px; width: min(100%, 620px); }
 .pd-line > span { flex: none; width: 36px; font-family: var(--font-mono); font-size: 11px; color: var(--color-foreground-subtlest); text-align: center; }
-.pd-seek { position: relative; flex: 1; height: 16px; cursor: pointer; }
+.pd-seek { position: relative; flex: 1; height: 24px; cursor: pointer; touch-action: none; }
 .pd-seek::before {
   content: "";
   position: absolute;
-  left: 0; right: 0; top: 6px;
+  left: 0; right: 0; top: 11px;
   height: 2px;
   border-radius: 2px;
   background: var(--color-border);
 }
 .pd-seek i {
   position: absolute;
-  left: 0; top: 6px;
+  left: 0; top: 11px;
   height: 2px;
   width: 0;
   border-radius: 2px;
   background: var(--color-foreground);
   pointer-events: none;
 }
-.pd-seek:hover::before, .pd-seek:hover i { height: 3px; top: 5.5px; }
+.pd-seek:hover::before, .pd-seek:hover i { height: 3px; top: 10.5px; }
 
 .pd-tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .pd-text {
@@ -3899,53 +3907,57 @@ html.we-wallpaper #searchForm .wp-native-control {
 .plugin-permission-note b { flex: none; padding: 0 4px; border-radius: 4px; font-weight: 600; }
 
 /* Wallpaper Engine 滚轮替代：WE 只转发鼠标移动/左键，不转发 wheel。
-   可滚动区域上悬浮上下/左右按钮；鼠标停在上/下边缘时也会自动滚动。 */
+   旧版边缘自动滚动和上下按钮暂时停用，改为可拖动的自绘滚动条 thumb。 */
 .scroll-assist {
   position: fixed;
   z-index: 98;
-  display: flex;
+  width: 18px;
+  height: 160px;
   pointer-events: auto;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-card) 88%, transparent);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, .24);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  opacity: .86;
+  opacity: .9;
+  user-select: none;
+  touch-action: none;
   transition: opacity 140ms ease;
 }
 .scroll-assist[hidden] { display: none !important; }
-.scroll-assist.is-horizontal { flex-direction: row; }
-.scroll-assist button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--color-foreground-subtle);
-  cursor: pointer;
-}
-.scroll-assist button:hover {
+.scroll-assist-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--color-foreground) 10%, transparent);
-  color: var(--color-foreground);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .16);
 }
-.scroll-assist button:active { transform: scale(.94); }
-.scroll-assist svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.scroll-assist-thumb {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 0;
+  min-height: 24px;
+  border-radius: 999px;
+  background: var(--color-foreground-subtle);
+  opacity: .72;
+  cursor: grab;
+  transition: background 120ms ease, opacity 120ms ease;
 }
-.scroll-assist.is-horizontal svg { transform: rotate(90deg); }
+.scroll-assist-thumb:hover,
+.scroll-assist.is-dragging .scroll-assist-thumb {
+  background: var(--color-foreground);
+  opacity: 1;
+  cursor: grabbing;
+}
+.scroll-assist.is-horizontal {
+  width: 160px;
+  height: 18px;
+}
+.scroll-assist.is-horizontal .scroll-assist-thumb {
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  right: auto;
+  width: 48px;
+  min-width: 24px;
+  min-height: 0;
+}
 html.we-browser-preview .scroll-assist { display: none !important; }
 
 /* 歌词插件：view: html 的行式歌词卡 */

@@ -32,7 +32,7 @@
 ### 交互性边界
 
 - **鼠标**：Web 壁纸本身可以收到页面内的 pointer/mouse 事件，但桌面图标在壁纸之上；实际点击是否落到壁纸取决于 Wallpaper Engine 的桌面层级和设置。需要稳定交互时，右键系统托盘的 Wallpaper Engine 图标 →「隐藏桌面图标」，或执行 `wallpaper64.exe -control hideIcons`；Wallpaper Engine 没有在设置页提供这个动作的热键绑定。
-- **滚轮**：Wallpaper Engine 的 Web 壁纸不会向页面派发 `wheel` / `mousewheel`，所以在壁纸里监听滚轮、再用 `scrollTop` 手动滚动的兜底不会生效。0.5.1 起由 `static/js/scroll-assist.js` 提供不依赖滚轮的替代：鼠标进入可滚动区域时显示上下/左右悬浮按钮；鼠标停在区域上/下（或左/右）边缘时连续自动滚动。普通浏览器（`we-browser-preview`）不启用，保留原生滚轮。
+- **滚轮**：Wallpaper Engine 的 Web 壁纸不会向页面派发 `wheel` / `mousewheel`，所以在壁纸里监听滚轮、再用 `scrollTop` 手动滚动的兜底不会生效。0.5.1 起由 `static/js/scroll-assist.js` 提供不依赖滚轮的替代；0.5.18 起改为右侧/底部的自绘滚动条（track + thumb），按住左键拖动 thumb 或点击轨道按比例滚动，同时保留 pointer 与 mouse 事件兜底。旧版的边缘自动滚动和上下/左右悬浮按钮已暂时停用，普通浏览器（`we-browser-preview`）仍保留原生滚轮。
 - **键盘**：官方更新说明中提到，URL/Web 壁纸的键盘输入需要在隐藏桌面图标后才会发送，且属于实验性能力。不要把它当成通用快捷键系统。
 - **窗口/进程**：Web 壁纸不能启动外部程序、读注册表、枚举文件；所有系统级能力都要走本地 companion 或用户属性（文件选择器）。
 
@@ -118,6 +118,15 @@ dist/wallpaper_mypage-0.4.1.zip
 - `scripts/build-wallpaper.mjs`：复制 `static/`、注入桥接脚本、编译 companion、打 ZIP。
 - `.github/workflows/build-wallpaper.yml`：在 `main` 分支/手动触发时构建并上传 artifact。
 - `docs/WALLPAPER.md`：本文件。
+
+### 0.5.18 自绘滚动条与播放进度条拖动修复
+
+- **停用旧滚动兜底**：不再在指针停靠边缘时自动连续滚动，也不再生成上下/左右两个悬浮按钮；旧逻辑的行为说明保留在 `scroll-assist.js` 末尾，回滚可从 0.5.17 的 git 历史恢复。
+- **自绘滚动条**：`scroll-assist.js` 现在创建一个 `track + thumb` 的固定定位滚动条，根据指针下的可滚动容器显示在右侧或底部；按住左键拖动 thumb，或点击轨道空白处，按 `scrollTop` / `scrollLeft` 的比例滚动。嵌套容器、页面级滚动、横向容器都走同一条路径。
+- **CEF 输入兼容**：滚动条优先使用 Pointer Events 和 pointer capture，同时保留 `mousedown` / `mousemove` / `mouseup` 兜底；拖动期间只更新滚动位置，不依赖滚轮。
+- **避免误触播放控件**：`SKIP_SELECTOR` 排除 `.pd-bar`、`.pd-seek`、`.pd-controls`、`.pd-tools`、`.pl-bar`、`.pl-controls`、`.pl-btn` 等播放控件，指针在播放条附近不会弹出滚动条。
+- **进度条命中区**：`.pd-seek` 从 16px 增至 24px，视觉线仍是 2px；`bindSeekBar` 改为 document 级 `pointermove` / `pointerup`（丢失 pointer capture 也能继续拖），并补 `mousedown` / `mousemove` / `mouseup` 兜底。拖动中只预览，松手提交一次 seek。
+- **版本**：`package.json`、`wallpaper_mypage/version.json`、页面 `?v=` 查询串和 companion 版本同步到 `0.5.18`，避免 CEF 命中旧缓存。
 
 ### 0.5.17 companion 托盘常驻与页面关闭自动隐藏
 
