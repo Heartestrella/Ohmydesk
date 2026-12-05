@@ -38,11 +38,15 @@
   const MIN_TRACK = 56;
   const MIN_THUMB = 24;
   const HIDE_DELAY = 1600;
+  const GEOMETRY_SYNC_MS = 120;
   const state = {
     candidate: null,
     node: null,
     axis: 'y',
     dragging: false,
+    // 拖动开始后锁死目标，之后鼠标经过别的滚动容器也不切换。
+    dragNode: null,
+    dragAxis: 'y',
     pointerId: null,
     startPos: 0,
     startScroll: 0,
@@ -51,11 +55,13 @@
     hideTimer: 0,
     lastMove: 0,
     overBar: false,
+    geometryKey: '',
   };
 
   let bar = null;
   let track = null;
   let thumb = null;
+  let geometryTimer = 0;
 
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   const pageEl = () => document.scrollingElement || document.documentElement;
@@ -69,6 +75,18 @@
     return root.classList.contains('we-wallpaper') && !root.classList.contains('we-browser-preview');
   }
 
+  function scrollMax(el, axis) {
+    if (!el) return 0;
+    return axis === 'y'
+      ? Math.max(0, el.scrollHeight - el.clientHeight)
+      : Math.max(0, el.scrollWidth - el.clientWidth);
+  }
+
+  function scrollPosition(el, axis) {
+    if (!el) return 0;
+    return axis === 'y' ? el.scrollTop : el.scrollLeft;
+  }
+
   function scrollable(el, axis) {
     if (!(el instanceof Element)) return false;
     // document.scrollingElement 没有 overflow:auto，但页面本身仍可能滚动。
@@ -78,9 +96,7 @@
       const overflow = axis === 'y' ? cs.overflowY : cs.overflowX;
       if (!/(auto|scroll|overlay)/.test(overflow)) return false;
     }
-    return axis === 'y'
-      ? el.scrollHeight > el.clientHeight + 1
-      : el.scrollWidth > el.clientWidth + 1;
+    return scrollMax(el, axis) > 1;
   }
 
   function chain(el) {
@@ -176,43 +192,37 @@
     return bar;
   }
 
-  function axisPosition(event) {
-    return state.axis === 'y' ? event.clientY : event.clientX;
+  function axisPosition(event, axis = state.dragging ? state.dragAxis : state.axis) {
+    return axis === 'y' ? event.clientY : event.clientX;
   }
 
-  function trackMetrics() {
-    const el = state.node;
-    if (!el) return null;
-    const max = state.axis === 'y'
-      ? Math.max(0, el.scrollHeight - el.clientHeight)
-      : Math.max(0, el.scrollWidth - el.clientWidth);
+  function trackMetrics(el = state.dragging ? state.dragNode : state.node,
+    axis = state.dragging ? state.dragAxis : state.axis) {
+    if (!el || !track || !thumb) return null;
+    const max = scrollMax(el, axis);
     const trackRect = track.getBoundingClientRect();
-    const trackLen = state.axis === 'y' ? trackRect.height : trackRect.width;
-    const thumbLen = state.axis === 'y'
+    const trackLen = axis === 'y' ? trackRect.height : trackRect.width;
+    const thumbLen = axis === 'y'
       ? thumb.getBoundingClientRect().height
       : thumb.getBoundingClientRect().width;
     return { max, trackLen, thumbLen, span: Math.max(0, trackLen - thumbLen) };
   }
 
-  function updateThumb() {
-    if (!bar || bar.hidden || !state.node) return;
-    const el = state.node;
-    const max = state.axis === 'y'
-      ? el.scrollHeight - el.clientHeight
-      : el.scrollWidth - el.clientWidth;
-    if (max <= 0) {
-      hideBar(true);
-      return;
-    }
+  // 只更新 thumb 的尺寸和位置；不在这里隐藏 bar。调用方根据返回值决定是否隐藏，
+  // 避免 updateThumb 在 beginDrag 中途把 state.node 清空，随后再读 scrollTop 崩溃。
+  function updateThumb(el = state.node, axis = state.axis) {
+    if (!bar || bar.hidden || !el || !track || !thumb) return false;
+    const max = scrollMax(el, axis);
+    if (max <= 0) return false;
     const trackRect = track.getBoundingClientRect();
-    const trackLen = state.axis === 'y' ? trackRect.height : trackRect.width;
-    const client = state.axis === 'y' ? el.clientHeight : el.clientWidth;
-    const total = state.axis === 'y' ? el.scrollHeight : el.scrollWidth;
-    const ratio = clamp((state.axis === 'y' ? el.scrollTop : el.scrollLeft) / max, 0, 1);
+    const trackLen = axis === 'y' ? trackRect.height : trackRect.width;
+    const client = axis === 'y' ? el.clientHeight : el.clientWidth;
+    const total = axis === 'y' ? el.scrollHeight : el.scrollWidth;
+    const ratio = clamp(scrollPosition(el, axis) / max, 0, 1);
     const thumbLen = clamp(Math.round(trackLen * client / Math.max(1, total)), MIN_THUMB, Math.max(MIN_THUMB, trackLen - 2));
     const offset = Math.round(ratio * Math.max(0, trackLen - thumbLen));
 
-    if (state.axis === 'y') {
+    if (axis === 'y') {
       thumb.style.width = '';
       thumb.style.height = `${thumbLen}px`;
       thumb.style.left = '';
@@ -223,12 +233,29 @@
       thumb.style.top = '';
       thumb.style.left = `${offset}px`;
     }
+    return true;
+  }
+
+  function geometrySignature(candidate) {
+    const el = candidate && candidate.el;
+    if (!el) return '';
+    const axis = candidate.axis;
+    const r = rectOf(el);
+    return [
+      Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height),
+      el.clientWidth, el.clientHeight, el.scrollWidth, el.scrollHeight,
+      Math.round(scrollPosition(el, axis)), axis,
+    ].join('|');
   }
 
   function positionBar(candidate) {
     if (!candidate || !candidate.el || !candidate.el.isConnected) return false;
-    const r = rectOf(candidate.el);
-    const vertical = candidate.axis === 'y';
+    if (!bar || !track || !thumb) return false;
+    const el = candidate.el;
+    const axis = candidate.axis;
+    if (scrollMax(el, axis) <= 0) return false;
+    const r = rectOf(el);
+    const vertical = axis === 'y';
     const available = vertical
       ? Math.min(r.height, innerHeight)
       : Math.min(r.width, innerWidth);
@@ -245,7 +272,8 @@
     top = clamp(top, 6, Math.max(6, innerHeight - (vertical ? trackLen : BAR_SIZE) - 6));
     bar.style.left = `${Math.round(left)}px`;
     bar.style.top = `${Math.round(top)}px`;
-    updateThumb();
+    if (!updateThumb(el, axis)) return false;
+    state.geometryKey = geometrySignature(candidate);
     return true;
   }
 
@@ -255,8 +283,12 @@
   }
 
   function showBar(candidate) {
-    if (!candidate || !enabled()) return;
+    if (!candidate || !candidate.el || !enabled() || state.dragging) return;
     const next = candidate.el;
+    if (!next.isConnected || !scrollable(next, candidate.axis)) {
+      scheduleHide();
+      return;
+    }
     if (state.node && state.node !== next) markNativeScrollbar(state.node, false);
     state.candidate = candidate;
     state.node = next;
@@ -268,6 +300,7 @@
       markNativeScrollbar(next, false);
       state.candidate = null;
       state.node = null;
+      state.geometryKey = '';
       return;
     }
     markNativeScrollbar(next, true);
@@ -279,8 +312,10 @@
     if (!bar || state.dragging || (!force && state.overBar)) return;
     markNativeScrollbar(state.node, false);
     bar.hidden = true;
+    bar.classList.remove('is-dragging');
     state.candidate = null;
     state.node = null;
+    state.geometryKey = '';
   }
 
   function cancelHide() {
@@ -291,7 +326,7 @@
   }
 
   function scheduleHide() {
-    if (state.dragging || state.overBar) return;
+    if (state.dragging || state.overBar || !bar || bar.hidden) return;
     cancelHide();
     state.hideTimer = setTimeout(() => {
       state.hideTimer = 0;
@@ -299,39 +334,60 @@
     }, HIDE_DELAY);
   }
 
-  function pointerRatio(event) {
+  function pointerRatio(event, axis = state.axis) {
     const r = track.getBoundingClientRect();
-    const len = state.axis === 'y' ? r.height : r.width;
-    const pos = state.axis === 'y' ? event.clientY - r.top : event.clientX - r.left;
+    const len = axis === 'y' ? r.height : r.width;
+    const pos = axis === 'y' ? event.clientY - r.top : event.clientX - r.left;
     return clamp(pos / Math.max(1, len), 0, 1);
   }
 
-  function scrollToRatio(ratio) {
-    const el = state.node;
-    if (!el) return;
-    const max = state.axis === 'y'
-      ? Math.max(0, el.scrollHeight - el.clientHeight)
-      : Math.max(0, el.scrollWidth - el.clientWidth);
+  function scrollToRatio(ratio, el = state.node, axis = state.axis) {
+    if (!el) return false;
+    const max = scrollMax(el, axis);
+    if (max <= 0) return false;
     const target = clamp(ratio, 0, 1) * max;
-    if (state.axis === 'y') el.scrollTop = target;
+    if (axis === 'y') el.scrollTop = target;
     else el.scrollLeft = target;
-    updateThumb();
+    updateThumb(el, axis);
+    return true;
   }
 
   function beginDrag(event, usePointer) {
-    if (state.dragging || !state.node) return;
+    if (state.dragging || !bar || bar.hidden) return;
+    const el = state.node;
+    const axis = state.axis;
+    if (!el || !el.isConnected || !scrollable(el, axis)) {
+      hideBar(true);
+      return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
 
-    if (event.target !== thumb) scrollToRatio(pointerRatio(event));
-
+    // 先把拖动状态立起来，再允许 scrollToRatio/updateThumb 运行；这样即使
+    // 目标在这一瞬间被布局收起，也不会走 hideBar 把 state.node 清空。
     state.dragging = true;
+    state.dragNode = el;
+    state.dragAxis = axis;
     state.pointerId = usePointer ? event.pointerId : null;
-    state.startPos = axisPosition(event);
-    state.startScroll = state.axis === 'y' ? state.node.scrollTop : state.node.scrollLeft;
-    const metrics = trackMetrics();
+    cancelHide();
+
+    if (event.target !== thumb) {
+      if (!scrollToRatio(pointerRatio(event, axis), el, axis)) {
+        endDrag();
+        return;
+      }
+    }
+
+    state.startPos = axisPosition(event, axis);
+    state.startScroll = scrollPosition(el, axis);
+    const metrics = trackMetrics(el, axis);
     state.trackSpan = metrics ? metrics.span : 0;
     state.maxScroll = metrics ? metrics.max : 0;
+    if (state.trackSpan <= 0 || state.maxScroll <= 0) {
+      endDrag();
+      return;
+    }
     bar.classList.add('is-dragging');
 
     if (usePointer) {
@@ -346,27 +402,38 @@
   }
 
   function dragTo(event) {
-    if (!state.dragging || !state.node) return;
-    const delta = axisPosition(event) - state.startPos;
+    if (!state.dragging) return;
+    const el = state.dragNode;
+    const axis = state.dragAxis;
+    if (!el || !el.isConnected) {
+      endDrag(event);
+      return;
+    }
+    if (scrollMax(el, axis) <= 0) {
+      endDrag(event);
+      return;
+    }
+    const delta = axisPosition(event, axis) - state.startPos;
     if (state.maxScroll <= 0 || state.trackSpan <= 0) return;
     const next = clamp(
       state.startScroll + (delta / state.trackSpan) * state.maxScroll,
       0,
       state.maxScroll,
     );
-    if (state.axis === 'y') state.node.scrollTop = next;
-    else state.node.scrollLeft = next;
+    if (axis === 'y') el.scrollTop = next;
+    else el.scrollLeft = next;
     if (event.cancelable) event.preventDefault();
-    updateThumb();
+    updateThumb(el, axis);
   }
 
   function onPointerMove(event) {
+    if (!state.dragging) return;
     if (state.pointerId !== null && event.pointerId !== state.pointerId) return;
     dragTo(event);
   }
 
   function onMouseMove(event) {
-    if (state.pointerId !== null) return;
+    if (!state.dragging || state.pointerId !== null) return;
     dragTo(event);
   }
 
@@ -374,16 +441,22 @@
     if (!state.dragging) return;
     if (event && state.pointerId !== null && event.pointerId !== undefined && event.pointerId !== state.pointerId) return;
     const id = state.pointerId;
+    const node = state.dragNode;
     state.dragging = false;
     state.pointerId = null;
-    bar.classList.remove('is-dragging');
+    state.dragNode = null;
+    if (bar) bar.classList.remove('is-dragging');
     document.removeEventListener('pointermove', onPointerMove, true);
     document.removeEventListener('pointerup', endDrag, true);
     document.removeEventListener('pointercancel', endDrag, true);
     document.removeEventListener('mousemove', onMouseMove, true);
     document.removeEventListener('mouseup', endDrag, true);
-    if (id !== null) {
+    if (id !== null && bar) {
       try { bar.releasePointerCapture(id); } catch (_) { /* ignore */ }
+    }
+    if (node && !node.isConnected) {
+      hideBar(true);
+      return;
     }
     updateThumb();
     scheduleHide();
@@ -404,6 +477,7 @@
       hideBar(true);
       return;
     }
+    if (state.dragging) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (target.closest('#scrollAssist')) return;
@@ -419,17 +493,30 @@
   }
 
   function onScroll() {
-    if (!bar || bar.hidden || !state.candidate || state.dragging) return;
-    if (!state.candidate.el.isConnected) {
+    if (!bar || bar.hidden || state.dragging || !state.candidate) return;
+    if (!state.candidate.el || !state.candidate.el.isConnected) {
       hideBar(true);
       return;
     }
-    positionBar(state.candidate);
+    if (!positionBar(state.candidate)) hideBar(true);
   }
 
   function onResize() {
     if (!bar || bar.hidden || !state.candidate) return;
     if (!positionBar(state.candidate)) hideBar(true);
+  }
+
+  // 卡片拖动、插件内容重排、图片加载后高度变化都不一定触发 scroll/resize。
+  // 定期比较当前滚动体的几何签名，发现变化就重新贴住它，避免滚动条停在旧位置。
+  function syncGeometry() {
+    if (!bar || bar.hidden || state.dragging || !state.candidate) return;
+    const candidate = state.candidate;
+    if (!candidate.el || !candidate.el.isConnected) {
+      hideBar(true);
+      return;
+    }
+    if (geometrySignature(candidate) === state.geometryKey) return;
+    if (!positionBar(candidate)) hideBar(true);
   }
 
   function bind() {
@@ -442,6 +529,7 @@
       endDrag();
       hideBar(true);
     });
+    if (!geometryTimer) geometryTimer = window.setInterval(syncGeometry, GEOMETRY_SYNC_MS);
   }
 
   if (document.readyState === 'loading') {
