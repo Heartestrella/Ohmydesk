@@ -76,7 +76,7 @@ export default {
     let snapshot = null;
     try {
       // 正常情况 companion 直接返回磁盘缓存；首次安装没有缓存时，
-      // 后台扫描会带 refreshing=true，这里短暂轮询，避免卡片先空 5 分钟。
+      // 后台扫描会带 refreshing=true，这里短暂轮询，避免首次安装时卡片先空着。
       snapshot = await ctx.companion.get('shortcuts');
       for (let i = 0; i < 10; i += 1) {
         const items = Array.isArray(snapshot?.items) ? snapshot.items : [];

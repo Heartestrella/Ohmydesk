@@ -87,7 +87,7 @@ func TestHandleShortcutsServesSnapshotWithoutPrivatePath(t *testing.T) {
 	}
 }
 
-func TestHandleShortcutsStaleReturnsCacheWithoutBlocking(t *testing.T) {
+func TestHandleShortcutsStaleServesCacheWithoutTriggeringScan(t *testing.T) {
 	s := &Server{
 		token: "test-token",
 		snapshot: Snapshot{
@@ -114,7 +114,30 @@ func TestHandleShortcutsStaleReturnsCacheWithoutBlocking(t *testing.T) {
 	if len(got.Items) != 1 || got.Items[0].Name != "Cached App" {
 		t.Fatalf("cached items = %#v", got.Items)
 	}
+	if got.Refreshing {
+		t.Fatal("stale snapshot must not trigger a scan just because the page asked")
+	}
+}
+
+func TestHandleShortcutsExplicitRefreshRequestsBackgroundScan(t *testing.T) {
+	s := &Server{
+		token: "test-token",
+		snapshot: Snapshot{
+			Items: []Shortcut{{ID: "abc123", Name: "Cached App"}},
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/shortcuts?token=test-token&refresh=1", nil)
+	rec := httptest.NewRecorder()
+	s.handleShortcuts(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var got Snapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
 	if !got.Refreshing {
-		t.Fatal("stale snapshot should report refreshing=true")
+		t.Fatal("explicit refresh should report refreshing=true")
 	}
 }

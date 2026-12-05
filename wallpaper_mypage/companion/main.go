@@ -26,16 +26,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const version = "0.5.26"
+const version = "0.5.27"
 
-// shortcutsRefreshInterval 是后台静默枚举桌面的周期。页面请求只读缓存，
-// 不再因为缓存过期而同步等 PowerShell。
-const shortcutsRefreshInterval = 5 * time.Minute
+const (
+	// 桌面变化去抖窗口：批量复制文件时合并成一次增量更新。
+	shortcutWatchDebounce = 600 * time.Millisecond
+	// watcher 漏事件或缓冲区溢出时的低频一致性校正，不再周期性全量扫描。
+	shortcutReconcileInterval = 30 * time.Minute
+)
+
+// shortcutChange 是 watcher 交给后台合并器的一条变化。
+// full=true 表示事件缓冲区溢出，必须整表重建。
+type shortcutChange struct {
+	path    string
+	removed bool
+	full    bool
+}
 
 type Shortcut struct {
 	ID         string `json:"id"`
@@ -62,10 +75,13 @@ type Server struct {
 	token  string
 	script string
 
-	mu       sync.RWMutex
-	snapshot Snapshot
-	loading  bool
-	lastLoad time.Time
+	mu               sync.RWMutex
+	snapshot         Snapshot
+	loading          bool
+	lastLoad         time.Time
+	shortcutChanges  chan shortcutChange
+	shortcutOverflow atomic.Bool
+	shortcutSaveMu   sync.Mutex
 
 	wallpaperSnapshot WallpaperSnapshot
 	wallpaperLoading  bool
@@ -203,6 +219,7 @@ func newServer(addr, token string) *Server {
 		wallpaperSnapshot: WallpaperSnapshot{
 			Items: []WallpaperItem{},
 		},
+		shortcutChanges:      make(chan shortcutChange, 128),
 		convertJobs:          map[string]*convertJob{},
 		wallpaperConvertJobs: map[string]*convertJob{},
 	}
@@ -288,42 +305,267 @@ func (s *Server) refresh() {
 		s.snapshot.Items = items
 		s.snapshot.Error = ""
 	}
-	saved := s.snapshot
 	s.mu.Unlock()
 
 	if err == nil {
-		if path, pathErr := shortcutCachePath(); pathErr == nil {
-			if saveErr := saveShortcutCache(path, saved); saveErr != nil {
-				log.Printf("保存快捷方式缓存失败：%v", saveErr)
+		s.saveShortcutSnapshot()
+	}
+}
+
+// queueShortcutChange 把 watcher 事件放进后台队列。队列满时退化成一次
+// 全量校正，避免丢事件后快照长期不一致。
+func (s *Server) queueShortcutChange(change shortcutChange) {
+	if s.shortcutChanges == nil {
+		return
+	}
+	select {
+	case s.shortcutChanges <- change:
+	default:
+		// 队列满时不能静默丢掉变化；置溢出标记，调度器下一次
+		// 收到事件时会强制整表重建。
+		s.shortcutOverflow.Store(true)
+	}
+}
+
+// shortcutRefreshLoop 是桌面快照的唯一后台调度器：
+//  1. 启动时先做一次全量枚举（同时校正 companion 没运行时漏掉的改动）；
+//  2. 之后由 ReadDirectoryChangesW 的事件驱动，600ms 去抖后只解析变化路径；
+//  3. 每 30 分钟做一次低频全量校正，兜住 watcher 缓冲区溢出或网络盘漏事件。
+//
+// 页面请求永远只读内存快照，不会在请求线程里启动 PowerShell。
+func (s *Server) shortcutRefreshLoop() {
+	go watchShortcutDirectories(s.queueShortcutChange)
+	s.refresh()
+
+	reconcile := time.NewTicker(shortcutReconcileInterval)
+	defer reconcile.Stop()
+
+	pending := map[string]bool{}
+	full := false
+	var timer *time.Timer
+	var timerC <-chan time.Time
+
+	resetDebounce := func() {
+		if timer == nil {
+			timer = time.NewTimer(shortcutWatchDebounce)
+			timerC = timer.C
+			return
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
 			}
+		}
+		timer.Reset(shortcutWatchDebounce)
+		timerC = timer.C
+	}
+
+	for {
+		select {
+		case change := <-s.shortcutChanges:
+			if s.shortcutOverflow.Swap(false) || change.full {
+				full = true
+			} else if change.path != "" {
+				// 同一个路径在窗口内多次变化时以最后一次为准。
+				pending[change.path] = change.removed
+			}
+			resetDebounce()
+		case <-timerC:
+			timerC = nil
+			changes := pending
+			pending = map[string]bool{}
+			rebuild := full
+			full = false
+			if rebuild || len(changes) == 0 {
+				s.refresh()
+				continue
+			}
+			s.applyShortcutChanges(changes)
+		case <-reconcile.C:
+			pending = map[string]bool{}
+			full = false
+			if timer != nil {
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timerC = nil
+			}
+			s.refresh()
 		}
 	}
 }
 
-// shortcutRefreshLoop 定时在后台静默扫描桌面。页面请求永远只读缓存，
-// 因此新进入页面不会等待 PowerShell 启动、解析快捷方式或提取图标。
-func (s *Server) shortcutRefreshLoop() {
-	for {
-		s.mu.RLock()
-		last := s.lastLoad
-		loading := s.loading
-		s.mu.RUnlock()
+// applyShortcutChanges 只解析发生变化的路径，并把结果合并进现有快照。
+// 删除/重命名先按路径移除旧项，再解析新增/修改项；失败时回退全量扫描。
+func (s *Server) applyShortcutChanges(changes map[string]bool) {
+	if len(changes) == 0 {
+		return
+	}
 
-		if !loading {
-			if last.IsZero() {
-				s.refresh()
-				continue
-			}
-			wait := shortcutsRefreshInterval - time.Since(last)
-			if wait < 5*time.Second {
-				wait = 5 * time.Second
-			}
-			time.Sleep(wait)
-			s.refresh()
+	s.mu.Lock()
+	if s.loading {
+		s.mu.Unlock()
+		// 已有刷新在跑，交给下一轮事件或低频校正；把变化重新排队。
+		for path, removed := range changes {
+			s.queueShortcutChange(shortcutChange{path: path, removed: removed})
+		}
+		return
+	}
+	s.loading = true
+	current := append([]Shortcut(nil), s.snapshot.Items...)
+	s.mu.Unlock()
+
+	changed := make([]string, 0, len(changes))
+	for path, removed := range changes {
+		current = removeShortcutByPath(current, path)
+		if !removed {
+			changed = append(changed, path)
+		}
+	}
+	// 单次事件窗口通常只有几个路径；超过上限时整表重建更稳。
+	if len(changed) > 64 {
+		s.mu.Lock()
+		s.loading = false
+		s.mu.Unlock()
+		s.refresh()
+		return
+	}
+
+	var added []Shortcut
+	var err error
+	if len(changed) > 0 {
+		added, err = readShortcutPaths(s.script, changed)
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.loading = false
+		s.mu.Unlock()
+		log.Printf("增量更新桌面快照失败，回退全量扫描：%v", err)
+		s.refresh()
+		return
+	}
+
+	current = mergeShortcutItems(current, added)
+	sortShortcuts(current)
+	now := time.Now()
+	s.mu.Lock()
+	s.loading = false
+	s.lastLoad = now
+	s.snapshot.UpdatedAt = now.Format(time.RFC3339)
+	s.snapshot.Items = current
+	s.snapshot.Error = ""
+	s.mu.Unlock()
+
+	s.saveShortcutSnapshot()
+}
+
+// saveShortcutSnapshot 串行写缓存，并总是写调用时的最新快照。
+// 避免全量刷新和增量更新同时结束时，旧快照后写覆盖新快照。
+func (s *Server) saveShortcutSnapshot() {
+	s.shortcutSaveMu.Lock()
+	defer s.shortcutSaveMu.Unlock()
+
+	path, err := shortcutCachePath()
+	if err != nil {
+		return
+	}
+	s.mu.RLock()
+	snapshot := s.snapshot
+	s.mu.RUnlock()
+	if err := saveShortcutCache(path, snapshot); err != nil {
+		log.Printf("保存快捷方式缓存失败：%v", err)
+	}
+}
+
+func shortcutPathKey(path string) string {
+	return strings.ToLower(strings.TrimSpace(path))
+}
+
+func removeShortcutByPath(items []Shortcut, path string) []Shortcut {
+	key := shortcutPathKey(path)
+	if key == "" {
+		return items
+	}
+	out := items[:0]
+	for _, item := range items {
+		if shortcutPathKey(item.Path) == key {
 			continue
 		}
-		time.Sleep(5 * time.Second)
+		out = append(out, item)
 	}
+	return out
+}
+
+func shortcutDedupeKey(item Shortcut) string {
+	target := item.URL
+	if target == "" {
+		target = item.Target
+	}
+	if target == "" {
+		target = item.Args
+	}
+	if item.Name == "" && target == "" {
+		return ""
+	}
+	return strings.ToLower(item.Name + "|" + target)
+}
+
+// mergeShortcutItems 合并增量结果：同一路径替换，跨桌面的同名同目标项
+// 保持与 list-shortcuts.ps1 一致的去重行为。
+func mergeShortcutItems(current, added []Shortcut) []Shortcut {
+	out := append([]Shortcut(nil), current...)
+	byPath := make(map[string]int, len(out))
+	seen := make(map[string]bool, len(out))
+	for i := range out {
+		if key := shortcutPathKey(out[i].Path); key != "" {
+			byPath[key] = i
+		}
+		if key := shortcutDedupeKey(out[i]); key != "" {
+			seen[key] = true
+		}
+	}
+	for _, item := range added {
+		pathKey := shortcutPathKey(item.Path)
+		if pathKey != "" {
+			if i, ok := byPath[pathKey]; ok {
+				if oldKey := shortcutDedupeKey(out[i]); oldKey != "" {
+					delete(seen, oldKey)
+				}
+				out[i] = item
+				if newKey := shortcutDedupeKey(item); newKey != "" {
+					seen[newKey] = true
+				}
+				continue
+			}
+		}
+		dedupeKey := shortcutDedupeKey(item)
+		if dedupeKey != "" && seen[dedupeKey] {
+			continue
+		}
+		if pathKey != "" {
+			byPath[pathKey] = len(out)
+		}
+		if dedupeKey != "" {
+			seen[dedupeKey] = true
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func sortShortcuts(items []Shortcut) {
+	sort.SliceStable(items, func(i, j int) bool {
+		fi := items[i].Kind == "folder"
+		fj := items[j].Kind == "folder"
+		if fi != fj {
+			return fi
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
 }
 
 func shortcutCachePath() (string, error) {
@@ -382,16 +624,29 @@ func (s *Server) loadShortcutCache() {
 }
 
 func readShortcuts(script string) ([]Shortcut, error) {
+	return readShortcutsArgs(script)
+}
+
+// readShortcutPaths 只解析指定的桌面路径，供 watcher 增量更新使用。
+func readShortcutPaths(script string, paths []string) ([]Shortcut, error) {
+	args := []string{"-OnlyPath"}
+	args = append(args, paths...)
+	return readShortcutsArgs(script, args...)
+}
+
+func readShortcutsArgs(script string, extraArgs ...string) ([]Shortcut, error) {
 	if runtime.GOOS != "windows" {
 		return []Shortcut{}, errors.New("快捷方式枚举仅支持 Windows")
 	}
 	if script == "" {
 		return []Shortcut{}, errors.New("找不到 list-shortcuts.ps1")
 	}
-	cmd := hideCommand(exec.Command("powershell.exe",
+	args := []string{
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", script,
-	))
+	}
+	args = append(args, extraArgs...)
+	cmd := hideCommand(exec.Command("powershell.exe", args...))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -563,7 +818,7 @@ func (s *Server) handleShortcuts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	need := r.URL.Query().Get("refresh") == "1" || s.lastLoad.IsZero() || time.Since(s.lastLoad) > shortcutsRefreshInterval
+	need := r.URL.Query().Get("refresh") == "1" || s.lastLoad.IsZero()
 	loading := s.loading
 	s.mu.RUnlock()
 	// 关键：这里不再同步刷新。先把手里的快照返回给页面，扫描放到后台；

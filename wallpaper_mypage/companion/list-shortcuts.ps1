@@ -7,7 +7,8 @@
 #>
 param(
   [switch]$Pretty,
-  [switch]$NoIcons
+  [switch]$NoIcons,
+  [string[]]$OnlyPath
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -147,6 +148,13 @@ if ($env:PUBLIC) { Add-DesktopDirectory (Join-Path $env:PUBLIC 'Desktop') '公�
 if ($env:OneDrive) { Add-DesktopDirectory (Join-Path $env:OneDrive 'Desktop') 'OneDrive' }
 if ($env:OneDriveCommercial) { Add-DesktopDirectory (Join-Path $env:OneDriveCommercial 'Desktop') 'OneDrive 工作' }
 
+# watcher 增量模式只处理变化路径；Path 由 companion 以参数传入。
+$onlyPathKeys = @{}
+foreach ($p in @($OnlyPath)) {
+  if (-not $p) { continue }
+  try { $onlyPathKeys[[IO.Path]::GetFullPath($p).ToLowerInvariant()] = $true } catch { }
+}
+
 $items = New-Object System.Collections.ArrayList
 $seenFiles = @{}
 $seenEntries = @{}
@@ -213,7 +221,8 @@ foreach ($dir in $directories) {
     Where-Object {
       $_.Name -ne 'desktop.ini' -and
       -not ($_.Attributes -band [System.IO.FileAttributes]::Hidden) -and
-      -not ($_.Attributes -band [System.IO.FileAttributes]::System)
+      -not ($_.Attributes -band [System.IO.FileAttributes]::System) -and
+      ($onlyPathKeys.Count -eq 0 -or $onlyPathKeys.ContainsKey(([string]$_.FullName).ToLowerInvariant()))
     } |
     ForEach-Object {
       $fullPath = [string]$_.FullName
