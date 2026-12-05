@@ -179,20 +179,22 @@ func (m *mediaStatusService) publish(status MediaStatus) {
 		status.ReadAt = time.Now().UnixMilli()
 	}
 	m.mu.Lock()
+	// 换歌时先清掉上一首的封面；新封面可能在同一 key 下晚几百毫秒才到，
+	// 所以解码不能只看“key 变了”，任何一次带 thumbnail 的行都要接住。
 	if status.ThumbnailKey != m.thumbKey {
 		m.thumbKey = status.ThumbnailKey
 		m.thumb = nil
 		m.thumbType = ""
 		m.thumbVersion = ""
-		if status.Thumbnail != "" {
-			if data, contentType, ok := decodeImageDataURI(status.Thumbnail); ok {
-				sum := sha1.Sum(data)
-				version := hex.EncodeToString(sum[:])[:12]
-				m.thumb = data
-				m.thumbType = contentType
-				m.thumbVersion = version
-				m.putThumbLocked(version, data, contentType)
-			}
+	}
+	if status.Thumbnail != "" {
+		if data, contentType, ok := decodeImageDataURI(status.Thumbnail); ok {
+			sum := sha1.Sum(data)
+			version := hex.EncodeToString(sum[:])[:12]
+			m.thumb = data
+			m.thumbType = contentType
+			m.thumbVersion = version
+			m.putThumbLocked(version, data, contentType)
 		}
 	}
 	status.Thumbnail = ""
@@ -212,13 +214,15 @@ func (m *mediaStatusService) publish(status MediaStatus) {
 		if !hadKey || oldKey != sess.ThumbnailKey {
 			m.sessionKeys[sess.App] = sess.ThumbnailKey
 			delete(m.sessionCovers, sess.App)
-			if sess.Thumbnail != "" {
-				if data, contentType, ok := decodeImageDataURI(sess.Thumbnail); ok {
-					sum := sha1.Sum(data)
-					version := hex.EncodeToString(sum[:])[:12]
-					m.putThumbLocked(version, data, contentType)
-					m.sessionCovers[sess.App] = version
-				}
+		}
+		// 同 app 的新封面常常在换歌后的下一行才出现，key 没变也要解码，
+		// 否则封面会一直空白到下一首。
+		if sess.Thumbnail != "" {
+			if data, contentType, ok := decodeImageDataURI(sess.Thumbnail); ok {
+				sum := sha1.Sum(data)
+				version := hex.EncodeToString(sum[:])[:12]
+				m.putThumbLocked(version, data, contentType)
+				m.sessionCovers[sess.App] = version
 			}
 		}
 		sess.Thumbnail = ""

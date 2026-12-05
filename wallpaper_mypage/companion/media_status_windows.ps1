@@ -35,14 +35,19 @@ function Get-ImageContentType([byte[]]$bytes) {
   return 'image/jpeg'
 }
 
+$sha1 = [System.Security.Cryptography.SHA1]::Create()
+
+# 返回 @{ uri; hash }。hash 用来判断“这张图是不是上一首那张”：
+# SMTC 换歌时标题先到、封面后到，只按标题去重会把旧图挂到新歌头上。
 function Get-ThumbnailDataUri($thumbRef) {
-  if ($null -eq $thumbRef) { return '' }
+  $none = @{ uri = ''; hash = '' }
+  if ($null -eq $thumbRef) { return $none }
   try {
     $stream = Await ($thumbRef.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
     $method = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
       $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1
     } | Select-Object -First 1
-    if ($null -eq $method) { return '' }
+    if ($null -eq $method) { return $none }
     $netStream = $method.Invoke($null, @($stream))
     $memory = New-Object System.IO.MemoryStream
     try {
@@ -52,18 +57,34 @@ function Get-ThumbnailDataUri($thumbRef) {
       $memory.Dispose()
       $netStream.Dispose()
     }
-    if ($null -eq $bytes -or $bytes.Length -eq 0 -or $bytes.Length -gt 2097152) { return '' }
+    if ($null -eq $bytes -or $bytes.Length -eq 0 -or $bytes.Length -gt 2097152) { return $none }
     $contentType = Get-ImageContentType $bytes
-    return 'data:' + $contentType + ';base64,' + [Convert]::ToBase64String($bytes)
+    $hash = ([BitConverter]::ToString($sha1.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()
+    return @{
+      uri = 'data:' + $contentType + ';base64,' + [Convert]::ToBase64String($bytes)
+      hash = $hash
+    }
   } catch {
-    return ''
+    return $none
   }
 }
 
-# 每个应用单独记一次封面，避免多会话轮询时互相覆盖。
-$lastThumbKeys = @{}
-$lastThumbUris = @{}
-$lastThumbAttempts = @{}
+# 每个应用单独记一份“已确认封面”，避免多会话轮询互相覆盖：
+#   artKeys   app -> 已确认封面所属的曲目 key
+#   artHashes app -> 已确认封面的内容哈希
+#   artUris   app -> 已确认封面的 data URI（同专辑切歌时直接复用，不重读流）
+#   artAlbums app -> 已确认封面所属的专辑
+#   artPending app -> @{ key; since; attempt }，换歌后还在等新封面
+$artKeys = @{}
+$artHashes = @{}
+$artUris = @{}
+$artAlbums = @{}
+$artPending = @{}
+# 换歌后封面最多等多久；等不到就接受当前这张，避免一直留白。
+$artSettleSeconds = 6
+# 每次重读封面的最小间隔，别在 250ms 的轮询里反复开流。
+$artRetrySeconds = 0.4
+
 
 while ($true) {
   if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)) { break }
@@ -99,17 +120,46 @@ while ($true) {
 
       $thumbKey = $app + '|' + $title + '|' + $artist + '|' + $album
       $now = [DateTime]::UtcNow
-      $needsThumb = ($thumbKey -ne $lastThumbKeys[$app])
-      if (-not $needsThumb -and [string]::IsNullOrEmpty($lastThumbUris[$app])) {
-        $attempt = $lastThumbAttempts[$app]
-        if ($null -eq $attempt -or ($now - $attempt).TotalSeconds -ge 5) { $needsThumb = $true }
-      }
       $thumbUri = ''
-      if ($needsThumb) {
-        $lastThumbKeys[$app] = $thumbKey
-        $lastThumbAttempts[$app] = $now
-        $thumbUri = Get-ThumbnailDataUri $props.Thumbnail
-        $lastThumbUris[$app] = $thumbUri
+      if ($thumbKey -ne [string]$artKeys[$app]) {
+        if ($artUris[$app] -and $album -eq [string]$artAlbums[$app]) {
+          # 同一张专辑换了曲目：封面本来就一样，直接复用，不用再读流。
+          $artKeys[$app] = $thumbKey
+          $thumbUri = $artUris[$app]
+          $artPending.Remove($app)
+        } else {
+          $pending = $artPending[$app]
+          if ($null -eq $pending -or $pending.key -ne $thumbKey) {
+            $pending = @{ key = $thumbKey; since = $now; attempt = [DateTime]::MinValue }
+            $artPending[$app] = $pending
+          }
+          $waited = ($now - $pending.since).TotalSeconds
+          $attempt = $pending.attempt
+          if ($null -eq $attempt -or ($now - $attempt).TotalSeconds -ge $artRetrySeconds) {
+            $pending.attempt = $now
+            $art = Get-ThumbnailDataUri $props.Thumbnail
+            if (-not [string]::IsNullOrEmpty($art.uri)) {
+              # 内容和上一首完全一样，说明读到的是 SMTC 还没更新的旧封面；
+              # 除非已经等够时间，否则不能把它记到新歌头上。
+              if ($art.hash -ne [string]$artHashes[$app] -or $waited -ge $artSettleSeconds) {
+                $artKeys[$app] = $thumbKey
+                $artHashes[$app] = $art.hash
+                $artUris[$app] = $art.uri
+                $artAlbums[$app] = $album
+                $thumbUri = $art.uri
+                $artPending.Remove($app)
+              }
+            } elseif ($waited -ge $artSettleSeconds) {
+              # 等够了还是没有封面（有些播放器/视频压根没有）：记下来停止重试，
+              # 免得每 400ms 一直去开一次流。
+              $artKeys[$app] = $thumbKey
+              $artHashes[$app] = ''
+              $artUris[$app] = ''
+              $artAlbums[$app] = $album
+              $artPending.Remove($app)
+            }
+          }
+        }
       }
 
       $row = [ordered]@{
@@ -125,14 +175,17 @@ while ($true) {
         thumbnailKey = $thumbKey
         readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
       }
-      if ($needsThumb -and -not [string]::IsNullOrEmpty($thumbUri)) { $row['thumbnail'] = $thumbUri }
+      # 只在确认了新封面时才带上 thumbnail；否则留空，让前端先清掉旧图。
+      if (-not [string]::IsNullOrEmpty($thumbUri)) { $row['thumbnail'] = $thumbUri }
       $sessions += $row
     }
 
     if ($sessions.Count -eq 0) {
-      $lastThumbKeys = @{}
-      $lastThumbUris = @{}
-      $lastThumbAttempts = @{}
+      $artKeys = @{}
+      $artHashes = @{}
+      $artUris = @{}
+      $artAlbums = @{}
+      $artPending = @{}
       Write-Status ([ordered]@{
         ok = $false
         error = 'no media session'
@@ -172,9 +225,11 @@ while ($true) {
     }
   } catch {
     $manager = $null
-    $lastThumbKeys = @{}
-    $lastThumbUris = @{}
-    $lastThumbAttempts = @{}
+    $artKeys = @{}
+    $artHashes = @{}
+    $artUris = @{}
+    $artAlbums = @{}
+    $artPending = @{}
     Write-Status ([ordered]@{
       ok = $false
       error = [string]$_.Exception.Message

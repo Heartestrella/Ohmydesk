@@ -250,13 +250,10 @@
     if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
       window.wallpaperRegisterMediaThumbnailListener((event) => {
         const nextThumbnail = event.thumbnail || '';
-        // companion 已经提供封面时，不要被 WE 的空 thumbnail 事件清掉。
-        if (!(companionMediaActive() && !nextThumbnail && state.media.thumbnail)) {
-          state.media.thumbnail = nextThumbnail;
-        }
+        // companion 增强模式下封面只认 companion：WE 的 thumbnail 事件比换歌
+        // 晚一拍，会在 companion 已经清掉旧图后把上一首的封面塞回来。
+        if (!companionMediaActive()) state.media.thumbnail = nextThumbnail;
         state.media.primaryColor = event.primaryColor || '';
-        const cover = document.getElementById('we-cover');
-        if (cover && state.media.thumbnail) cover.src = state.media.thumbnail;
         if (state.media.primaryColor) {
           root.style.setProperty('--we-media-primary', state.media.primaryColor);
         }
@@ -1008,12 +1005,14 @@
       artist.title = [m.artist || m.album, appLabel].filter(Boolean).join(' · ') || artistText;
     }
     if (cover) {
-      if (m.thumbnail) {
-        cover.src = m.thumbnail;
-        cover.hidden = false;
-      } else {
-        cover.removeAttribute('src');
+      const nextCover = m.thumbnail || '';
+      if (!nextCover) {
+        // 换歌但新封面还没到：先收起旧图，宁可留白也不要挂上一首的封面。
+        if (cover.hasAttribute('src')) cover.removeAttribute('src');
         cover.hidden = true;
+      } else {
+        if (cover.getAttribute('src') !== nextCover) cover.src = nextCover;
+        cover.hidden = false;
       }
     }
     if (fill) {

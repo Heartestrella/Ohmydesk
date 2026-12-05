@@ -160,3 +160,85 @@ func TestMediaStatusThumbnailRoundTrip(t *testing.T) {
 		t.Fatalf("bad cover token status %d", badRec.Code)
 	}
 }
+
+// 换歌后新封面晚到：key 先变（此时没有 thumbnail），下一行同 key 才带图。
+// 之前只在 key 变化的那一行解码，导致迟到的新封面永远被丢掉。
+func TestMediaStatusCoverAcceptsLateThumbnail(t *testing.T) {
+	newImage := []byte{0xFF, 0xD8, 0xFF, 0xE1}
+	service := newMediaStatusService()
+	service.publish(MediaStatus{OK: true, Title: "Next Song", ThumbnailKey: "next|artist|album"})
+	if data, _, _ := service.thumbnail(); len(data) != 0 {
+		t.Fatalf("cover should be cleared while the new one is missing, got %d bytes", len(data))
+	}
+
+	service.publish(MediaStatus{
+		OK:           true,
+		Title:        "Next Song",
+		ThumbnailKey: "next|artist|album",
+		Thumbnail:    "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(newImage),
+	})
+	data, contentType, version := service.thumbnail()
+	if !bytes.Equal(data, newImage) {
+		t.Fatalf("late thumbnail not accepted: %d bytes", len(data))
+	}
+	if contentType != "image/jpeg" || version == "" {
+		t.Fatalf("unexpected cover meta: %q %q", contentType, version)
+	}
+}
+
+// 换歌时不能继续拿上一首的封面充数。
+func TestMediaStatusCoverClearsOnTrackChange(t *testing.T) {
+	oldImage := []byte{0xFF, 0xD8, 0xFF, 0xD9}
+	service := newMediaStatusService()
+	service.publish(MediaStatus{
+		OK:           true,
+		Title:        "Old Song",
+		ThumbnailKey: "old|artist|album",
+		Thumbnail:    "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(oldImage),
+	})
+	if data, _, _ := service.thumbnail(); len(data) == 0 {
+		t.Fatal("expected initial cover")
+	}
+
+	service.publish(MediaStatus{OK: true, Title: "New Song", ThumbnailKey: "new|artist|album"})
+	if data, _, _ := service.thumbnail(); len(data) != 0 {
+		t.Fatalf("stale cover kept after track change: %d bytes", len(data))
+	}
+
+	// 上一首的封面仍在按内容哈希缓存里，页码回退时还能取到。
+	service.publish(MediaStatus{
+		OK:           true,
+		Title:        "Old Song",
+		ThumbnailKey: "old|artist|album",
+		Thumbnail:    "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(oldImage),
+	})
+	if data, _, _ := service.thumbnail(); !bytes.Equal(data, oldImage) {
+		t.Fatalf("cover not restored on going back: %d bytes", len(data))
+	}
+}
+
+// 多会话场景同样要接住同 app 迟到的新封面。
+func TestMediaStatusSessionAcceptsLateCover(t *testing.T) {
+	newImage := []byte{0x89, 0x50, 0x4E, 0x47}
+	service := newMediaStatusService()
+	service.publish(MediaStatus{OK: true, Sessions: []MediaSession{{
+		App: "cloudmusic.exe", Title: "Next", ThumbnailKey: "cloudmusic.exe|Next|A|B",
+	}}})
+	if got := service.coverVersion("cloudmusic.exe"); got != "" {
+		t.Fatalf("session cover should be cleared, got %q", got)
+	}
+
+	service.publish(MediaStatus{OK: true, Sessions: []MediaSession{{
+		App:          "cloudmusic.exe",
+		Title:        "Next",
+		ThumbnailKey: "cloudmusic.exe|Next|A|B",
+		Thumbnail:    "data:image/png;base64," + base64.StdEncoding.EncodeToString(newImage),
+	}}})
+	version := service.coverVersion("cloudmusic.exe")
+	if version == "" {
+		t.Fatal("late session cover not accepted")
+	}
+	if data, _ := service.thumbByVersion(version); !bytes.Equal(data, newImage) {
+		t.Fatalf("unexpected session cover bytes: %d", len(data))
+	}
+}
