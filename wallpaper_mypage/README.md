@@ -30,7 +30,11 @@ node scripts/build-wallpaper.mjs
 - 顶部显示本地服务地址，点「复制地址」复制带 token 的完整 URL；
 - 把地址填到壁纸属性「快捷方式 / 壁纸库助手地址」；
 - 窗口下半部分是「视频转 WebM」：把 MP4 / MOV / MKV 拖进去，或点「选择视频」，自动生成同名 `.webm`；
-- ffmpeg 可放在 companion 同目录、`ffmpeg\` 子目录或 PATH；
+- ffmpeg 查找顺序：companion 同目录 → `ffmpeg\bin` → 系统 PATH → 自动下载的那份；
+- **自动获取**：都没有时，第一次转换会自动从官方构建（BtbN / gyan.dev）下载 ffmpeg 到
+  `%LOCALAPPDATA%\wallpaper_mypage\bin`，校验能运行后追加进用户 PATH（HKCU，不需要管理员）；
+  托盘菜单也有「下载 ffmpeg」。想用国内镜像就设 `MYPAGE_FFMPEG_URL`，
+  想固定校验就设 `MYPAGE_FFMPEG_SHA256`，不想改环境变量就设 `MYPAGE_FFMPEG_NO_PATH=1`；
 - 全部为本机处理，不使用 WebView、CEF 或浏览器。
 
 它只读取桌面/公共桌面/OneDrive 桌面的 `.lnk` / `.url`，不会上传任何数据。

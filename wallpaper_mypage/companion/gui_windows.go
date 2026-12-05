@@ -191,6 +191,7 @@ const idFormatBase = 3000
 const (
 	idTrayOpen = 2001 + iota
 	idTrayCopy
+	idTrayFFmpeg
 	idTrayQuit
 )
 
@@ -303,13 +304,14 @@ type guiState struct {
 }
 
 type companionGUI struct {
-	srv    *Server
-	hwnd   syscall.Handle
-	scale  float64
-	ffmpeg string
-	gpu    GPUInfo
-	format string
-	useGPU bool
+	srv        *Server
+	hwnd       syscall.Handle
+	scale      float64
+	ffmpeg     string
+	gpu        GPUInfo
+	installing bool
+	format     string
+	useGPU     bool
 
 	fontTitle  syscall.Handle
 	fontBody   syscall.Handle
@@ -446,7 +448,7 @@ func (g *companionGUI) updateButtons() {
 		case idChoose:
 			enabled = !st.busy
 		case idConvert:
-			enabled = !st.busy && st.file != "" && g.ffmpeg != ""
+			enabled = !st.busy && !g.installing && st.file != "" && g.ffmpeg != ""
 		case idQHigh, idQMid, idQLow:
 			enabled = !st.busy
 		case idAuto:
@@ -529,6 +531,52 @@ func (g *companionGUI) shortcutCount() int {
 	return len(g.srv.snapshot.Items)
 }
 
+// ensureFFmpeg 在后台下载 ffmpeg；下载完成后自动刷新状态和按钮。
+func (g *companionGUI) ensureFFmpeg() {
+	g.mu.Lock()
+	if g.installing {
+		g.mu.Unlock()
+		return
+	}
+	g.installing = true
+	g.state.status = "正在下载 ffmpeg…"
+	g.state.lastErr = ""
+	g.mu.Unlock()
+	g.updateButtons()
+	pInvalidateRect.Call(uintptr(g.hwnd), 0, 0)
+
+	go func() {
+		path, err := EnsureFFmpeg(context.Background(), func(_ float64, stage string) {
+			if stage == "" {
+				return
+			}
+			g.mu.Lock()
+			g.state.status = stage
+			g.mu.Unlock()
+			pInvalidateRect.Call(uintptr(g.hwnd), 0, 0)
+		})
+		gpu := gpuForFFmpeg(path)
+		g.mu.Lock()
+		g.installing = false
+		auto := g.state.auto
+		hasFile := g.state.file != ""
+		if err != nil {
+			g.state.lastErr = err.Error()
+			g.state.status = "ffmpeg 下载失败"
+		} else {
+			g.ffmpeg = path
+			g.gpu = gpu
+			g.state.status = "ffmpeg 已就绪 · " + path
+		}
+		g.mu.Unlock()
+		g.updateButtons()
+		pInvalidateRect.Call(uintptr(g.hwnd), 0, 0)
+		if err == nil && auto && hasFile {
+			g.startConvert()
+		}
+	}()
+}
+
 func (g *companionGUI) setFile(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" || g.snapshot().busy {
@@ -543,8 +591,12 @@ func (g *companionGUI) setFile(path string) {
 		s.lastErr = ""
 	})
 	g.updateButtons()
-	if st := g.snapshot(); st.auto && g.ffmpeg != "" {
-		g.startConvert()
+	if st := g.snapshot(); st.auto {
+		if g.ffmpeg == "" {
+			g.ensureFFmpeg()
+		} else {
+			g.startConvert()
+		}
 	}
 }
 
@@ -594,7 +646,8 @@ func (g *companionGUI) startConvert() {
 		return
 	}
 	if g.ffmpeg == "" {
-		g.message("找不到 ffmpeg.exe", "请把 ffmpeg.exe 放到 companion 同目录（或 ffmpeg\\bin），再重新打开。", mbOK|mbIconError)
+		// 第一次转换时本机没有 ffmpeg：自动下载一份到用户目录，下载完再转。
+		g.ensureFFmpeg()
 		return
 	}
 	f, ok := FindTargetFormat(g.format)
@@ -760,6 +813,9 @@ func (g *companionGUI) handleCommand(id int) {
 		} else {
 			g.notifyTray("Mypage companion", "复制失败，请打开面板后点「复制地址」。")
 		}
+		return
+	case idTrayFFmpeg:
+		g.ensureFFmpeg()
 		return
 	case idTrayQuit:
 		g.requestExit()
@@ -931,7 +987,10 @@ func (g *companionGUI) paintContent(hdc syscall.Handle, client rect) {
 	g.text(hdc, "格式转换 · 网页插件", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(10), g.sc(280), g.sc(22)), g.fontBody, colText, dtLeft|dtVCenter|dtSingleLine)
 	g.text(hdc, "在壁纸设置 → 插件安装「格式转换」", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(38), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colAccent, dtLeft|dtVCenter|dtSingleLine)
 	g.text(hdc, "安装后把视频 / 音频 / 图片拖进卡片，选择格式并查看进度。", rectOf(int(convert.Left)+g.sc(16), int(convert.Top)+g.sc(58), int(convert.Right-convert.Left)-g.sc(32), g.sc(18)), g.fontSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	ff := "未找到 ffmpeg.exe · 放到 companion 同目录或 PATH 后重启"
+	ff := "未找到 ffmpeg · 首次转换会自动下载到用户目录（约 80MB）"
+	if g.installing {
+		ff = "正在下载 ffmpeg…"
+	}
 	ffColor := colDanger
 	if g.ffmpeg != "" {
 		ff = "后端 · " + g.ffmpeg + "  ·  " + g.gpu.Summary()
@@ -1061,6 +1120,13 @@ func (g *companionGUI) showTrayMenu() {
 	defer pDestroyMenu.Call(menu)
 	pAppendMenuW.Call(menu, mfString, idTrayOpen, u16("打开面板"))
 	pAppendMenuW.Call(menu, mfString, idTrayCopy, u16("复制服务地址"))
+	if g.ffmpeg == "" {
+		label := "下载 ffmpeg（约 80MB）"
+		if g.installing {
+			label = "正在下载 ffmpeg…"
+		}
+		pAppendMenuW.Call(menu, mfString, idTrayFFmpeg, u16(label))
+	}
 	pAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	pAppendMenuW.Call(menu, mfString, idTrayQuit, u16("退出 companion"))
 	var pt point

@@ -451,7 +451,7 @@ func ConvertFile(ctx context.Context, ffmpeg, input, output string, opt ConvertO
 		return fmt.Errorf("没有输入文件")
 	}
 	if ffmpeg == "" {
-		return fmt.Errorf("找不到 ffmpeg，请把 ffmpeg.exe 放到 companion 同目录或加入 PATH")
+		return fmt.Errorf("没有可用的 ffmpeg：自动下载失败，也可以把 ffmpeg.exe 放到 %s", ManagedFFmpegDir())
 	}
 	if st, err := os.Stat(input); err != nil || st.IsDir() {
 		return fmt.Errorf("输入文件不存在：%s", input)

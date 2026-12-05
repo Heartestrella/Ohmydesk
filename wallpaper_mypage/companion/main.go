@@ -443,6 +443,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"mediaStatus": s.mediaStatus != nil,
 		"clipboard":   runtime.GOOS == "windows",
 		"sysinfo":     runtime.GOOS == "windows",
+		"ffmpeg":      FFmpegStatus(),
 	})
 }
 

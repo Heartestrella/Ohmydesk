@@ -23,7 +23,8 @@ const (
 
 var durationRe = regexp.MustCompile(`Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)`)
 
-// FindFFmpeg 先找 companion 同目录和 ffmpeg/bin，再回退 PATH。
+// FindFFmpeg 先找 companion 同目录和 ffmpeg/bin，再回退 PATH，
+// 最后才是 companion 自己下载到用户目录的那份（见 ffmpeg_fetch.go）。
 func FindFFmpeg() string {
 	names := []string{"ffmpeg.exe", "ffmpeg"}
 	if runtime.GOOS != "windows" {
@@ -48,6 +49,11 @@ func FindFFmpeg() string {
 	for _, name := range names {
 		if path, err := exec.LookPath(name); err == nil {
 			return path
+		}
+	}
+	if managed := managedFFmpegPath(); managed != "" {
+		if st, err := os.Stat(managed); err == nil && !st.IsDir() {
+			return managed
 		}
 	}
 	return ""

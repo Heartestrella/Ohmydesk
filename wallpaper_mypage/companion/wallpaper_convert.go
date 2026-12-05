@@ -131,17 +131,22 @@ func (s *Server) cleanupWallpaperConvertJobsLocked() {
 }
 
 func (s *Server) runWallpaperConvertJob(job *convertJob, source, output string) {
-	ffmpeg, gpu := conversionEnvironment()
+	ffmpeg, err := ensureFFmpegForJob(job)
+	if err != nil {
+		job.finish(err)
+		return
+	}
+	gpu := gpuForFFmpeg(ffmpeg)
 	tempOutput := filepath.Join(filepath.Dir(output), "mypage_output.part.webm")
 	_ = os.Remove(tempOutput)
-	job.update(0, "正在转码视频")
-	err := ConvertFile(context.Background(), ffmpeg, source, tempOutput, ConvertOptions{
+	job.update(0.2, "正在转码视频")
+	err = ConvertFile(context.Background(), ffmpeg, source, tempOutput, ConvertOptions{
 		Format: "webm",
 		CRF:    QualityBalanced,
 		UseGPU: true,
 		GPU:    gpu,
 	}, func(p float64, stage string) {
-		job.update(p, stage)
+		job.update(0.2+p*0.8, stage)
 	})
 	if err == nil {
 		if info, statErr := os.Stat(tempOutput); statErr != nil || info.IsDir() || info.Size() <= 0 {

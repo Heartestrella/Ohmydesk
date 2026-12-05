@@ -135,6 +135,24 @@ dist/wallpaper_mypage-0.4.1.zip
 - **类型筛选**：全部 / 应用 / 文件夹 / 文档 / 图片 / 视频 / 音频 / 网页 / 其他，每个筛选项显示数量；全选只选中当前筛选结果，清空清空全部。
 - **输入法**：搜索框在壁纸模式接入 `.wp-safe-text` 代理和屏幕键盘；`compositionstart` / `compositionend` 期间不拿半截拼音过滤。标题重命名在壁纸模式直接使用 contenteditable，配合屏幕键盘的 companion 剪贴板粘贴输入中文。
 
+### 0.5.16 ffmpeg 自动获取
+
+- **查找顺序**：companion 同目录 → `ffmpeg\bin` → cwd → 系统 PATH → 自装目录 `%LOCALAPPDATA%\wallpaper_mypage\bin`。
+- **缺了就下载**：第一次转换（网页插件上传、壁纸库自动转码、GUI 选择文件）发现没有 ffmpeg 时，
+  在后台从官方构建下载（BtbN GitHub Releases，失败则回退 gyan.dev），解压出单个
+  `ffmpeg.exe`，跑一次 `-version` 校验后才启用；下载进度写进转换任务阶段，前端照常显示。
+- **不需要管理员**：只写用户目录，不碰 Program Files。
+- **环境变量**：安装后把 bin 目录追加到**用户 PATH**（`HKCU\Environment`，保持原 REG_SZ /
+  REG_EXPAND_SZ 类型，只追加不去重排序，改之前备份到 `%LOCALAPPDATA%\wallpaper_mypage\path-backup.txt`），
+  同时写入当前进程 PATH。`MYPAGE_FFMPEG_NO_PATH=1` 可只安装不改环境变量。
+- **可控与可换源**：`MYPAGE_FFMPEG_URL` 指定任意 zip 镜像（国内网络建议自建/内网镜像），
+  `MYPAGE_FFMPEG_SHA256` 强制校验压缩包哈希，`MYPAGE_FFMPEG_DIR` 自定义安装目录。
+  下载内容超过 400MB、返回 HTML 登录页、校验不过时都会拒绝落盘。
+- **并发安全**：多个转换任务同时启动只会下载一次，其余排队复用。
+- **GUI**：托盘菜单多一项「下载 ffmpeg（约 80MB）」，转换面板底部显示当前用的是系统 ffmpeg
+  还是自装的那份。
+- **/health** 增加 `ffmpeg` 字段（path / source=system|managed / managed / inPath），网页可以据此提示。
+
 ### 0.5.15 桌面应用标题与图标拖动
 
 - **标题可改**：桌面应用卡片标题支持双击原地重命名，右键菜单也提供“重命名标题”；名称随组件配置保存。

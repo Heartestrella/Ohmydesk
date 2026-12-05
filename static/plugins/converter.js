@@ -176,7 +176,7 @@ export default {
         gpu: ctx.options.gpu !== false,
         labels: {
           dropTitle: '拖入文件，或点击选择',
-          dropHint: '视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理',
+          dropHint: '视频 / 音频 / 图片 · 最大 4 GB · 本机 ffmpeg 处理（首次会自动下载）',
           start: '开始转换',
           reset: '重新选择',
           download: '下载结果',

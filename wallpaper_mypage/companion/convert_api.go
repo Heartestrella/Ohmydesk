@@ -82,18 +82,40 @@ func (j *convertJob) snapshot() map[string]any {
 }
 
 var (
-	convertEnvOnce   sync.Once
+	convertEnvMu     sync.Mutex
 	convertEnvFFmpeg string
 	convertEnvGPU    GPUInfo
 )
 
-// conversionEnvironment 缓存 ffmpeg 与硬件编码探测，避免每次上传都重新探测显卡。
-func conversionEnvironment() (string, GPUInfo) {
-	convertEnvOnce.Do(func() {
-		convertEnvFFmpeg = FindFFmpeg()
-		convertEnvGPU = DetectGPU(convertEnvFFmpeg)
+// gpuForFFmpeg 缓存硬件编码探测，避免每次上传都重新探测显卡。
+// 换了一份 ffmpeg（例如刚自动下载完）会重新探测，不再把空结果缓存到进程结束。
+func gpuForFFmpeg(ffmpeg string) GPUInfo {
+	if ffmpeg == "" {
+		return GPUInfo{}
+	}
+	convertEnvMu.Lock()
+	defer convertEnvMu.Unlock()
+	if convertEnvFFmpeg == ffmpeg {
+		return convertEnvGPU
+	}
+	convertEnvFFmpeg = ffmpeg
+	convertEnvGPU = DetectGPU(ffmpeg)
+	return convertEnvGPU
+}
+
+// ensureFFmpegForJob 保证转换前有 ffmpeg：本机找不到就自动下载一份，
+// 下载进度映射到任务进度的前 20%。
+func ensureFFmpegForJob(job *convertJob) (string, error) {
+	// 下载 80MB 左右，给 20 分钟上限，避免网络卡住时任务永远挂着。
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	ffmpeg, err := EnsureFFmpeg(ctx, func(ratio float64, stage string) {
+		job.update(ratio*0.2, stage)
 	})
-	return convertEnvFFmpeg, convertEnvGPU
+	if err != nil {
+		return "", err
+	}
+	return ffmpeg, nil
 }
 
 func (s *Server) cleanupConvertJobsLocked() {
@@ -213,15 +235,20 @@ func (s *Server) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runConvertJob(job *convertJob, input string, crf int, useGPU bool) {
-	ffmpeg, gpu := conversionEnvironment()
-	job.update(0, "正在启动 ffmpeg")
-	err := ConvertFile(context.Background(), ffmpeg, input, job.Output, ConvertOptions{
+	ffmpeg, err := ensureFFmpegForJob(job)
+	if err != nil {
+		job.finish(err)
+		return
+	}
+	gpu := gpuForFFmpeg(ffmpeg)
+	job.update(0.2, "正在启动 ffmpeg")
+	err = ConvertFile(context.Background(), ffmpeg, input, job.Output, ConvertOptions{
 		Format: job.Format,
 		CRF:    crf,
 		UseGPU: useGPU,
 		GPU:    gpu,
 	}, func(p float64, stage string) {
-		job.update(p, stage)
+		job.update(0.2+p*0.8, stage)
 	})
 	job.finish(err)
 }
