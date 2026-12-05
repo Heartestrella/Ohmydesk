@@ -1740,6 +1740,47 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* 性能监控 · 曲线模式：沿用 Ubuntu 任务管理器的行式历史曲线 */
+.perf-curves {
+  min-width: 0;
+  padding: 7px 9px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.perf-curve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+}
+.perf-curve-head span:last-child {
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+}
+.perf-curves .sys-graph { gap: 4px; }
+.perf-curves .spark-cell { grid-template-columns: 38px minmax(0, 1fr) 60px; gap: 6px; }
+.perf-curves .spark { height: 24px; }
+.perf-curves .spark-axis { padding: 0 60px 0 44px; margin-top: 1px; }
+.perf-curve-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-xs);
+}
+.perf-curve-foot span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.perf-curve-foot span:last-child { text-align: right; }
 .perf-item {
   min-width: 0;
   padding: 8px 9px 7px;

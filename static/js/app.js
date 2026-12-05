@@ -538,6 +538,10 @@
       defaultSize: 'medium',
       defaultTtl: 5,
       fields: [
+        { key: 'display', label: '显示模式', type: 'select', default: 'bars', options: [
+          { value: 'bars', label: '数值条' },
+          { value: 'curves', label: '曲线图（Ubuntu 风格）' },
+        ] },
         { key: 'showCpu', label: '显示 CPU 占用', type: 'switch', default: true },
         { key: 'showMemory', label: '显示内存占用', type: 'switch', default: true },
         { key: 'showDisk', label: '显示系统盘占用', type: 'switch', default: true },
@@ -547,6 +551,7 @@
       ],
       defaultOptions: {
         refresh: 5,
+        display: 'bars',
         showCpu: true,
         showMemory: true,
         showDisk: true,
@@ -644,7 +649,7 @@
       {
         id: 'runtime', type: 'runtime', title: '性能监控', size: 'medium',
         options: {
-          refresh: 5, showCpu: true, showMemory: true, showDisk: true,
+          refresh: 5, display: 'bars', showCpu: true, showMemory: true, showDisk: true,
           showUptime: true, showFps: true,
         },
       },
@@ -5228,10 +5233,10 @@
       </div>`;
   }
 
-  // 迷你曲线：把采样序列压进 200×44 的 viewBox
-  function sparkline(hist, key, max) {
+  // 迷你曲线：把采样序列压进 200×h 的 viewBox
+  function sparkline(hist, key, max, height = 26) {
     const w = 200;
-    const h = 26;
+    const h = Math.max(26, Number(height) || 26);
     const pad = 1;
     const vals = hist.map((s) => Number(key === 'net' ? Number(s.netIn || 0) + Number(s.netOut || 0) : s[key]) || 0);
     const top = Math.max(Number(max) || 100, 1);
@@ -6392,11 +6397,123 @@
       </div>`;
   }
 
+  const runtimeHistories = new Map();
+  const RUNTIME_HISTORY_LIMIT = 120;
+  const RUNTIME_SAMPLE_INTERVAL = 1;
+
+  function runtimeNumber(value, max = 100) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    return clamp(n, 0, max);
+  }
+
+  // 只在采样时记录，不依赖渲染次数；数值条模式也保留历史，
+  // 用户切到曲线图时不会从空白开始。
+  function recordRuntimeSample(w, d, has) {
+    const key = String(w?.id || 'runtime');
+    const now = Math.floor(Date.now() / 1000);
+    const fps = runtimeNumber(d?.fps, 1000);
+    const sample = {
+      t: now,
+      cpu: has ? runtimeNumber(d?.cpuPercent, 100) : null,
+      mem: has ? runtimeNumber(d?.memPercent, 100) : null,
+      disk: has ? runtimeNumber(d?.diskPercent, 100) : null,
+      fps: fps && fps > 0 ? fps : null,
+    };
+    let hist = runtimeHistories.get(key);
+    if (!hist) {
+      hist = [];
+      runtimeHistories.set(key, hist);
+    }
+    const last = hist[hist.length - 1];
+    // 壁纸宿主会以约 0.45s 的频率推送 sysinfo；这里按秒取样，
+    // 既避免曲线在 2 分钟内被同一秒的重复采样撑满，也保证时间轴连续。
+    if (last && now - last.t < RUNTIME_SAMPLE_INTERVAL) {
+      sample.t = last.t;
+      hist[hist.length - 1] = sample;
+    } else {
+      hist.push(sample);
+    }
+    if (hist.length > RUNTIME_HISTORY_LIMIT) hist.splice(0, hist.length - RUNTIME_HISTORY_LIMIT);
+    return hist;
+  }
+
+  function renderRuntimeCurves(d, w, hist, refresh) {
+    const o = w?.options || {};
+    const has = Boolean(d && d.supported);
+    const show = (key) => o[key] !== false;
+    const rows = [];
+
+    if (show('showCpu') && has) {
+      rows.push({
+        name: 'CPU', key: 'cpu', text: `${Number(d.cpuPercent || 0).toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-1)',
+      });
+    }
+    if (show('showMemory') && has) {
+      rows.push({
+        name: '内存', key: 'mem', text: `${Number(d.memPercent || 0).toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-2)',
+      });
+    }
+    if (show('showDisk') && has) {
+      rows.push({
+        name: '磁盘', key: 'disk', text: `${Number(d.diskPercent || 0).toFixed(1)}%`,
+        max: 100, color: 'var(--color-chart-3)',
+      });
+    }
+    const fps = runtimeNumber(d?.fps, 1000);
+    if (show('showFps') && fps && fps > 0) {
+      const peak = Math.max(60, ...hist.map((s) => Number(s.fps) || 0));
+      rows.push({
+        name: 'FPS', key: 'fps', text: `${Math.round(fps)} FPS`,
+        max: Math.ceil(peak / 30) * 30, color: 'var(--color-chart-6)',
+      });
+    }
+
+    if (!rows.length) {
+      return has
+        ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
+        : '<div class="empty">companion 未连接；请先启动壁纸助手</div>';
+    }
+
+    const foot = [];
+    if (show('showUptime') && has) foot.push(`运行 ${fmtUptime(d.uptimeSeconds)}`);
+    if (!has && fps) foot.push('companion 未连接，仅显示帧率');
+    if (d?.note) foot.push(d.note);
+    const footHtml = foot.length
+      ? `<div class="perf-curve-foot"><span>${esc(foot[0])}</span><span>${esc(foot.slice(1).join(' · ') || `每 ${refresh}s 刷新`)}</span></div>`
+      : '';
+
+    return `
+      <div class="perf-curves">
+        <div class="perf-curve-head"><span>实时曲线</span><span>${hist.length} 点</span></div>
+        <div class="sys-graph">
+          ${rows.map((row) => `
+            <div class="spark-cell" style="--spark:${row.color}">
+              <span class="spark-name">${row.name}</span>
+              ${sparkline(hist, row.key, row.max, 28)}
+              <span class="spark-val">${esc(row.text)}</span>
+            </div>`).join('')}
+        </div>
+        <div class="spark-axis"><span>${esc(spanLabel(hist))}</span><span>现在</span></div>
+        ${footHtml}
+      </div>`;
+  }
+
   function renderRuntime(d, w) {
     const o = w?.options || {};
     const has = Boolean(d && d.supported);
     const pct = (v) => clamp(Number(v) || 0, 0, 100);
     const show = (key) => o[key] !== false;
+    const refresh = clamp(Number(o.refresh) || 5, 5, 3600);
+    const hist = recordRuntimeSample(w, d, has);
+
+    if (o.display === 'curves') {
+      return renderRuntimeCurves(d, w, hist, refresh);
+    }
+
     const items = [];
 
     if (show('showCpu')) {
@@ -6443,7 +6560,6 @@
     }
 
     if (!items.length) return '<div class="empty">在组件设置里开启至少一项性能指标</div>';
-    const refresh = clamp(Number(o.refresh) || 5, 5, 3600);
     return `
       <div class="perf-grid">${items.join('')}</div>
       <div class="data-foot"><span>${esc(d?.note || '')}</span><span>每 ${refresh}s 刷新</span></div>`;
