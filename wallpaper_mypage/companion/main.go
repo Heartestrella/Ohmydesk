@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-const version = "0.5.21"
+const version = "0.5.22"
 
 type Shortcut struct {
 	ID         string `json:"id"`
