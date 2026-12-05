@@ -178,6 +178,10 @@ function main() {
   // 把壁纸桥接脚本注入到静态主页，保持原主页代码不动。
   const indexPath = path.join(projectDir, 'index.html');
   let html = fs.readFileSync(indexPath, 'utf8');
+  // 所有静态资源的 ?v= 必须跟随这次的版本号。否则 Wallpaper Engine 的 CEF
+  // 会继续用旧 URL 命中缓存，磁盘上的 wallpaper-bridge.js 已经更新，页面
+  // 实际跑的还是上一版脚本。
+  html = html.replace(/\?v=[^"']+/g, `?v=${version}`);
   if (!html.includes('wallpaper.css')) {
     html = html.replace('</head>', `  <link rel="stylesheet" href="./wallpaper.css?v=${version}">\n</head>`);
   }

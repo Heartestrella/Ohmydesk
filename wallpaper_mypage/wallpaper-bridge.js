@@ -63,6 +63,10 @@
       artist: '',
       album: '',
       thumbnail: '',
+      // companion 的封面 URL 带内容哈希 v=；换歌时如果 v 没变，
+      // 说明拿到的还是上一首的图，先隐藏并等新哈希，避免旧封面永久滞留。
+      coverVersion: '',
+      coverBlockedVersion: '',
       state: -1,
       position: 0,
       positionAt: 0,
@@ -252,7 +256,11 @@
         const nextThumbnail = event.thumbnail || '';
         // companion 增强模式下封面只认 companion：WE 的 thumbnail 事件比换歌
         // 晚一拍，会在 companion 已经清掉旧图后把上一首的封面塞回来。
-        if (!companionMediaActive()) state.media.thumbnail = nextThumbnail;
+        if (!companionMediaActive()) {
+          state.media.thumbnail = nextThumbnail;
+          state.media.coverVersion = mediaCoverVersion(nextThumbnail);
+          state.media.coverBlockedVersion = '';
+        }
         state.media.primaryColor = event.primaryColor || '';
         if (state.media.primaryColor) {
           root.style.setProperty('--we-media-primary', state.media.primaryColor);
@@ -418,6 +426,8 @@
     m.artist = '';
     m.album = '';
     m.thumbnail = '';
+    m.coverVersion = '';
+    m.coverBlockedVersion = '';
     m.state = playback.stopped;
     m.position = 0;
     m.positionAt = performance.now();
@@ -455,6 +465,8 @@
       : `「${self}」`;
     m.album = '';
     m.thumbnail = '';
+    m.coverVersion = '';
+    m.coverBlockedVersion = '';
     m.state = playbackConstants().stopped;
     m.position = 0;
     m.positionAt = performance.now();
@@ -477,6 +489,19 @@
     state.lyrics.source = '';
     state.lyrics.duration = 0;
     renderNowPlaying();
+  }
+
+  // companion 的封面地址形如 /media/cover?token=...&v=<内容哈希>。
+  // 用 v 判断封面是否真的换了；没有 v 时退回完整 URL，避免误判。
+  function mediaCoverVersion(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    try {
+      const parsed = new URL(value, window.location.href);
+      return parsed.searchParams.get('v') || value;
+    } catch (error) {
+      return value;
+    }
   }
 
   function applyCompanionMedia(data) {
@@ -520,12 +545,26 @@
     const previousState = m.state;
     const previousPosition = getPlaybackPosition();
     const titleChanged = nextTitle !== m.title || nextArtist !== m.artist;
+    const previousCoverVersion = m.coverVersion || m.coverBlockedVersion || mediaCoverVersion(m.thumbnail);
+    const nextCoverVersion = mediaCoverVersion(nextThumbnail);
+    const sameAlbum = Boolean(nextAlbum) && nextAlbum === m.album;
 
     if (titleChanged) {
+      let acceptThumbnail = Boolean(nextThumbnail);
+      if (acceptThumbnail && nextCoverVersion && previousCoverVersion
+        && nextCoverVersion === previousCoverVersion && !sameAlbum) {
+        // 新歌标题已到、封面哈希却没变：这是上一首的旧图，先隐藏。
+        // 不记住这个哈希的话，下一轮轮询会把同一个旧 URL 又塞回来。
+        acceptThumbnail = false;
+        m.coverBlockedVersion = nextCoverVersion;
+      } else {
+        m.coverBlockedVersion = '';
+      }
       m.title = nextTitle;
       m.artist = nextArtist;
       m.album = nextAlbum;
-      m.thumbnail = nextThumbnail;
+      m.thumbnail = acceptThumbnail ? nextThumbnail : '';
+      m.coverVersion = acceptThumbnail ? nextCoverVersion : '';
       m.primaryColor = '';
       m.position = incoming;
       m.positionAt = now;
@@ -535,7 +574,17 @@
     } else {
       m.album = nextAlbum;
       m.duration = duration;
-      if (nextThumbnail) m.thumbnail = nextThumbnail;
+      if (nextThumbnail) {
+        if (nextCoverVersion && m.coverBlockedVersion && nextCoverVersion === m.coverBlockedVersion) {
+          // companion 还在返回换歌前那张图，继续保持占位，等 v 变化。
+          m.thumbnail = '';
+          m.coverVersion = '';
+        } else {
+          m.thumbnail = nextThumbnail;
+          m.coverVersion = nextCoverVersion;
+          m.coverBlockedVersion = '';
+        }
+      }
       m.state = nextState;
       if (hasTimeline) m.timelineKnown = true;
       else m.timelineKnown = false;

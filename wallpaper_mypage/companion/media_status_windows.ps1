@@ -80,10 +80,13 @@ $artHashes = @{}
 $artUris = @{}
 $artAlbums = @{}
 $artPending = @{}
-# 换歌后封面最多等多久；等不到就接受当前这张，避免一直留白。
+# 换歌后封面最多等多久；等不到就接受“没有封面”，但不能接受上一首的旧图。
 $artSettleSeconds = 6
 # 每次重读封面的最小间隔，别在 250ms 的轮询里反复开流。
 $artRetrySeconds = 0.4
+# 超过等待时间仍只读到旧图时放慢重试，继续等播放器刷新封面；
+# 绝不能把旧图记到新歌头上，否则封面会永久停在换歌前那一张。
+$artStaleRetrySeconds = 2
 
 
 while ($true) {
@@ -122,7 +125,10 @@ while ($true) {
       $now = [DateTime]::UtcNow
       $thumbUri = ''
       if ($thumbKey -ne [string]$artKeys[$app]) {
-        if ($artUris[$app] -and $album -eq [string]$artAlbums[$app]) {
+        # 只有“专辑名非空且确实相同”才能复用旧封面。网易云等播放器的
+        # SMTC AlbumTitle 经常为空，空字符串也会等于上一首的空专辑，
+        # 旧逻辑因此把第一张封面永久贴到后面每一首歌上。
+        if ($artUris[$app] -and -not [string]::IsNullOrEmpty($album) -and $album -eq [string]$artAlbums[$app]) {
           # 同一张专辑换了曲目：封面本来就一样，直接复用，不用再读流。
           $artKeys[$app] = $thumbKey
           $thumbUri = $artUris[$app]
@@ -135,13 +141,17 @@ while ($true) {
           }
           $waited = ($now - $pending.since).TotalSeconds
           $attempt = $pending.attempt
-          if ($null -eq $attempt -or ($now - $attempt).TotalSeconds -ge $artRetrySeconds) {
+          $retrySeconds = $artRetrySeconds
+          if ($waited -ge $artSettleSeconds) { $retrySeconds = $artStaleRetrySeconds }
+          if ($null -eq $attempt -or ($now - $attempt).TotalSeconds -ge $retrySeconds) {
             $pending.attempt = $now
             $art = Get-ThumbnailDataUri $props.Thumbnail
             if (-not [string]::IsNullOrEmpty($art.uri)) {
-              # 内容和上一首完全一样，说明读到的是 SMTC 还没更新的旧封面；
-              # 除非已经等够时间，否则不能把它记到新歌头上。
-              if ($art.hash -ne [string]$artHashes[$app] -or $waited -ge $artSettleSeconds) {
+              # 内容和上一首完全一样，说明读到的是 SMTC 还没更新的旧封面。
+              # 这里不能因为“等够了”就收下旧图：宁可先留白，继续等播放器
+              # 刷新，也不能让封面永久停留在上一首。
+              $sameAlbumCover = (-not [string]::IsNullOrEmpty($album)) -and ($album -eq [string]$artAlbums[$app])
+              if ($art.hash -ne [string]$artHashes[$app] -or $sameAlbumCover) {
                 $artKeys[$app] = $thumbKey
                 $artHashes[$app] = $art.hash
                 $artUris[$app] = $art.uri
