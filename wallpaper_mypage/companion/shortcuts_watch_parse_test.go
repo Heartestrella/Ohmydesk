@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"path/filepath"
 	"testing"
 	"unicode/utf16"
 )
@@ -32,10 +33,10 @@ func TestParseShortcutNotifications(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d changes, want 2: %#v", len(got), got)
 	}
-	if got[0].path != "/desktop/New App.lnk" || got[0].removed {
+	if got[0].path != filepath.Join("/desktop", "New App.lnk") || got[0].removed {
 		t.Fatalf("unexpected add change: %#v", got[0])
 	}
-	if got[1].path != "/desktop/Old App.lnk" || !got[1].removed {
+	if got[1].path != filepath.Join("/desktop", "Old App.lnk") || !got[1].removed {
 		t.Fatalf("unexpected remove change: %#v", got[1])
 	}
 }
