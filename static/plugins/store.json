@@ -5,7 +5,7 @@
   "plugins": [
     {
       "id": "arknights",
-      "name": "明日方舟理智",
+      "name": "明日方舟",
       "description": "森空岛凭证查询理智与恢复时间，卡片内一键签到并展示签到天数等账号信息",
       "icon": "◈",
       "size": "medium",
@@ -15,7 +15,7 @@
         "role": "",
         "showMeta": true
       },
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",

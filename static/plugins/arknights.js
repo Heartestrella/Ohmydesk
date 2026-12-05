@@ -2,8 +2,8 @@
 export const manifest = {
   "schema": 1,
   "id": "arknights",
-  "name": "明日方舟理智",
-  "version": "1.2.0",
+  "name": "明日方舟",
+  "version": "1.2.1",
   "author": "wallpaper_mypage",
   "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
   "tags": [
@@ -673,7 +673,7 @@ function renderCard(result, options) {
 
 export default {
   id: 'arknights',
-  name: '明日方舟理智',
+  name: '明日方舟',
   settings: manifest.settings,
   settingsHtml: manifest.settingsHtml,
 
