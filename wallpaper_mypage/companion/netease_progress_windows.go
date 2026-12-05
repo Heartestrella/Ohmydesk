@@ -164,14 +164,16 @@ func (n *neteaseProgress) loop() {
 	}
 }
 
-// apply overlays the memory timeline onto an SMTC snapshot only when the
-// current SMTC source is NetEase Cloud Music. Metadata and controls remain
-// SMTC-owned; this only replaces the empty timeline that NetEase exposes.
+// apply overlays the memory timeline onto an SMTC snapshot. Metadata and
+// controls remain SMTC-owned; this only replaces the empty timeline that
+// NetEase exposes. The system's "current" session is often a launcher or
+// browser, so the timeline must also be written into every NetEase session;
+// the page may be pinned to NetEase even when it is not the current session.
 func (n *neteaseProgress) apply(status *MediaStatus) {
 	if n == nil || status == nil {
 		return
 	}
-	if !strings.Contains(strings.ToLower(status.Source), "cloudmusic") {
+	if !neteaseApp(status.Source) && !neteaseSessions(status.Sessions) {
 		return
 	}
 	n.mu.RLock()
@@ -189,8 +191,30 @@ func (n *neteaseProgress) apply(status *MediaStatus) {
 	if position > duration {
 		position = duration
 	}
-	status.Position = position
-	status.Duration = duration
+	if neteaseApp(status.Source) {
+		status.Position = position
+		status.Duration = duration
+	}
+	for i := range status.Sessions {
+		if !neteaseApp(status.Sessions[i].App) {
+			continue
+		}
+		status.Sessions[i].Position = position
+		status.Sessions[i].Duration = duration
+	}
+}
+
+func neteaseApp(app string) bool {
+	return strings.Contains(strings.ToLower(app), "cloudmusic")
+}
+
+func neteaseSessions(sessions []MediaSession) bool {
+	for i := range sessions {
+		if neteaseApp(sessions[i].App) {
+			return true
+		}
+	}
+	return false
 }
 
 func attachNeteaseProgress() (*neteaseProgressReader, error) {
