@@ -3,7 +3,7 @@ export const manifest = {
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "wallpaper_mypage",
   "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
   "tags": [
@@ -480,15 +480,23 @@ function fmtDuration(seconds) {
   return `${secs} 秒`;
 }
 
-function emptyView(message, hint = '') {
+function emptyView(message, hint = '', detail = '') {
+  // 失败时把原因直接放在卡片里：hint 是小字，出了凭证问题根本看不清。
+  const values = [
+    { label: '当前理智', value: '—' },
+    { label: '状态', value: message },
+  ];
+  if (detail) values.push({ label: '原因', value: detail });
   return {
     view: 'kv',
-    values: [
-      { label: '当前理智', value: '—' },
-      { label: '状态', value: message },
-    ],
+    values,
     hint,
   };
+}
+
+// 上游把“凭证过期/无权限”都塞在 message 里，这里统一识别，给一句能落地的提示。
+function looksLikeAuthError(text) {
+  return /401|403|cred|token|登录|凭证|失效|过期|未授权|unauthorized/i.test(String(text || ''));
 }
 
 function cleanError(err) {
@@ -700,7 +708,12 @@ export default {
     } catch (err) {
       directError = err;
       if (!shouldFallback(err)) {
-        return emptyView('查询失败', cleanError(err));
+        const reason = cleanError(err);
+        return emptyView(
+          '查询失败',
+          looksLikeAuthError(reason) ? '凭证可能已过期：重新从 www.skland.com 复制 cred/token' : '',
+          reason,
+        );
       }
     }
 
@@ -708,11 +721,15 @@ export default {
       try {
         result = await queryCompanion(ctx, credential, roleHint, action);
       } catch (err) {
+        const reason = cleanError(err);
         return emptyView(
           '查询失败',
-          directError && directError.code === 'DIRECT_UNAVAILABLE'
-            ? `ACCOUNT_TOKEN 需要本机 companion；或改填 {"cred":"...","token":"..."} 直连。${cleanError(err)}`
-            : cleanError(err),
+          looksLikeAuthError(reason)
+            ? '凭证可能已过期：重新从 www.skland.com 复制 cred/token；只填 ACCOUNT_TOKEN 时需要 companion 在跑'
+            : (directError && directError.code === 'DIRECT_UNAVAILABLE'
+              ? 'ACCOUNT_TOKEN 需要本机 companion；或改填 {"cred":"...","token":"..."} 直连。'
+              : ''),
+          reason,
         );
       }
     }
