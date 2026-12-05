@@ -3,7 +3,7 @@ export const manifest = {
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟理智",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "wallpaper_mypage",
   "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
   "tags": [
@@ -266,6 +266,7 @@ function readAttendance(payload) {
   return {
     total: Number.isFinite(total) && total > 0 ? total : stamps.length,
     today: stamps.some((stamp) => dayIndex(stamp) === dayIndex(serverNow)),
+    records: stamps,
   };
 }
 
@@ -463,50 +464,6 @@ async function queryCompanion(ctx, credential, roleHint, action = '') {
   return payload;
 }
 
-const STATUS_LABELS = {
-  mainStageProgress: '主线进度',
-  charCount: '干员数',
-  registerTs: '注册时间',
-  lastOnlineTs: '上次在线',
-  secretary: '助理',
-  serverName: '服务器名称',
-};
-const STATUS_TIME_KEYS = new Set(['registerTs', 'lastOnlineTs']);
-
-function fmtStamp(value) {
-  const stamp = normalizeUnix(value);
-  if (!stamp) return String(value);
-  const date = new Date(stamp * 1000);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-// extraRows 把 status 里认识的字段翻译成中文；森空岛的字段名还没全验证，
-// 所以未知的标量值按原名兜底展示，宁可露出原字段也不整段消失。
-function extraRows(status) {
-  if (!status || typeof status !== 'object') return [];
-  const rows = [];
-  const used = new Set();
-  Object.keys(STATUS_LABELS).forEach((key) => {
-    if (!Object.prototype.hasOwnProperty.call(status, key)) return;
-    const value = status[key];
-    if (value === null || value === '' || typeof value === 'object') return;
-    used.add(key);
-    rows.push({
-      label: STATUS_LABELS[key],
-      value: STATUS_TIME_KEYS.has(key) ? fmtStamp(value) : String(value),
-    });
-  });
-  const handled = new Set(['ap', 'avatar', 'charInfo', 'name', 'level', 'server', 'channel', 'uid']);
-  Object.keys(status).forEach((key) => {
-    if (used.has(key) || handled.has(key) || rows.length >= 8) return;
-    const value = status[key];
-    if (typeof value === 'number' || (typeof value === 'string' && value.trim())) {
-      rows.push({ label: key, value: String(value) });
-    }
-  });
-  return rows;
-}
-
 function fmtDuration(seconds) {
   let total = Math.max(0, Math.ceil(toNumber(seconds)));
   if (total <= 0) return '已回满';
@@ -546,6 +503,172 @@ function shouldFallback(err) {
     || err.code === 'NO_WEBCRYPTO'
     || /CORS|网络|Failed to fetch|fetch failed|WebCrypto/i.test(String(err.message || ''))
   );
+}
+
+function escapeHtml(value) {
+  return String(value === undefined || value === null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtDay(stamp) {
+  const seconds = normalizeUnix(stamp);
+  if (!seconds) return '';
+  const date = new Date(seconds * 1000);
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${mm}-${dd}`;
+}
+
+// 与 companion 一致，按东八区切“天”，避免宿主机时区把签到日历算错。
+function dayIndex(stamp) {
+  return Math.floor((stamp + 8 * 3600) / 86400);
+}
+
+function statCell(label, value) {
+  return `
+    <div style="padding:7px 9px;border-radius:8px;background:var(--color-surface);min-width:0">
+      <div style="font-size:10px;line-height:1.3;color:var(--color-foreground-subtlest);white-space:nowrap;overflow:hidden">${escapeHtml(label)}</div>
+      <div style="margin-top:1px;font-size:15px;line-height:1.25;font-weight:600;color:var(--color-foreground);white-space:nowrap;overflow:hidden">${escapeHtml(value)}</div>
+    </div>`;
+}
+
+function signDots(attendance, serverNow) {
+  if (!attendance) return '';
+  const today = dayIndex(serverNow);
+  const marks = new Set(
+    (Array.isArray(attendance.records) ? attendance.records : [])
+      .map((stamp) => normalizeUnix(stamp))
+      .filter((stamp) => stamp > 0)
+      .map(dayIndex),
+  );
+  if (!marks.size && attendance.today) marks.add(today);
+  const dots = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const index = today - offset;
+    const on = marks.has(index);
+    dots.push(`<span style="width:7px;height:7px;border-radius:999px;${
+      on
+        ? 'background:var(--color-foreground);opacity:.82'
+        : 'background:transparent;box-shadow:inset 0 0 0 1px var(--color-border)'
+    }"></span>`);
+  }
+  return `<div style="display:flex;align-items:center;gap:4px">${dots.join('')}</div>`;
+}
+
+function renderCard(result, options) {
+  const ap = result.ap || {};
+  const max = Math.max(0, Math.floor(toNumber(ap.max)));
+  const current = Math.max(0, toNumber(ap.current));
+  const last = normalizeUnix(ap.lastApAddTime);
+  const serverNow = normalizeUnix(result.serverTs) || Math.floor(Date.now() / 1000);
+  const elapsed = last > 0 ? Math.max(0, serverNow - last) : 0;
+  let projected = current + elapsed / RECOVERY_SECONDS;
+  projected = max > 0 ? Math.min(max, projected) : Math.max(current, projected);
+
+  const complete = normalizeUnix(ap.completeRecoveryTime);
+  const fullIn = complete > serverNow
+    ? complete - serverNow
+    : (max > 0 ? Math.max(0, (max - projected) * RECOVERY_SECONDS) : 0);
+  const sinceLast = last > 0 ? Math.max(0, serverNow - last) : 0;
+  const nextIn = max > 0 && projected >= max
+    ? 0
+    : (last > 0 ? Math.max(0, RECOVERY_SECONDS - (sinceLast % RECOVERY_SECONDS)) : 0);
+  const isFull = max > 0 && projected >= max;
+
+  const role = result.role || {};
+  const status = result.status || {};
+  const attendance = result.attendance || null;
+  const signedToday = !!(attendance && attendance.today);
+  const shown = Math.floor(projected + 1e-7);
+  const percent = max > 0 ? Math.max(0, Math.min(100, (projected / max) * 100)) : 0;
+
+  const roleName = escapeHtml(role.name || '博士');
+  const level = Number(role.level) || 0;
+  const serverName = escapeHtml(role.server || role.channel || '');
+
+  const stats = [
+    ['干员', status.charCnt],
+    ['皮肤', status.skinCnt],
+    ['家具', status.furnitureCnt],
+    ['主线', status.mainStageProgress],
+  ].filter(([, value]) => (typeof value === 'number' && Number.isFinite(value))
+    || (typeof value === 'string' && value.trim() !== ''))
+    .map(([label, value]) => [label, String(value)]);
+  const columns = Math.min(4, Math.max(3, stats.length));
+
+  const meta = [];
+  if (status.registerTs) meta.push(`注册 ${escapeHtml(fmtDay(status.registerTs))}`);
+  if (status.lastOnlineTs) meta.push(`上次在线 ${escapeHtml(fmtDay(status.lastOnlineTs))}`);
+
+  const html = `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+      <div style="min-width:0">
+        <div style="font-size:11px;letter-spacing:.06em;color:var(--color-foreground-subtlest)">理智</div>
+        <div style="display:flex;align-items:baseline;gap:5px;margin-top:1px">
+          <span style="font-size:32px;line-height:1;font-weight:650;letter-spacing:-.02em;color:var(--color-foreground)">${shown}</span>
+          <span style="font-size:12px;color:var(--color-foreground-subtle)">/ ${max > 0 ? max : '?'}</span>
+        </div>
+      </div>
+      <div style="text-align:right;min-width:0">
+        <div style="font-size:12px;line-height:1.4;color:var(--color-foreground);white-space:nowrap;overflow:hidden">${roleName}${level ? ` · Lv.${level}` : ''}</div>
+        ${serverName ? `<div style="margin-top:3px;display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;background:var(--color-surface);font-size:10px;color:var(--color-foreground-subtle)">${serverName}</div>` : ''}
+      </div>
+    </div>
+
+    <div style="margin-top:10px;height:5px;border-radius:999px;background:var(--color-surface);overflow:hidden">
+      <div style="width:${percent.toFixed(2)}%;height:5px;border-radius:999px;background:var(--color-foreground);opacity:.62"></div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px;font-size:11px;color:var(--color-foreground-subtlest)">
+      ${isFull
+        ? '<span>理智已回满</span><span>无需等待</span>'
+        : `<span>下一点　<b style="color:var(--color-foreground-subtle);font-weight:500">${last > 0 ? escapeHtml(fmtDuration(nextIn)) : '—'}</b></span>
+           <span>完全恢复　<b style="color:var(--color-foreground-subtle);font-weight:500">${max > 0 ? escapeHtml(fmtDuration(fullIn)) : '上限未知'}</b></span>`}
+    </div>
+
+    ${attendance ? `
+    <div style="margin-top:11px;padding-top:9px;border-top:1px solid var(--color-border);display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        ${signDots(attendance, serverNow)}
+        <span style="font-size:11px;color:var(--color-foreground-subtlest)">本月 ${Number(attendance.total) || 0} 天</span>
+      </div>
+      <div style="display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;background:${signedToday ? 'color-mix(in srgb, var(--color-foreground) 8%, transparent)' : 'var(--color-surface)'};font-size:10px;color:${signedToday ? 'var(--color-foreground)' : 'var(--color-foreground-subtle)'}">
+        <span style="width:5px;height:5px;border-radius:999px;background:${signedToday ? 'var(--color-foreground)' : 'var(--color-foreground-subtlest)'};opacity:${signedToday ? '.8' : '.5'}"></span>
+        ${signedToday ? '今日已签到' : '今日未签到'}
+      </div>
+    </div>` : ''}
+
+    ${stats.length ? `
+    <div style="display:grid;grid-template-columns:repeat(${columns},minmax(0,1fr));gap:6px;margin-top:10px">
+      ${stats.map(([label, value]) => statCell(label, value)).join('')}
+    </div>` : ''}
+
+    ${meta.length ? `
+    <div style="margin-top:8px;font-size:10px;line-height:1.5;color:var(--color-foreground-subtlest)">${meta.join('　·　')}</div>` : ''}
+  `;
+
+  const source = result.source === 'skland-direct'
+    ? '森空岛直连'
+    : (result.source === 'skland-legacy' ? '森空岛直连·旧接口' : '森空岛 companion');
+  const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
+  const hintParts = [
+    source,
+    `更新 ${updated.toLocaleTimeString('zh-CN', { hour12: false })}`,
+  ];
+  if (result.signMessage) hintParts.push(result.signMessage);
+  if (result.note) hintParts.push(result.note);
+
+  return {
+    view: 'html',
+    html,
+    hint: hintParts.join(' · '),
+    actions: signedToday ? [] : [{ key: 'sign', label: '一键签到', kind: 'primary' }],
+    updatedAt: Math.floor(Date.now() / 1000),
+  };
 }
 
 export default {
@@ -594,74 +717,7 @@ export default {
       }
     }
 
-    const ap = result.ap || {};
-    const max = Math.max(0, Math.floor(toNumber(ap.max)));
-    const current = Math.max(0, toNumber(ap.current));
-    const last = normalizeUnix(ap.lastApAddTime);
-    const serverNow = normalizeUnix(result.serverTs) || Math.floor(Date.now() / 1000);
-    const elapsed = last > 0 ? Math.max(0, serverNow - last) : 0;
-    let projected = current + elapsed / RECOVERY_SECONDS;
-    if (max > 0) projected = Math.min(max, projected);
-    else projected = Math.max(current, projected);
-
-    const complete = normalizeUnix(ap.completeRecoveryTime);
-    const fullIn = complete > serverNow
-      ? complete - serverNow
-      : (max > 0 ? Math.max(0, (max - projected) * RECOVERY_SECONDS) : 0);
-    const sinceLast = last > 0 ? Math.max(0, serverNow - last) : 0;
-    const nextIn = max > 0 && projected >= max
-      ? 0
-      : (last > 0 ? Math.max(0, RECOVERY_SECONDS - (sinceLast % RECOVERY_SECONDS)) : 0);
-
-    const role = result.role || {};
-    const values = [
-      {
-        label: '当前理智',
-        value: String(Math.floor(projected + 1e-7)),
-        unit: max > 0 ? `/ ${max}` : '',
-      },
-      {
-        label: '下一点恢复',
-        value: max > 0 && projected >= max ? '已回满' : (last > 0 ? fmtDuration(nextIn) : '—'),
-      },
-      {
-        label: '完全恢复',
-        value: max > 0 && projected >= max ? '已回满' : (max > 0 ? fmtDuration(fullIn) : '上限未知'),
-      },
-    ];
-    if (options.showMeta !== false) {
-      values.push({
-        label: '角色',
-        value: `${role.name || '博士'}${role.level ? ` · Lv.${role.level}` : ''}`,
-      });
-      values.push({ label: '服务器', value: role.server || role.channel || '—' });
-    }
-
-    const attendance = result.attendance;
-    if (attendance) {
-      values.push({ label: '本月签到', value: `${Number(attendance.total) || 0} 天` });
-      values.push({ label: '今日', value: attendance.today ? '已签到' : '未签到' });
-    }
-    values.push(...extraRows(result.status));
-
-    const signedToday = !!(attendance && attendance.today);
-
-    const source = result.source === 'skland-direct'
-      ? '森空岛直连'
-      : (result.source === 'skland-legacy' ? '森空岛直连·旧接口' : '森空岛 companion');
-    const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
-    const hintParts = [
-      source,
-      `更新 ${updated.toLocaleTimeString('zh-CN', { hour12: false })}`,
-    ];
-    if (result.signMessage) hintParts.push(result.signMessage);
-    if (result.note) hintParts.push(result.note);
-    return {
-      view: 'kv',
-      values,
-      hint: hintParts.join(' · '),
-      actions: [{ key: 'sign', label: signedToday ? '今日已签到' : '一键签到' }],
-      updatedAt: Math.floor(Date.now() / 1000),
-    };
+    return renderCard(result, options);
   },
 };
+

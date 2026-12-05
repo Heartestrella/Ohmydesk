@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟理智",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "wallpaper_mypage",
   "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间，凭证只保存在本机",
   "tags": [
