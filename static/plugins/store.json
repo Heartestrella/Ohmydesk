@@ -923,7 +923,7 @@
       "engine": "js",
       "id": "schedule",
       "name": "日程表",
-      "description": "今日 / 本周安排与月历 完成状态写入插件存储 支持每天 / 每周 / 每月重复",
+      "description": "列表与月历双视图，支持每天 / 每周 / 每月重复，完成与顺延状态写入插件存储。",
       "icon": "▣",
       "size": "medium",
       "url": "./plugins/schedule.js",

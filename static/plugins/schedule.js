@@ -299,21 +299,8 @@ function pruneState(state, today) {
 
 /* ---------- 视图 ---------- */
 
-function itemOf(occ, today, hm) {
-  const event = occ.ev;
-  const meta = [dayLabel(occ.date, today), event.time || '全天'];
-  if (event.repeat) meta.push(REPEAT_LABEL[event.repeat]);
-  if (occ.done) meta.push('已完成');
-  else if (isPast(occ, today, hm)) meta.push('已过');
-  return {
-    id: occ.occKey,
-    title: event.title,
-    meta: meta.join(' · '),
-    actions: [
-      { key: 'toggle', label: occ.done ? '撤销' : '完成' },
-      { key: 'snooze', label: '+1 天' },
-    ],
-  };
+function zeroBlock(title, sub) {
+  return `<div class="sc-zero"><div class="sc-zero-i">＋</div><div class="sc-zero-t">${esc(title)}</div><div class="sc-zero-s">${esc(sub)}</div></div>`;
 }
 
 function nextOccurrence(events, state, today, hm) {
@@ -326,54 +313,40 @@ function nextOccurrence(events, state, today, hm) {
   return null;
 }
 
-function short(text, max) {
-  const value = String(text || '');
-  return value.length > max ? `${value.slice(0, max)}…` : value;
+/* 月历格子底部的圆点：最多 4 个，已完成的变淡。 */
+function dotRow(list) {
+  const dots = list.slice(0, 4).map((occ) => `<i class="sc-p${occ.done ? ' is-done' : ''}"></i>`).join('');
+  return `<span class="sc-dm">${dots}</span>`;
 }
 
-function listResult({ options, events, state, today, hm, weekStart, hideDone, started }) {
-  const range = listRangeOf(String(options.range || '7'), today, weekStart);
-  const inRange = buildOccurrences(events, state, range.start, range.end, 62);
-  const todayList = buildOccurrences(events, state, today, today, 62);
-  const week = weekRangeOf(today, weekStart);
-  const weekList = buildOccurrences(events, state, week.start, week.end, 62);
-  const next = nextOccurrence(events, state, today, hm);
-  const values = [
-    { label: '今天', value: `${todayList.filter((o) => !o.done).length} 项` },
-    { label: '本周', value: `${weekList.filter((o) => !o.done).length} 项` },
-    { label: '下一项', value: next ? `${next.ev.time || '全天'} ${short(next.ev.title, 16)}` : '暂无安排' },
-  ];
-  const doneCount = inRange.filter((o) => o.done).length;
-  if (doneCount) values.push({ label: '已完成', value: `${doneCount} 项` });
-
-  const visible = inRange.filter((o) => !hideDone || !o.done);
-  const max = clamp(options.max || 8, 1, 40);
-  const items = visible.slice(0, max).map((occ) => itemOf(occ, today, hm));
-  if (!items.length) {
-    items.push({
-      title: '暂无日程',
-      meta: '组件设置 → 日程 里添加一行，例如 12-31 18:00 跨年聚餐',
-    });
-  } else if (visible.length > items.length) {
-    items.push({
-      title: `还有 ${visible.length - items.length} 项`,
-      meta: '把「列表最多条数」调大，或缩小列表范围',
-    });
-  }
-
-  const actions = [{ key: 'show-month', label: '月历' }];
-  if (doneCount) actions.push({ key: 'clear', label: '清理已完成' });
-  return {
-    view: 'list',
-    values,
-    items,
-    actions,
-    latencyMs: Math.round(performance.now() - started),
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
+function ml(date) {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
-function monthResult({ options, events, state, today, hm, weekStart, hideDone, started }) {
+/* 月历下方的时间线：日期、时间两列对齐，标题占满余下宽度。 */
+function agendaOf(occurrences, today, isCurrent, hm) {
+  const rows = occurrences
+    .filter((occ) => !occ.done && (!isCurrent
+      || occ.date > today
+      || (occ.date === today && (!occ.ev.time || occ.ev.time >= hm))))
+    .slice(0, 3);
+  if (!rows.length) return '';
+  let lastDay = '';
+  const body = rows.map((occ) => {
+    const isToday = occ.date === today;
+    // 同一天的连续几项只在第一行标日期，后面留空对齐。
+    const dayText = occ.date === lastDay ? '' : (isToday ? '今天' : ml(occ.date));
+    lastDay = occ.date;
+    return `<div class="sc-ag-r">
+      <span class="sc-ag-d${isToday && dayText ? ' is-today' : ''}">${esc(dayText)}</span>
+      <span class="sc-ag-t">${esc(occ.ev.time || '全天')}</span>
+      <span class="sc-ag-x">${esc(occ.ev.title)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="sc-ag"><div class="sc-ag-h">${isCurrent ? '接下来' : '本月安排'}</div>${body}</div>`;
+}
+
+function monthResult({ options, events, state, today, hm, weekStart, hideDone }) {
   const ym = state.month || today.slice(0, 7);
   const start = `${ym}-01`;
   const end = monthEndKey(ym);
@@ -384,6 +357,7 @@ function monthResult({ options, events, state, today, hm, weekStart, hideDone, s
     byDay.get(occ.date).push(occ);
   }
 
+  const isCurrent = ym === today.slice(0, 7);
   const offset = weekStart === 'sun' ? weekday(start) : (weekday(start) + 6) % 7;
   const gridStart = addDays(start, -offset);
   const cells = [];
@@ -391,61 +365,120 @@ function monthResult({ options, events, state, today, hm, weekStart, hideDone, s
     const day = addDays(gridStart, index);
     const inMonth = day.slice(0, 7) === ym;
     const list = inMonth ? byDay.get(day) || [] : [];
-    const dots = list.slice(0, 4).map((occ) => `<i class="sc-dot${occ.done ? ' is-done' : ''}"></i>`).join('');
-    const more = list.length > 4 ? `<span class="sc-more">+${list.length - 4}</span>` : '';
     const tip = list.length
       ? list.map((occ) => (occ.ev.time ? `${occ.ev.time} ` : '') + occ.ev.title).join(' / ')
       : day;
-    const cls = `sc-day${inMonth ? '' : ' is-out'}${day === today ? ' is-today' : ''}`;
-    cells.push(`<div class="${cls}" title="${esc(tip)}"><span class="sc-day-num">${Number(day.slice(8, 10))}</span><span class="sc-dots">${dots}${more}</span></div>`);
+    const cls = `sc-d${inMonth ? '' : ' is-out'}${day === today ? ' is-today' : ''}`;
+    cells.push(`<div class="${cls}" title="${esc(tip)}"><span class="sc-n">${Number(day.slice(8, 10))}</span>${dotRow(list)}</div>`);
   }
 
   const order = weekStart === 'sun' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
-  const head = order.map((index) => `<span class="sc-cal-wd">${WEEK_CN[index]}</span>`).join('');
-  const todayCount = (byDay.get(today) || []).length;
-  const isCurrentMonth = ym === today.slice(0, 7);
-  const preview = occurrences
-    .filter((occ) => !occ.done && (!isCurrentMonth
-      || occ.date > today
-      || (occ.date === today && (!occ.ev.time || occ.ev.time >= hm))))
-    .slice(0, 3);
-  const footLines = preview.map((occ) => {
-    const dayText = occ.date === today ? '今天' : `${Number(occ.date.slice(5, 7))}/${Number(occ.date.slice(8, 10))}`;
-    return `<div class="sc-cal-line">${esc(dayText)} · ${esc(occ.ev.time || '全天')} ${esc(occ.ev.title)}</div>`;
-  }).join('');
-  const foot = footLines
-    ? `<div class="sc-cal-foot"><div class="sc-cal-sub">${isCurrentMonth ? '接下来' : '本月安排'}</div>${footLines}</div>`
-    : '';
-  const meta = isCurrentMonth
-    ? `本月 ${occurrences.length} 项 · 今天 ${todayCount} 项`
-    : `本月 ${occurrences.length} 项`;
-  const empty = occurrences.length
-    ? ''
-    : '<div class="sc-cal-empty">这个月还没有日程。到「组件设置 → 日程」添加，或点「今天」回到本月。</div>';
+  const head = order
+    .map((index) => `<span class="sc-w${index === 0 || index === 6 ? ' is-we' : ''}">${WEEK_CN[index]}</span>`)
+    .join('');
+  const todayCount = (byDay.get(today) || []).filter((occ) => !occ.done).length;
+  const sub = isCurrent
+    ? (todayCount
+      ? `本月 ${occurrences.length} 项 · 今天 ${todayCount} 项`
+      : `本月 ${occurrences.length} 项`)
+    : `${ym.slice(0, 4)} 年 · 本月 ${occurrences.length} 项`;
+
   const html = `
-    <div class="sc-cal">
-      <div class="sc-cal-head">
-        <div class="sc-cal-title">${Number(ym.slice(0, 4))} 年 ${Number(ym.slice(5, 7))} 月</div>
-        <div class="sc-cal-meta">${meta}</div>
+    <div class="sc sc-month">
+      <div class="sc-hd">
+        <div class="sc-hd-main">
+          <div class="sc-title"><b>${Number(ym.slice(5, 7))}</b><span>月</span><em>${ym.slice(0, 4)}</em></div>
+          <div class="sc-sub">${esc(sub)}</div>
+        </div>
+        <div class="sc-nav">
+          ${isCurrent ? '' : '<span class="sc-navb sc-navt" role="button" title="回到今天" data-plugin-action="today">今天</span>'}
+          <span class="sc-navb" role="button" title="上个月" data-plugin-action="prev"><i class="sc-ar"></i></span>
+          <span class="sc-navb" role="button" title="下个月" data-plugin-action="next"><i class="sc-ar is-r"></i></span>
+        </div>
       </div>
-      <div class="sc-cal-grid">${head}${cells.join('')}</div>
-      ${foot}
-      ${empty}
+      <div class="sc-wk">${head}</div>
+      <div class="sc-grid">${cells.join('')}</div>
+      ${occurrences.length
+        ? agendaOf(occurrences, today, isCurrent, hm)
+        : zeroBlock('这个月还没有安排', '在「组件设置 → 日程」里添加，或点「今天」回到本月')}
     </div>`;
-  const actions = [
-    { key: 'prev', label: '‹ 上月' },
-    { key: 'today', label: '今天' },
-    { key: 'next', label: '下月 ›' },
-    { key: 'show-list', label: '列表' },
-  ];
-  if (Object.keys(state.done).length) actions.push({ key: 'clear', label: '清理已完成' });
-  return {
-    view: 'html',
-    html,
-    actions,
-    latencyMs: Math.round(performance.now() - started),
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
+
+  const actions = [{ key: 'show-list', label: '列表' }];
+  if (occurrences.some((occ) => occ.done)) actions.push({ key: 'clear', label: '清理已完成' });
+  return { view: 'html', html, actions };
+}
+
+/* 列表里的一行：勾选圈、时间、标题、重复标签、顺延按钮。 */
+function rowOf(occ) {
+  const repeat = occ.ev.repeat ? `<span class="sc-rp">${esc(REPEAT_LABEL[occ.ev.repeat] || '')}</span>` : '<span></span>';
+  return `<div class="sc-r${occ.done ? ' is-done' : ''}">
+      <span class="sc-ck" role="button" title="${occ.done ? '撤销完成' : '标记完成'}" data-plugin-action="toggle" data-plugin-target="${esc(occ.occKey)}"><i>✓</i></span>
+      <span class="sc-tm">${esc(occ.ev.time || '全天')}</span>
+      <span class="sc-tx" title="${esc(occ.ev.title)}">${esc(occ.ev.title)}</span>
+      ${repeat}
+      <span class="sc-sn" role="button" title="推迟一天" data-plugin-action="snooze" data-plugin-target="${esc(occ.occKey)}">+1</span>
+    </div>`;
+}
+
+function listResult({ options, events, state, today, hm, weekStart, hideDone }) {
+  const range = listRangeOf(String(options.range || '7'), today, weekStart);
+  const all = buildOccurrences(events, state, range.start, range.end, 62);
+  const visible = all.filter((occ) => !hideDone || !occ.done);
+  const max = clamp(options.max || 8, 1, 40);
+  const shown = visible.slice(0, max);
+  const todayOpen = buildOccurrences(events, state, today, today, 62).filter((occ) => !occ.done).length;
+  const next = nextOccurrence(events, state, today, hm);
+
+  const groups = [];
+  let last = '';
+  for (const occ of shown) {
+    if (occ.date !== last) {
+      // 第一组就是今天时，顶部标题已经是今天的日期，不再重复一行分组头。
+      const skipHead = !last && occ.date === today;
+      last = occ.date;
+      const delta = diffDays(occ.date, today);
+      const label = delta === 0 ? '今天' : delta === 1 ? '明天' : delta === 2 ? '后天' : ml(occ.date);
+      const meta = delta >= 0 && delta <= 2
+        ? `${ml(occ.date)} 周${WEEK_CN[weekday(occ.date)]}`
+        : `周${WEEK_CN[weekday(occ.date)]}`;
+      const count = shown.filter((item) => item.date === occ.date).length;
+      if (!skipHead) {
+        groups.push(`<div class="sc-g">
+        <span class="sc-g-t${delta === 0 ? ' is-today' : ''}">${esc(label)}</span>
+        <span class="sc-g-m">${esc(meta)}</span><i class="sc-g-l"></i><span class="sc-g-n">${count}</span>
+      </div>`);
+      }
+    }
+    groups.push(rowOf(occ));
+  }
+
+  const right = todayOpen
+    ? `<b>${todayOpen}</b><span>件待办</span>`
+    : next
+      ? `<b>${ml(next.date)}</b><span>下一项</span>`
+      : '<b>0</b><span>件待办</span>';
+
+  const body = shown.length
+    ? `<div class="sc-scroll">${groups.join('')}${visible.length > shown.length
+      ? `<div class="sc-more">还有 ${visible.length - shown.length} 项未显示</div>`
+      : ''}</div>`
+    : zeroBlock('这段时间没有日程', '在「组件设置 → 日程」里添加一行就能看到');
+
+  const html = `
+    <div class="sc sc-list">
+      <div class="sc-lh">
+        <div class="sc-lh-a">
+          <span class="sc-lh-k">今天</span>
+          <span class="sc-lh-s">${Number(today.slice(5, 7))}月${Number(today.slice(8, 10))}日 周${WEEK_CN[weekday(today)]}</span>
+        </div>
+        <div class="sc-lh-b">${right}</div>
+      </div>
+      ${body}
+    </div>`;
+
+  const actions = [{ key: 'show-month', label: '月历' }];
+  if (all.some((occ) => occ.done)) actions.push({ key: 'clear', label: '清理已完成' });
+  return { view: 'html', html, actions };
 }
 
 /* @mypage-manifest */
@@ -455,7 +488,7 @@ export const manifest = {
   "name": "日程表",
   "version": "1.0.0",
   "author": "wallpaper_mypage",
-  "description": "今日 / 本周安排与月历 完成状态写入插件存储 支持每天 / 每周 / 每月重复",
+  "description": "列表与月历双视图，支持每天 / 每周 / 每月重复，完成与顺延状态写入插件存储。",
   "tags": [
     "时间与日历",
     "日程"
@@ -566,7 +599,7 @@ export const manifest = {
       "max": 40
     }
   ],
-  "settingsHtml": "<p class=\"css-hint\">日期支持 2026-12-25、12-25、今天 / 明天；时间写 09:00，留空表示全天；「重复」填 每天 / 每周 / 每月。卡片里点「完成」或「+1 天」，状态会记在插件存储里。</p>",
+  "settingsHtml": "<p class=\"css-hint\">日期支持 2026-12-25、12-25、今天 / 明天；时间写 09:00，留空表示全天；「重复」填 每天 / 每周 / 每月。卡片里点标题左边的圆圈标记完成，行尾的 +1 顺延一天，状态记在插件存储里。</p>",
   "risk": "low"
 };
 
@@ -620,10 +653,9 @@ export default {
     { key: 'hideDone', label: '隐藏已完成', type: 'switch', default: false },
     { key: 'max', label: '列表最多条数', type: 'number', default: 8, min: 1, max: 40 },
   ],
-  settingsHtml: '<p class="css-hint">日期支持 2026-12-25、12-25、今天 / 明天；时间写 09:00，留空表示全天；「重复」填 每天 / 每周 / 每月。卡片里点「完成」或「+1 天」，状态会记在插件存储里。</p>',
+  settingsHtml: '<p class="css-hint">日期支持 2026-12-25、12-25、今天 / 明天；时间写 09:00，留空表示全天；「重复」填 每天 / 每周 / 每月。卡片里点标题左边的圆圈标记完成，行尾的 +1 顺延一天，状态记在插件存储里。</p>',
 
   async run(ctx) {
-    const started = performance.now();
     const options = ctx.options || {};
     const { today, hm } = localNow(ctx);
     const events = normalizeEvents(options, today);
@@ -669,7 +701,7 @@ export default {
 
     const fallback = String(options.display || 'list') === 'month' ? 'month' : 'list';
     const view = state.view && state.view.from === String(options.display || 'list') ? state.view.value : fallback;
-    const shared = { options, events, state, today, hm, weekStart, hideDone, started };
+    const shared = { options, events, state, today, hm, weekStart, hideDone };
     return view === 'month' ? monthResult(shared) : listResult(shared);
   },
 };
