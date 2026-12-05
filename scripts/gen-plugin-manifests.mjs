@@ -37,6 +37,7 @@ const PERMISSIONS = {
   quote: { cors: ['https://v1.hitokoto.cn'], apis: ['http'] },
   'github-trending': { cors: ['https://api.github.com'], apis: ['http'] },
   pomodoro: { apis: ['storage'] },
+  schedule: { apis: ['storage'] },
   holidays: { cors: ['https://date.nager.at'], apis: ['http'] },
   password: {},
   json: {},
@@ -51,11 +52,13 @@ const PERMISSIONS = {
   lyrics: { cors: ['https://lrclib.net'], apis: ['http', 'storage'], companion: ['lyrics'] },
   converter: { companion: ['convert'] },
   shortcuts: { companion: ['shortcuts', 'launch'] },
+  arknights: { cors: ['https://zonai.skland.com'], apis: ['http'], companion: ['arknights'] },
 };
 
 const RISK_HIGH = new Set([
   'openExternal', 'clipboard', 'notify',
   'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file',
+  'arknights', 'http',
 ]);
 
 function anyWildcard(list) {
@@ -82,9 +85,36 @@ function extractExisting(source) {
   const marker = '/* @mypage-manifest */';
   const start = source.indexOf(marker);
   if (start < 0) return null;
-  const exportAt = source.indexOf('export default', start);
-  if (exportAt < 0) return null;
-  return { start, end: exportAt };
+  const decl = source.indexOf('export const manifest', start);
+  if (decl < 0) return null;
+  const braceStart = source.indexOf('{', decl);
+  if (braceStart < 0) return null;
+  // 只替换 manifest 字面量本身。插件可能在 manifest 和 export default 之间
+  // 还有辅助函数，按 export default 截断会把这些代码一起删掉。
+  let depth = 0;
+  let quote = '';
+  let escaped = false;
+  for (let i = braceStart; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        let end = i + 1;
+        if (source[end] === ';') end += 1;
+        while (end < source.length && (source[end] === '\n' || source[end] === '\r')) end += 1;
+        return { start, end };
+      }
+    }
+  }
+  return null;
 }
 
 function insertManifest(source, block) {
@@ -97,7 +127,12 @@ function insertManifest(source, block) {
 
 const entries = Array.isArray(store.plugins) ? store.plugins : [];
 const byId = new Map(entries.map((entry) => [entry.id, entry]));
-const files = fs.readdirSync(pluginsDir).filter((file) => file.endsWith('.js')).sort();
+const filterArg = process.argv.slice(2).find((arg) => arg.startsWith('--filter='));
+const filter = filterArg ? filterArg.slice('--filter='.length).toLowerCase() : '';
+const files = fs
+  .readdirSync(pluginsDir)
+  .filter((file) => file.endsWith('.js') && (!filter || file.toLowerCase().includes(filter)))
+  .sort();
 let generated = 0;
 
 for (const file of files) {
