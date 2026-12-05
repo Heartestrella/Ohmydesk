@@ -7541,18 +7541,55 @@
     requestAnimationFrame(syncTabIndicators);
   }
 
+  // 插件注册表（plugins.json）是唯一源：内置插件用相对路径，第三方插件
+  // 用 repo + commit 固定到 jsDelivr，避免分支被改写后悄悄换代码。
+  function jsdelivrBase(entry) {
+    const repo = String(entry?.repo || '').trim().replace(/^\/+|\/+$/g, '');
+    const commit = String(entry?.commit || '').trim();
+    const dir = String(entry?.path || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/i.test(commit)) return '';
+    const base = `https://cdn.jsdelivr.net/gh/${repo}@${commit}`;
+    return dir ? `${base}/${encodeURI(dir)}` : base;
+  }
+
+  function registryEntryToStore(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const source = entry.source || (entry.repo ? 'repo' : 'bundled');
+    const out = { ...entry, source };
+    if (source === 'repo') {
+      const base = jsdelivrBase(entry);
+      const file = String(entry.entry || 'plugin.js').replace(/^\/+/, '');
+      const manifest = String(entry.manifest || 'plugin.manifest.json').replace(/^\/+/, '');
+      if (!base || !file || !manifest) return null;
+      out.url = `${base}/${encodeURI(file)}`;
+      out.manifestUrl = `${base}/${encodeURI(manifest)}`;
+      if (out.official == null) out.official = false;
+    } else {
+      out.url = entry.entry || entry.url;
+      out.manifestUrl = entry.manifest || entry.manifestUrl;
+      if (out.official == null) out.official = true;
+    }
+    out.engine = out.engine || 'js';
+    return out;
+  }
+
+  // 供无头回归测试直接校验解析规则；不暴露任何权限或凭据。
+  window.MypageRegistry = Object.freeze({
+    entryToStore: registryEntryToStore,
+    jsdelivrBase,
+  });
+
   async function ensureStore() {
     if (state.storeLoaded) return;
     state.storeLoaded = true;
     try {
-      const res = await fetch('./plugins/store.json', { cache: 'no-store' });
+      const res = await fetch('./plugins/plugins.json', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data?.plugins)) {
-        state.store = data.plugins.filter((p) => p && p.name && p.url);
-        state.storeMeta = data;
-      }
-    } catch (_) { /* 没有商店就用内置列表 */ }
+      if (!Array.isArray(data?.plugins)) return;
+      state.store = data.plugins.map(registryEntryToStore).filter((p) => p && p.name && p.url);
+      state.storeMeta = data;
+    } catch (_) { /* 没有注册表就用内置列表 */ }
   }
 
   function pluginKey(url) {
@@ -7579,7 +7616,13 @@
   function installedPluginWidgets(entry) {
     if (!entry || !state.config) return [];
     const key = pluginKey(entry.url);
-    return (state.config.widgets || []).filter((w) => w.type === 'jsplugin' && pluginKey(w.options?.pluginUrl) === key);
+    return (state.config.widgets || []).filter((w) => {
+      if (w.type !== 'jsplugin') return false;
+      // pluginId 是新版稳定身份：仓库型插件升级后 URL 会变（commit 不同），
+      // 不能只靠 pluginUrl 找旧卡片。旧卡片没有 pluginId 时继续按 URL 匹配。
+      if (entry.id && w.options?.pluginId === entry.id) return true;
+      return pluginKey(w.options?.pluginUrl) === key;
+    });
   }
 
   // 官方插件升级后，已安装卡片也要跟着换 URL 版本，否则 CEF 会继续命中
@@ -7591,12 +7634,14 @@
     const list = Array.isArray(state.pluginList) && state.pluginList.length
       ? state.pluginList
       : (Array.isArray(state.store) && state.store.length ? state.store : BUILTIN_PLUGINS);
-    const entry = list.find((item) => pluginKey(item.url) === key);
+    const pluginId = String(w.options?.pluginId || '');
+    const entry = list.find((item) => (pluginId && item.id === pluginId) || (!pluginId && pluginKey(item.url) === key));
     if (!entry) return;
     const next = pluginVersionOf(entry);
     const current = String(w.options?.pluginVersion || '');
     if (current === next && String(w.options?.pluginUrl || '').includes(`v=${encodeURIComponent(next)}`)) return;
     w.options = w.options || {};
+    w.options.pluginId = entry.id || w.options.pluginId || '';
     w.options.pluginUrl = versionedPluginUrl(entry.url, next);
     w.options.pluginVersion = next;
     if (entry.manifestUrl) w.options.manifestUrl = entry.manifestUrl;
@@ -7773,10 +7818,10 @@
       </div>
       ${tagBar}
       <div class="plugin-store-bar">
-        <span>官方插件列表 · ${all.length} 个${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+        <span>插件注册表 · ${all.length} 个${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
-          <a href="./plugins/store.json" target="_blank" rel="noopener noreferrer">store.json</a>
+          <a href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>
         </span>
       </div>
       ${groups.length ? groups.map(({ tag, items }) => `
@@ -7784,7 +7829,7 @@
           <div class="plugin-section-head"><strong>${esc(tag)}</strong><span>${items.length} 个</span></div>
           <div class="plugin-grid">${items.map(({ entry, index }) => pluginCardHtml(entry, index)).join('')}</div>
         </section>`).join('') : `<div class="plugin-empty">没有匹配「${esc(query || selectedTag || '插件')}」的插件</div>`}
-      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：GitHub Pages · 显示 ${visibleTotal}/${all.length}</span></div>
+      <div class="plugin-status-line"><span>已安装 ${installedTotal} 个卡片</span><span>来源：内置 + 外部仓库 · 显示 ${visibleTotal}/${all.length}</span></div>
       <div class="css-block">
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
@@ -7870,6 +7915,8 @@
     const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
     if (stale) {
       installed.forEach((w) => {
+        w.options = w.options || {};
+        w.options.pluginId = entry.id;
         w.options.pluginUrl = versionedPluginUrl(entry.url, version);
         w.options.pluginVersion = version;
         w.options.manifestUrl = entry.manifestUrl || PluginSecurity.deriveManifestUrl(entry.url, '');
@@ -7909,6 +7956,7 @@
       title: entry.name,
       size: entry.size || 'medium',
       options: {
+        pluginId: entry.id,
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || (PluginSecurity ? PluginSecurity.deriveManifestUrl(entry.url, '') : ''),
         pluginVersion: entry.version || '1.0.0',
@@ -9576,7 +9624,7 @@
       const link = event.target?.closest?.('a[href]');
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 store.json）同样会把壁纸导走
+      // 壁纸里的 target=_blank 也要拦截：相对路径（例如 plugins.json）同样会把壁纸导走
       if (!/^(https?:)?\/\//i.test(href) && link.target !== '_blank') return;
       if (!isWallpaperMode()) return;
       event.preventDefault();

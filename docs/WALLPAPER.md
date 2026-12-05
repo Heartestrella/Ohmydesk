@@ -198,7 +198,7 @@ dist/wallpaper_mypage-0.4.1.zip
 
 ### 0.5.11 歌词插件化
 
-- **取词从内置模块变成标准插件**：删除 `static/js/lyrics-engine.js`，新增 `static/plugins/lyrics.js` + `lyrics.manifest.json`，登记进 `store.json`；`node scripts/check-plugins.mjs` / `test-plugins.mjs` 均通过。
+- **取词从内置模块变成标准插件**：删除 `static/js/lyrics-engine.js`，新增 `static/plugins/lyrics.js` + `lyrics.manifest.json`，登记进 `plugins.json`；`node scripts/check-plugins.mjs` / `test-plugins.mjs` 均通过。
 - **companion 优先、纯前端兜底**：插件先调 `ctx.companion.get('lyrics', { query: { resolve: '1' } })`；连接不上时自动直连 LRCLIB，用同一套 Jaro-Winkler 评分。调用方（壁纸桥、播放器）不需要写分支。
 - **companion 多源聚合**：`/lyrics?resolve=1` 在服务端裁决——QQ 音乐优先（逐字 + 翻译），网易云 / 酷狗 / LRCLIB 并发，统一评分（标题 0.40 / 歌手 0.40 / 专辑 0.10 / 时长 0.10），≥80 分直接采纳，128 条内存缓存（命中 1h、未命中 30s）。旧的不带 `resolve` 的数组契约保留。
 - **桥接层只负责显示**：`wallpaper-bridge.js` 的 `loadLyrics` 改为 `lookupLyrics` → 插件，媒体条文案跟随实际 `source`，不再写死 LRCLIB。

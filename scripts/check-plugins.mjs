@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const storePath = path.join(root, 'static/plugins/store.json');
+const registryPath = path.join(root, 'static/plugins/plugins.json');
 const pluginsDir = path.join(root, 'static/plugins');
 const errors = [];
 const warnings = [];
@@ -24,7 +24,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TAG = /^[A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5 ._+#-]{0,15}$/;
 const MAX_TAGS = 8;
 const SIZES = new Set(['small', 'medium', 'large', 'full']);
-const REMOTE_HOSTS = new Set(['cdn.jsdelivr.net', 'heartstrella.github.io']);
 const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', 'notify', '*']);
 const COMPANION = new Set([
   'health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'media', 'clipboard',
@@ -56,15 +55,6 @@ function localPath(url) {
   return rel ? path.join(root, 'static', rel) : null;
 }
 
-function checkRemote(url) {
-  let u;
-  try { u = new URL(url); } catch (_) { fail(`插件 URL 不是合法地址：${url}`); return; }
-  if (u.protocol !== 'https:') { fail(`远程插件必须用 HTTPS：${url}`); return; }
-  if (!REMOTE_HOSTS.has(u.hostname)) {
-    fail(`官方清单只允许同源或白名单 CDN（${[...REMOTE_HOSTS].join(' / ')}）：${url}`);
-  }
-  if (u.hostname === 'raw.githubusercontent.com') fail(`raw.githubusercontent.com 返回 text/plain，不能直接 import：${url}`);
-}
 
 function stringList(value, field, allowed) {
   if (value == null) return [];
@@ -111,13 +101,13 @@ function checkManifest(entry, manifestFile) {
   if (!manifest) return null;
   const where = `manifest(${entry.id})`;
   if (Number(manifest.schema) !== 1) fail(`${where}.schema 必须是 1`);
-  if (manifest.id !== entry.id) fail(`${where}.id=${manifest.id} 与 store.json ${entry.id} 不一致`);
+  if (manifest.id !== entry.id) fail(`${where}.id=${manifest.id} 与 plugins.json ${entry.id} 不一致`);
   if (!entry.version || manifest.version !== entry.version) {
-    fail(`${where}.version=${manifest.version} 与 store.json ${entry.version} 不一致`);
+    fail(`${where}.version=${manifest.version} 与 plugins.json ${entry.version} 不一致`);
   }
   if (!manifest.name) fail(`${where}.name 不能为空`);
-  if (manifest.entry && localPath(manifest.entry) !== localPath(entry.url)) {
-    fail(`${where}.entry=${manifest.entry} 与 store.json url=${entry.url} 不一致`);
+  if (manifest.entry && localPath(manifest.entry) !== localPath(entry.entry || entry.url)) {
+    fail(`${where}.entry=${manifest.entry} 与 plugins.json entry=${entry.entry || entry.url} 不一致`);
   }
   const tags = checkTags(manifest.tags, where);
   const cors = stringList(manifest.cors, 'cors');
@@ -141,20 +131,20 @@ function checkManifest(entry, manifestFile) {
       if (re.test(manifest.settingsHtml)) fail(`${where}.settingsHtml 含高风险 ${label}`);
     }
   }
-  const entryTags = checkTags(entry.tags, `store.json ${entry.id}`);
+  const entryTags = checkTags(entry.tags, `plugins.json ${entry.id}`);
   if (JSON.stringify(tags) !== JSON.stringify(entryTags)) {
-    fail(`${where}.tags 与 store.json tags 不一致`);
+    fail(`${where}.tags 与 plugins.json tags 不一致`);
   }
   if (!entryTags.length) warn(`${where} 没有 tags；安装页会归入“未分类”`);
   if (entry.permissions) {
     for (const key of ['cors', 'apis', 'companion', 'weapi']) {
       const a = JSON.stringify(entry.permissions[key] || []);
       const b = JSON.stringify(manifest[key] || []);
-      if (a !== b) fail(`${where}.${key} 与 store.json permissions 不一致`);
+      if (a !== b) fail(`${where}.${key} 与 plugins.json permissions 不一致`);
     }
-    if (entry.permissions.risk !== manifest.risk) fail(`${where}.risk 与 store.json permissions 不一致`);
+    if (entry.permissions.risk !== manifest.risk) fail(`${where}.risk 与 plugins.json permissions 不一致`);
   } else {
-    fail(`store.json ${entry.id} 缺少 permissions 摘要`);
+    fail(`plugins.json ${entry.id} 缺少 permissions 摘要`);
   }
   return { manifest, tags, cors, apis, companion, weapi };
 }
@@ -170,7 +160,7 @@ function checkSource(file, entry, manifestInfo) {
   if (!/export\s+const\s+manifest\s*=/.test(source)) fail(`${entry.id}.js 没有导出 manifest`);
 
   const idMatch = source.match(/\bid\s*:\s*['"]([^'"]+)['"]/);
-  if (idMatch && idMatch[1] !== entry.id) fail(`${entry.id}.js 里的 id 是 ${idMatch[1]}，与 store.json 不一致`);
+  if (idMatch && idMatch[1] !== entry.id) fail(`${entry.id}.js 里的 id 是 ${idMatch[1]}，与 plugins.json 不一致`);
 
   const bans = [
     [/\beval\s*\(/, 'eval()'],
@@ -236,25 +226,31 @@ function checkSource(file, entry, manifestInfo) {
   if (check.status !== 0) fail(`${entry.id}.js 语法检查失败：${(check.stderr || '').trim().slice(0, 500)}`);
 }
 
-const store = readJson(storePath);
-if (!store) {
+const registry = readJson(registryPath);
+if (!registry) {
   console.error(errors.join('\n'));
   process.exit(1);
 }
 
-if (store.schema !== 2) fail(`store.schema 必须是 2，当前是 ${store.schema}`);
-if (store.official !== true) fail('官方清单必须设置 official: true');
-if (!store.name) fail('store.name 不能为空');
-if (store.updated && !DATE.test(store.updated)) fail('store.updated 必须是 YYYY-MM-DD');
-if (!Array.isArray(store.plugins) || !store.plugins.length) fail('store.plugins 不能为空');
-if (Array.isArray(store.plugins) && store.plugins.length > 100) fail('官方清单条目超过 100 个，请拆分清单');
+if (registry.schema !== 1) fail(`plugins.schema 必须是 1，当前是 ${registry.schema}`);
+if (!registry.name) fail('plugins.name 不能为空');
+if (registry.updated && !DATE.test(registry.updated)) fail('plugins.updated 必须是 YYYY-MM-DD');
+if (!Array.isArray(registry.plugins) || !registry.plugins.length) fail('plugins.plugins 不能为空');
+if (Array.isArray(registry.plugins) && registry.plugins.length > 200) fail('插件注册表条目超过 200 个，请拆分清单');
 
 const ids = new Set();
 const names = new Set();
 const urls = new Set();
 const listedLocal = new Set();
+const MAIN_REPO = 'heartstrella/wallpaper-mypage';
 
-for (const [i, entry] of (store.plugins || []).entries()) {
+function safeRelative(value) {
+  const text = String(value || '').trim().replace(/^\.\//, '');
+  if (!text || text.startsWith('/') || text.includes('\\') || text.split('/').includes('..')) return false;
+  return true;
+}
+
+for (const [i, entry] of (registry.plugins || []).entries()) {
   const where = `plugins[${i}]${entry?.id ? `(${entry.id})` : ''}`;
   if (!entry || typeof entry !== 'object') { fail(`${where} 不是对象`); continue; }
   if (!ID.test(String(entry.id || ''))) fail(`${where}.id 必须是 kebab-case`);
@@ -265,40 +261,57 @@ for (const [i, entry] of (store.plugins || []).entries()) {
   names.add(entry.name);
   if (!SEMVER.test(String(entry.version || ''))) fail(`${where}.version 必须是语义化版本，例如 1.0.0`);
   if (!entry.author) fail(`${where}.author 不能为空`);
-  if (entry.official !== true) fail(`${where}.official 必须是 true；第三方插件请使用独立清单`);
   if (entry.engine !== 'js') fail(`${where}.engine 必须是 js`);
   checkTags(entry.tags, `${where}`);
   if (entry.size && !SIZES.has(entry.size)) fail(`${where}.size 只能是 ${[...SIZES].join(' / ')}`);
   if (entry.options != null && (typeof entry.options !== 'object' || Array.isArray(entry.options))) fail(`${where}.options 必须是对象`);
-  if (!entry.url) { fail(`${where}.url 不能为空`); continue; }
-  if (urls.has(entry.url)) warn(`${where}.url 重复：${entry.url}`);
-  urls.add(entry.url);
-  if (!entry.manifestUrl) fail(`${where}.manifestUrl 不能为空`);
-  const manifestFile = entry.manifestUrl ? localPath(entry.manifestUrl) : null;
-  if (!manifestFile) fail(`${where}.manifestUrl 必须是本地 ./plugins/*.json`);
-  if (manifestFile && !fs.existsSync(manifestFile)) fail(`${where}.manifestUrl 指向的文件不存在`);
+
+  const source = entry.source || (entry.repo ? 'repo' : 'bundled');
+  if (source === 'repo') {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) {
+      fail(`${where}.repo 必须是 owner/name`);
+    } else if (String(entry.repo).toLowerCase() === MAIN_REPO) {
+      warn(`${where}.repo 指向主仓库；官方内置插件请使用 source: bundled`);
+    }
+    if (!/^[0-9a-f]{40}$/i.test(String(entry.commit || ''))) fail(`${where}.commit 必须是 40 位 commit SHA`);
+    if (entry.ref != null && !String(entry.ref).trim()) fail(`${where}.ref 不能为空字符串`);
+    if (!safeRelative(entry.entry)) fail(`${where}.entry 必须是仓库内相对路径`);
+    if (!safeRelative(entry.manifest)) fail(`${where}.manifest 必须是仓库内相对路径`);
+    if (entry.path != null && entry.path !== '' && !safeRelative(entry.path)) fail(`${where}.path 必须是仓库内相对目录`);
+    if (!entry.permissions) fail(`${where}.permissions 不能为空`);
+    if (entry.sha256 != null && !/^[0-9a-f]{64}$/i.test(String(entry.sha256))) fail(`${where}.sha256 必须是 64 位十六进制`);
+    continue;
+  }
+
+  if (source !== 'bundled') { fail(`${where}.source 只能是 bundled / repo`); continue; }
+  if (entry.official !== true) fail(`${where}.official 必须是 true；第三方插件请使用 source: repo`);
+  if (!entry.entry) { fail(`${where}.entry 不能为空`); continue; }
+  if (urls.has(entry.entry)) warn(`${where}.entry 重复：${entry.entry}`);
+  urls.add(entry.entry);
+  if (!entry.manifest) fail(`${where}.manifest 不能为空`);
+  const manifestFile = entry.manifest ? localPath(entry.manifest) : null;
+  if (!manifestFile) fail(`${where}.manifest 必须是本地 ./plugins/*.json`);
+  if (manifestFile && !fs.existsSync(manifestFile)) fail(`${where}.manifest 指向的文件不存在`);
   const manifestInfo = manifestFile && fs.existsSync(manifestFile) ? checkManifest(entry, manifestFile) : null;
 
-  const local = localPath(entry.url);
+  const local = localPath(entry.entry);
   if (local) {
     listedLocal.add(path.basename(local));
-    if (!fs.existsSync(local)) { fail(`${where}.url 指向的文件不存在：${path.relative(root, local)}`); continue; }
-    if (!local.endsWith('.js')) fail(`${where}.url 必须是 .js：${entry.url}`);
+    if (!fs.existsSync(local)) { fail(`${where}.entry 指向的文件不存在：${path.relative(root, local)}`); continue; }
+    if (!local.endsWith('.js')) fail(`${where}.entry 必须是 .js：${entry.entry}`);
     if (manifestInfo) checkSource(local, entry, manifestInfo);
   } else {
-    if (!/^https?:\/\//i.test(entry.url)) fail(`${where}.url 必须是相对路径或 HTTPS 地址：${entry.url}`);
-    else checkRemote(entry.url);
-    if (!manifestInfo) fail(`${where} 远程插件必须有可审查的 manifest`);
+    fail(`${where}.entry 必须是本地 ./plugins/*.js；外部插件请使用 source: repo`);
   }
 }
 
 for (const file of fs.readdirSync(pluginsDir)) {
   if (!file.endsWith('.js')) continue;
   if (listedLocal.has(file)) continue;
-  warn(`本地插件 ${file} 未列入官方清单；确认是否应该添加`);
+  warn(`本地插件 ${file} 未列入注册表；确认是否应该添加`);
 }
 
-console.log(`检查 ${store.plugins?.length || 0} 个官方插件条目`);
+console.log(`检查 ${registry.plugins?.length || 0} 个插件条目（${listedLocal.size} 个内置，${(registry.plugins || []).filter((p) => (p.source || (p.repo ? 'repo' : 'bundled')) === 'repo').length} 个外部仓库）`);
 if (warnings.length) {
   console.log(`\n警告 ${warnings.length} 条：`);
   for (const w of warnings) console.log(`  ⚠ ${w}`);
@@ -308,4 +321,4 @@ if (errors.length) {
   for (const e of errors) console.error(`  ✗ ${e}`);
   process.exit(1);
 }
-console.log('\n✓ 官方插件清单静态审查通过');
+console.log('\n✓ 插件注册表静态审查通过');

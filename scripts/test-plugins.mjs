@@ -27,7 +27,7 @@ import { performance } from 'node:perf_hooks';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pluginsDir = path.join(root, 'static/plugins');
-const storePath = path.join(pluginsDir, 'store.json');
+const registryPath = path.join(pluginsDir, 'plugins.json');
 const args = new Set(process.argv.slice(2));
 const filterArg = [...args].find((arg) => arg.startsWith('--filter='));
 const filter = filterArg ? filterArg.slice('--filter='.length).toLowerCase() : '';
@@ -393,8 +393,8 @@ async function runPlugin(id, plugin, options) {
   }
 }
 
-const store = readJson(storePath, { plugins: [] });
-const entries = Array.isArray(store?.plugins) ? store.plugins : [];
+const registry = readJson(registryPath, { plugins: [] });
+const entries = (Array.isArray(registry?.plugins) ? registry.plugins : []).filter((entry) => (entry.source || (entry.repo ? 'repo' : 'bundled')) === 'bundled');
 const entryById = new Map(entries.map((entry) => [entry.id, entry]));
 const files = fs.readdirSync(pluginsDir).filter((file) => file.endsWith('.js')).sort();
 const ids = new Set();
@@ -430,12 +430,12 @@ for (const file of files) {
   checkSettings(id, plugin);
   checkSettingsHtml(id, plugin);
   if (entry) {
-    if (plugin.name !== entry.name) warn(id, `name 与 store.json 不一致：${plugin.name} / ${entry.name}`);
-    if (entry.url && !entry.url.includes(`/${file}`) && entry.url !== `./plugins/${file}`) {
-      warn(id, `store.json url=${entry.url} 可能不是本文件`);
+    if (plugin.name !== entry.name) warn(id, `name 与 plugins.json 不一致：${plugin.name} / ${entry.name}`);
+    if (entry.entry && !entry.entry.includes(`/${file}`) && entry.entry !== `./plugins/${file}`) {
+      warn(id, `plugins.json url=${entry.entry} 可能不是本文件`);
     }
   } else {
-    warn(id, '未列入 static/plugins/store.json；开发中可忽略，发布前请补齐');
+    warn(id, '未列入 static/plugins/plugins.json；开发中可忽略，发布前请补齐');
   }
 
   if (runRuntime && typeof plugin.run === 'function') {
@@ -447,7 +447,7 @@ if (filter && !matched) fail('filter', `没有匹配的本地插件：${filter}`
 
 for (const entry of entries) {
   if (!entry || filter && !String(entry.id || '').includes(filter)) continue;
-  if (!ids.has(entry.id)) warn(entry.id || 'store', 'store.json 条目在本地没有对应插件文件');
+  if (!ids.has(entry.id)) warn(entry.id || 'store', 'plugins.json 条目在本地没有对应插件文件');
 }
 
 console.log(`\n通过 ${passes.length} 项`);

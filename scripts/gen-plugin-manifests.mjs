@@ -14,8 +14,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pluginsDir = path.join(root, 'static/plugins');
-const storePath = path.join(pluginsDir, 'store.json');
-const store = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+const registryPath = path.join(pluginsDir, 'plugins.json');
+const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
 
 // 每个插件真正需要的权限；没有列出的插件默认没有任何网络 / 存储权限。
 const PERMISSIONS = {
@@ -125,7 +125,9 @@ function insertManifest(source, block) {
   return source.slice(0, exportAt) + block + source.slice(exportAt);
 }
 
-const entries = Array.isArray(store.plugins) ? store.plugins : [];
+const entries = Array.isArray(registry.plugins)
+  ? registry.plugins.filter((entry) => (entry.source || (entry.repo ? 'repo' : 'bundled')) === 'bundled')
+  : [];
 const byId = new Map(entries.map((entry) => [entry.id, entry]));
 const filterArg = process.argv.slice(2).find((arg) => arg.startsWith('--filter='));
 const filter = filterArg ? filterArg.slice('--filter='.length).toLowerCase() : '';
@@ -139,7 +141,7 @@ for (const file of files) {
   const id = path.basename(file, '.js');
   const entry = byId.get(id);
   if (!entry) {
-    console.warn(`跳过未列入 store.json 的 ${file}`);
+    console.warn(`跳过未列入 plugins.json 的 ${file}`);
     continue;
   }
   const filePath = path.join(pluginsDir, file);
@@ -173,7 +175,8 @@ for (const file of files) {
   const next = insertManifest(source, manifestBlock(manifest));
   if (next !== source) fs.writeFileSync(filePath, next, 'utf8');
 
-  entry.manifestUrl = `./plugins/${id}.manifest.json`;
+  entry.entry = `./plugins/${id}.js`;
+  entry.manifest = `./plugins/${id}.manifest.json`;
   entry.permissions = {
     cors: manifest.cors,
     apis: manifest.apis,
@@ -184,6 +187,6 @@ for (const file of files) {
   generated += 1;
 }
 
-store.updated = new Date().toISOString().slice(0, 10);
-fs.writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-console.log(`已生成 ${generated} 个插件 manifest，并更新 store.json`);
+registry.updated = new Date().toISOString().slice(0, 10);
+fs.writeFileSync(registryPath, `${JSON.stringify(registry, null, 2)}\n`, 'utf8');
+console.log(`已生成 ${generated} 个插件 manifest，并更新 plugins.json`);

@@ -167,12 +167,12 @@ const data = await ctx.companion.get('lyrics', {
 
 ## 安装器行为
 
-`store.json` 的每个条目需要 `manifestUrl`、`permissions` 摘要和 `tags`；`tags` 必须与 manifest 中的顺序一致。安装/更新时：
+`static/plugins/plugins.json` 是唯一注册表。内置插件用 `source: bundled` + 相对 `entry/manifest`；第三方插件用 `source: repo` + `repo/commit/entry/manifest`，运行时解析成 jsDelivr 地址。每个条目还需要 `permissions` 摘要和 `tags`；`tags` 必须与 manifest 中的顺序一致。安装/更新时：
 
 1. 读取并校验 manifest；
 2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；
 3. 有 `*` 或高危权限时弹窗列出具体风险；
-4. 安装后把 `manifestUrl` 写入组件选项。
+4. 安装后把 `manifestUrl` 和稳定的 `pluginId` 写入组件选项。
 
 ## 已知边界
 
@@ -183,13 +183,19 @@ const data = await ctx.companion.get('lyrics', {
 ## 生成与检查
 
 ```bash
-node scripts/gen-plugin-manifests.mjs   # 生成 sidecar + export const manifest + store permissions
-node scripts/check-plugins.mjs          # 静态审查
-node scripts/test-plugins.mjs           # 契约和运行时冒烟
+node scripts/gen-plugin-manifests.mjs   # 生成 sidecar + export const manifest + plugins.json permissions
+node scripts/check-plugins.mjs          # 内置插件与注册表静态审查
+node scripts/test-plugins.mjs           # 内置插件契约和运行时冒烟
+node scripts/plugin-security-scan.mjs   # 单个外部插件的后门 / 危险 API 扫描
+node scripts/plugin-contract-test.mjs   # 单个外部插件的禁网契约测试
+node scripts/test-registry-runtime.mjs  # 无头浏览器验证 plugins.json 解析
 ```
+
+`plugins.json` 的 PR 门禁与外部仓库审查见 [`PLUGIN-REGISTRY.md`](PLUGIN-REGISTRY.md)。
 
 新增能力时必须同时更新：
 
 - `static/js/plugin-security.js` 的允许列表与清洗规则；
 - `scripts/check-plugins.mjs` 的允许列表；
+- `scripts/plugin-security-scan.mjs` 的扫描规则；
 - 本文档。

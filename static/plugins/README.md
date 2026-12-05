@@ -131,28 +131,61 @@ const action = ctx.options.__action; // 'pause'
 const target = ctx.options.__payload?.id;
 ```
 
-## 官方插件列表
+## 插件注册表
 
-设置里的插件目录会优先读 `plugins/store.json`（同目录），没有就用内置列表。清单是 **schema 2**：
+设置里的插件目录读取同目录的 `plugins.json`，没有就用内置列表。清单是 **schema 1**：
 
 ```json
 {
-  "schema": 2,
-  "specVersion": "1.0",
-  "official": true,
-  "name": "mypage 官方插件列表",
-  "updated": "2026-11-30",
+  "schema": 1,
+  "name": "wallpaper_mypage 插件注册表",
+  "updated": "2026-12-05",
   "plugins": [
-    { "id": "github", "name": "GitHub 仓库", "description": "…", "icon": "⌥", "url": "./plugins/github.js", "size": "medium", "version": "1.0.0", "author": "wallpaper_mypage", "official": true, "engine": "js" }
+    {
+      "id": "github",
+      "source": "bundled",
+      "entry": "./plugins/github.js",
+      "manifest": "./plugins/github.manifest.json",
+      "name": "GitHub 仓库",
+      "description": "…",
+      "icon": "⌥",
+      "size": "medium",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
+      "permissions": { "cors": ["https://api.github.com"], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },
+      "tags": ["数据与行情", "GitHub"]
+    },
+    {
+      "id": "my-clock",
+      "source": "repo",
+      "repo": "your-name/wallpaper-plugin-my-clock",
+      "ref": "v0.1.0",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "path": "",
+      "entry": "plugin.js",
+      "manifest": "plugin.manifest.json",
+      "name": "我的时钟",
+      "version": "0.1.0",
+      "author": "your-name",
+      "official": false,
+      "permissions": { "cors": [], "apis": [], "companion": [], "weapi": [], "risk": "low" },
+      "tags": ["工具"]
+    }
   ]
 }
 ```
 
-安装器会按 `pluginUrl` 识别已安装卡片，写入 `pluginVersion`，并在 URL 后追加 `?v=<version>`；清单版本变高时按钮变成「更新」，不会重复添加卡片。
+`source: repo` 会被解析成 jsDelivr 地址：
 
-把 `url` 换成 jsDelivr 地址就能装远程插件，例如
-`https://cdn.jsdelivr.net/gh/<user>/<repo>@main/plugins/xxx.js`。
-jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent.com 不行（`text/plain`，动态 import 会被浏览器拒绝）。
+`https://cdn.jsdelivr.net/gh/<owner>/<repo>@<commit>/<path>/<entry>`
+
+jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent.com 不行（`text/plain`，动态 import 会被浏览器拒绝）。第三方插件必须公开仓库，并固定到 commit，不能写分支。
+
+安装器会按 `pluginId` / `pluginUrl` 识别已安装卡片，写入 `pluginVersion`，并在 URL 后追加 `?v=<version>`；清单版本变高时按钮变成「更新」，不会重复添加卡片。
+
+完整注册表与 PR 规范见 `docs/PLUGIN-REGISTRY.md`。
 
 ## 边界
 

@@ -1,25 +1,22 @@
 {
-  "schema": 2,
-  "name": "wallpaper_mypage 官方插件列表",
+  "schema": 1,
+  "name": "wallpaper_mypage 插件注册表",
   "updated": "2026-12-05",
+  "spec": "https://github.com/Heartstrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
   "plugins": [
     {
       "id": "arknights",
+      "source": "bundled",
+      "entry": "./plugins/arknights.js",
+      "manifest": "./plugins/arknights.manifest.json",
       "name": "明日方舟",
       "description": "森空岛凭证查询理智与恢复时间，卡片内一键签到并展示签到天数等账号信息",
       "icon": "◈",
       "size": "medium",
-      "url": "./plugins/arknights.js",
-      "options": {
-        "refresh": 600,
-        "role": "",
-        "showMeta": true
-      },
       "version": "1.2.2",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/arknights.manifest.json",
       "permissions": {
         "cors": [
           "https://zonai.skland.com"
@@ -36,20 +33,26 @@
       "tags": [
         "游戏与娱乐",
         "明日方舟"
-      ]
+      ],
+      "options": {
+        "refresh": 600,
+        "role": "",
+        "showMeta": true
+      }
     },
     {
       "id": "github",
+      "source": "bundled",
+      "entry": "./plugins/github.js",
+      "manifest": "./plugins/github.manifest.json",
       "name": "GitHub 仓库",
       "description": "stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录",
       "icon": "⌥",
       "size": "medium",
-      "url": "./plugins/github.js",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/github.manifest.json",
       "permissions": {
         "cors": [
           "https://api.github.com"
@@ -68,16 +71,17 @@
     },
     {
       "id": "lunar",
+      "source": "bundled",
+      "entry": "./plugins/lunar.js",
+      "manifest": "./plugins/lunar.manifest.json",
       "name": "农历 · 节气 · 倒计时",
       "description": "农历、二十四节气、自定义倒计时 纯前端计算",
       "icon": "☾",
       "size": "medium",
-      "url": "./plugins/lunar.js",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/lunar.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -92,23 +96,17 @@
     },
     {
       "id": "music",
+      "source": "bundled",
+      "entry": "./plugins/music.js",
+      "manifest": "./plugins/music.manifest.json",
       "name": "网易云歌单",
       "description": "填歌单链接或 ID 就能播放 Meting 免登录；设置项由插件自己声明",
       "icon": "♫",
       "size": "large",
-      "url": "./plugins/music.js",
-      "options": {
-        "adapter": "meting",
-        "api": "https://api.injahow.cn/meting/",
-        "limit": 50,
-        "list": true,
-        "refresh": 3600
-      },
       "version": "1.1.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/music.manifest.json",
       "permissions": {
         "cors": [
           "https://api.injahow.cn"
@@ -124,24 +122,28 @@
       "tags": [
         "媒体与播放",
         "网易云"
-      ]
+      ],
+      "options": {
+        "adapter": "meting",
+        "api": "https://api.injahow.cn/meting/",
+        "limit": 50,
+        "list": true,
+        "refresh": 3600
+      }
     },
     {
       "id": "player",
+      "source": "bundled",
+      "entry": "./plugins/player.js",
+      "manifest": "./plugins/player.manifest.json",
       "name": "播放器",
       "description": "通用音频播放器：填直链即可播放 支持 LRC 歌词、双语歌词和底部播放条",
       "icon": "▶",
       "size": "large",
-      "url": "./plugins/player.js",
-      "options": {
-        "list": false,
-        "refresh": 3600
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/player.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [
@@ -154,23 +156,25 @@
       "tags": [
         "媒体与播放",
         "播放器"
-      ]
+      ],
+      "options": {
+        "list": false,
+        "refresh": 3600
+      }
     },
     {
       "id": "npm",
+      "source": "bundled",
+      "entry": "./plugins/npm.js",
+      "manifest": "./plugins/npm.manifest.json",
       "name": "npm 包",
       "description": "读取 npm registry 的版本、许可证、依赖数和包体积 免密钥",
       "icon": "↯",
-      "url": "./plugins/npm.js",
-      "options": {
-        "package": "echarts",
-        "refresh": 3600
-      },
+      "size": "medium",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/npm.manifest.json",
       "permissions": {
         "cors": [
           "https://registry.npmjs.org"
@@ -185,19 +189,25 @@
       "tags": [
         "工具与效率",
         "npm"
-      ]
+      ],
+      "options": {
+        "package": "echarts",
+        "refresh": 3600
+      }
     },
     {
       "id": "sine",
+      "source": "bundled",
+      "entry": "./plugins/sine.js",
+      "manifest": "./plugins/sine.manifest.json",
       "name": "正弦波",
       "description": "本地生成正弦 / 余弦曲线 演示 chart 视图",
       "icon": "∿",
-      "url": "./plugins/sine.js",
+      "size": "medium",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/sine.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -212,15 +222,17 @@
     },
     {
       "id": "storage",
+      "source": "bundled",
+      "entry": "./plugins/storage.js",
+      "manifest": "./plugins/storage.manifest.json",
       "name": "浏览器存储",
       "description": "navigator.storage.estimate() 的配额占用",
       "icon": "▤",
-      "url": "./plugins/storage.js",
+      "size": "medium",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/storage.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [
@@ -237,22 +249,17 @@
     },
     {
       "id": "exchange",
+      "source": "bundled",
+      "entry": "./plugins/exchange.js",
+      "manifest": "./plugins/exchange.manifest.json",
       "name": "汇率",
       "description": "USD / CNY / EUR 等主要货币换算 currency-api 免密钥",
       "icon": "¤",
       "size": "medium",
-      "url": "./plugins/exchange.js",
-      "options": {
-        "base": "USD",
-        "targets": "CNY,JPY,EUR,GBP,HKD",
-        "amount": 1,
-        "refresh": 900
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/exchange.manifest.json",
       "permissions": {
         "cors": [
           "https://cdn.jsdelivr.net"
@@ -267,25 +274,27 @@
       "tags": [
         "数据与行情",
         "汇率"
-      ]
+      ],
+      "options": {
+        "base": "USD",
+        "targets": "CNY,JPY,EUR,GBP,HKD",
+        "amount": 1,
+        "refresh": 900
+      }
     },
     {
       "id": "crypto",
+      "source": "bundled",
+      "entry": "./plugins/crypto.js",
+      "manifest": "./plugins/crypto.manifest.json",
       "name": "加密货币",
       "description": "BTC / ETH / SOL / LINK 价格、24h 涨跌和市值 Coinlore 免密钥",
       "icon": "₿",
       "size": "medium",
-      "url": "./plugins/crypto.js",
-      "options": {
-        "ids": "90,80,48543,2751",
-        "limit": 3,
-        "refresh": 300
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/crypto.manifest.json",
       "permissions": {
         "cors": [
           "https://api.coinlore.net"
@@ -300,25 +309,26 @@
       "tags": [
         "数据与行情",
         "加密货币"
-      ]
+      ],
+      "options": {
+        "ids": "90,80,48543,2751",
+        "limit": 3,
+        "refresh": 300
+      }
     },
     {
       "id": "hackernews",
+      "source": "bundled",
+      "entry": "./plugins/hackernews.js",
+      "manifest": "./plugins/hackernews.manifest.json",
       "name": "Hacker News",
       "description": "HN 首页头条、分数和评论数 点标题跳原文",
       "icon": "Y",
       "size": "medium",
-      "url": "./plugins/hackernews.js",
-      "options": {
-        "limit": 8,
-        "minPoints": 0,
-        "refresh": 600
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/hackernews.manifest.json",
       "permissions": {
         "cors": [
           "https://hn.algolia.com"
@@ -333,23 +343,26 @@
       "tags": [
         "数据与行情",
         "资讯"
-      ]
+      ],
+      "options": {
+        "limit": 8,
+        "minPoints": 0,
+        "refresh": 600
+      }
     },
     {
       "id": "github-user",
+      "source": "bundled",
+      "entry": "./plugins/github-user.js",
+      "manifest": "./plugins/github-user.manifest.json",
       "name": "GitHub 用户",
       "description": "仓库数、关注者、简介和加入时间 公共 API 免登录",
       "icon": "◉",
       "size": "medium",
-      "url": "./plugins/github-user.js",
-      "options": {
-        "refresh": 1800
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/github-user.manifest.json",
       "permissions": {
         "cors": [
           "https://api.github.com"
@@ -364,25 +377,24 @@
       "tags": [
         "数据与行情",
         "GitHub"
-      ]
+      ],
+      "options": {
+        "refresh": 1800
+      }
     },
     {
       "id": "rss",
+      "source": "bundled",
+      "entry": "./plugins/rss.js",
+      "manifest": "./plugins/rss.manifest.json",
       "name": "RSS 订阅",
       "description": "读取 RSS / Atom 订阅 列出最新文章 rss2json 免密钥",
       "icon": "◫",
-      "url": "./plugins/rss.js",
       "size": "medium",
-      "options": {
-        "url": "https://sspai.com/feed",
-        "limit": 6,
-        "refresh": 600
-      },
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/rss.manifest.json",
       "permissions": {
         "cors": [
           "https://api.rss2json.com"
@@ -397,24 +409,26 @@
       "tags": [
         "数据与行情",
         "资讯"
-      ]
+      ],
+      "options": {
+        "url": "https://sspai.com/feed",
+        "limit": 6,
+        "refresh": 600
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "worldclock",
+      "source": "bundled",
+      "entry": "./plugins/worldclock.js",
+      "manifest": "./plugins/worldclock.manifest.json",
       "name": "世界时钟",
       "description": "按 IANA 时区显示当地时间 支持自定义时区列表",
       "icon": "◷",
       "size": "medium",
-      "url": "./plugins/worldclock.js",
-      "options": {
-        "zones": "Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York",
-        "refresh": 300
-      },
-      "manifestUrl": "./plugins/worldclock.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -425,24 +439,25 @@
       "tags": [
         "时间与日历",
         "时钟"
-      ]
+      ],
+      "options": {
+        "zones": "Asia/Shanghai,Asia/Tokyo,Europe/London,America/New_York",
+        "refresh": 300
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "bookmarks",
+      "source": "bundled",
+      "entry": "./plugins/bookmarks.js",
+      "manifest": "./plugins/bookmarks.manifest.json",
       "name": "快捷链接",
       "description": "自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达",
       "icon": "⌘",
       "size": "medium",
-      "url": "./plugins/bookmarks.js",
-      "options": {
-        "links": "GitHub | https://github.com | 代码托管\nBilibili | https://www.bilibili.com | 视频\n知乎 | https://www.zhihu.com | 问答\nYouTube | https://www.youtube.com | 视频",
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/bookmarks.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -453,23 +468,25 @@
       "tags": [
         "桌面与组件",
         "快捷链接"
-      ]
+      ],
+      "options": {
+        "links": "GitHub | https://github.com | 代码托管\nBilibili | https://www.bilibili.com | 视频\n知乎 | https://www.zhihu.com | 问答\nYouTube | https://www.youtube.com | 视频",
+        "refresh": 3600
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "ipinfo",
+      "source": "bundled",
+      "entry": "./plugins/ipinfo.js",
+      "manifest": "./plugins/ipinfo.manifest.json",
       "name": "公网 IP",
       "description": "查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥",
       "icon": "◎",
       "size": "medium",
-      "url": "./plugins/ipinfo.js",
-      "options": {
-        "refresh": 1800
-      },
-      "manifestUrl": "./plugins/ipinfo.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [
           "https://ipwho.is",
@@ -485,24 +502,24 @@
       "tags": [
         "数据与行情",
         "网络"
-      ]
+      ],
+      "options": {
+        "refresh": 1800
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "quote",
+      "source": "bundled",
+      "entry": "./plugins/quote.js",
+      "manifest": "./plugins/quote.manifest.json",
       "name": "每日一言",
       "description": "hitokoto 随机句子 适合放在首页当一句轻量提醒",
       "icon": "“",
       "size": "small",
-      "url": "./plugins/quote.js",
-      "options": {
-        "category": "d",
-        "refresh": 1800
-      },
-      "manifestUrl": "./plugins/quote.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [
           "https://v1.hitokoto.cn"
@@ -517,25 +534,25 @@
       "tags": [
         "桌面与组件",
         "一言"
-      ]
+      ],
+      "options": {
+        "category": "d",
+        "refresh": 1800
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "github-trending",
+      "source": "bundled",
+      "entry": "./plugins/github-trending.js",
+      "manifest": "./plugins/github-trending.manifest.json",
       "name": "GitHub 趋势",
       "description": "最近创建、star 增长快的 GitHub 仓库",
       "icon": "↗",
       "size": "medium",
-      "url": "./plugins/github-trending.js",
-      "options": {
-        "days": 7,
-        "limit": 6,
-        "refresh": 1800
-      },
-      "manifestUrl": "./plugins/github-trending.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [
           "https://api.github.com"
@@ -550,25 +567,26 @@
       "tags": [
         "数据与行情",
         "GitHub"
-      ]
+      ],
+      "options": {
+        "days": 7,
+        "limit": 6,
+        "refresh": 1800
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "pomodoro",
+      "source": "bundled",
+      "entry": "./plugins/pomodoro.js",
+      "manifest": "./plugins/pomodoro.manifest.json",
       "name": "番茄钟",
       "description": "专注 / 休息计时 状态写入插件存储 刷新页面可继续",
       "icon": "◔",
       "size": "small",
-      "url": "./plugins/pomodoro.js",
-      "options": {
-        "focus": 25,
-        "rest": 5,
-        "refresh": 15
-      },
-      "manifestUrl": "./plugins/pomodoro.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [
@@ -581,25 +599,26 @@
       "tags": [
         "时间与日历",
         "专注"
-      ]
+      ],
+      "options": {
+        "focus": 25,
+        "rest": 5,
+        "refresh": 15
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "holidays",
+      "source": "bundled",
+      "entry": "./plugins/holidays.js",
+      "manifest": "./plugins/holidays.manifest.json",
       "name": "公共假期",
       "description": "Nager.Date 公共假日 显示接下来的节日和倒计时",
       "icon": "▤",
       "size": "medium",
-      "url": "./plugins/holidays.js",
-      "options": {
-        "country": "CN",
-        "limit": 6,
-        "refresh": 86400
-      },
-      "manifestUrl": "./plugins/holidays.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [
           "https://date.nager.at"
@@ -614,25 +633,26 @@
       "tags": [
         "时间与日历",
         "假期"
-      ]
+      ],
+      "options": {
+        "country": "CN",
+        "limit": 6,
+        "refresh": 86400
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "password",
+      "source": "bundled",
+      "entry": "./plugins/password.js",
+      "manifest": "./plugins/password.manifest.json",
       "name": "随机密码",
       "description": "本地生成高强度随机密码 可调长度和符号 不会上传",
       "icon": "⌘",
       "size": "small",
-      "url": "./plugins/password.js",
-      "options": {
-        "length": 20,
-        "symbols": true,
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/password.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -643,24 +663,26 @@
       "tags": [
         "工具与效率",
         "安全"
-      ]
+      ],
+      "options": {
+        "length": 20,
+        "symbols": true,
+        "refresh": 3600
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "json",
+      "source": "bundled",
+      "entry": "./plugins/json.js",
+      "manifest": "./plugins/json.manifest.json",
       "name": "JSON 格式化",
       "description": "本地美化 / 压缩 JSON 适合调试接口返回",
       "icon": "{ }",
       "size": "medium",
-      "url": "./plugins/json.js",
-      "options": {
-        "text": "{\"hello\":\"world\",\"items\":[1,2,3]}",
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/json.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -671,23 +693,25 @@
       "tags": [
         "工具与效率",
         "格式化"
-      ]
+      ],
+      "options": {
+        "text": "{\"hello\":\"world\",\"items\":[1,2,3]}",
+        "refresh": 3600
+      }
     },
     {
       "id": "hello",
+      "source": "bundled",
+      "entry": "./plugins/hello.js",
+      "manifest": "./plugins/hello.manifest.json",
       "name": "Hello 插件",
       "description": "最小插件示例 返回键值数据 用来验证 Worker 和插件协议",
       "icon": "◌",
       "size": "small",
-      "url": "./plugins/hello.js",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "options": {
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/hello.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -698,25 +722,24 @@
       "tags": [
         "示例",
         "入门"
-      ]
+      ],
+      "options": {
+        "refresh": 3600
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "timestamp",
+      "source": "bundled",
+      "entry": "./plugins/timestamp.js",
+      "manifest": "./plugins/timestamp.manifest.json",
       "name": "时间戳转换",
       "description": "10 位 / 13 位时间戳与日期互转 按 IANA 时区显示",
       "icon": "clock",
       "size": "medium",
-      "url": "./plugins/timestamp.js",
-      "options": {
-        "timestamp": "",
-        "timezone": "Asia/Shanghai",
-        "refresh": 60
-      },
-      "manifestUrl": "./plugins/timestamp.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -727,25 +750,26 @@
       "tags": [
         "时间与日历",
         "转换"
-      ]
+      ],
+      "options": {
+        "timestamp": "",
+        "timezone": "Asia/Shanghai",
+        "refresh": 60
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "codec",
+      "source": "bundled",
+      "entry": "./plugins/codec.js",
+      "manifest": "./plugins/codec.manifest.json",
       "name": "编解码工具箱",
       "description": "Base64 / URL / HTML 实体编解码 纯本地处理",
       "icon": "code",
       "size": "medium",
-      "url": "./plugins/codec.js",
-      "options": {
-        "mode": "base64-encode",
-        "text": "hello, wallpaper_mypage",
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/codec.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -756,24 +780,26 @@
       "tags": [
         "工具与效率",
         "编码"
-      ]
+      ],
+      "options": {
+        "mode": "base64-encode",
+        "text": "hello, wallpaper_mypage",
+        "refresh": 3600
+      }
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "color",
+      "source": "bundled",
+      "entry": "./plugins/color.js",
+      "manifest": "./plugins/color.manifest.json",
       "name": "颜色转换",
       "description": "HEX / RGB / HSL 互转 附同色系与对比度",
       "icon": "theme",
       "size": "medium",
-      "url": "./plugins/color.js",
-      "options": {
-        "color": "#7AA2F7",
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/color.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -784,30 +810,25 @@
       "tags": [
         "工具与效率",
         "设计"
-      ]
+      ],
+      "options": {
+        "color": "#7AA2F7",
+        "refresh": 3600
+      }
     },
     {
       "id": "market",
+      "source": "bundled",
+      "entry": "./plugins/market.js",
+      "manifest": "./plugins/market.manifest.json",
       "name": "FX · 股票走势",
       "description": "外汇与股票日线归一化涨跌幅；Twelve Data 股票 + Frankfurter 外汇，可填 API key",
       "icon": "↗",
       "size": "large",
-      "url": "./plugins/market.js",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "options": {
-        "mode": "both",
-        "base": "USD",
-        "quote": "CNY",
-        "provider": "twelvedata",
-        "symbol": "AAPL",
-        "apikey": "demo",
-        "days": 30,
-        "refresh": 900
-      },
-      "manifestUrl": "./plugins/market.manifest.json",
       "permissions": {
         "cors": [
           "https://www.alphavantage.co",
@@ -824,26 +845,31 @@
       "tags": [
         "数据与行情",
         "行情"
-      ]
+      ],
+      "options": {
+        "mode": "both",
+        "base": "USD",
+        "quote": "CNY",
+        "provider": "twelvedata",
+        "symbol": "AAPL",
+        "apikey": "demo",
+        "days": 30,
+        "refresh": 900
+      }
     },
     {
       "id": "converter",
+      "source": "bundled",
+      "entry": "./plugins/converter.js",
+      "manifest": "./plugins/converter.manifest.json",
       "name": "格式转换",
       "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
       "icon": "⇄",
       "size": "large",
-      "url": "./plugins/converter.js",
       "version": "1.1.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "options": {
-        "format": "webm",
-        "crf": 34,
-        "gpu": true,
-        "refresh": 3600
-      },
-      "manifestUrl": "./plugins/converter.manifest.json",
       "permissions": {
         "cors": [],
         "apis": [],
@@ -856,16 +882,23 @@
       "tags": [
         "工具与效率",
         "文件"
-      ]
+      ],
+      "options": {
+        "format": "webm",
+        "crf": 34,
+        "gpu": true,
+        "refresh": 3600
+      }
     },
     {
       "id": "shortcuts",
+      "source": "bundled",
+      "entry": "./plugins/shortcuts.js",
+      "manifest": "./plugins/shortcuts.manifest.json",
       "name": "桌面应用",
       "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
       "icon": "▦",
       "size": "large",
-      "url": "./plugins/shortcuts.js",
-      "manifestUrl": "./plugins/shortcuts.manifest.json",
       "version": "1.3.1",
       "author": "wallpaper_mypage",
       "official": true,
@@ -887,16 +920,17 @@
     },
     {
       "id": "lyrics",
+      "source": "bundled",
+      "entry": "./plugins/lyrics.js",
+      "manifest": "./plugins/lyrics.manifest.json",
       "name": "歌词",
       "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
       "icon": "♪",
       "size": "medium",
-      "url": "./plugins/lyrics.js",
       "version": "1.0.0",
       "author": "wallpaper_mypage",
       "official": true,
       "engine": "js",
-      "manifestUrl": "./plugins/lyrics.manifest.json",
       "permissions": {
         "cors": [
           "https://lrclib.net"
@@ -917,25 +951,18 @@
       ]
     },
     {
-      "version": "1.0.0",
-      "author": "wallpaper_mypage",
-      "official": true,
-      "engine": "js",
       "id": "schedule",
+      "source": "bundled",
+      "entry": "./plugins/schedule.js",
+      "manifest": "./plugins/schedule.manifest.json",
       "name": "日程表",
       "description": "列表与月历双视图，支持每天 / 每周 / 每月重复，完成与顺延状态写入插件存储。",
       "icon": "▣",
       "size": "medium",
-      "url": "./plugins/schedule.js",
-      "options": {
-        "events": [],
-        "range": "7",
-        "display": "list",
-        "weekStart": "mon",
-        "hideDone": false,
-        "max": 8
-      },
-      "manifestUrl": "./plugins/schedule.manifest.json",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
+      "engine": "js",
       "permissions": {
         "cors": [],
         "apis": [
@@ -948,11 +975,15 @@
       "tags": [
         "时间与日历",
         "日程"
-      ]
+      ],
+      "options": {
+        "events": [],
+        "range": "7",
+        "display": "list",
+        "weekStart": "mon",
+        "hideDone": false,
+        "max": 8
+      }
     }
-  ],
-  "specVersion": "1.0",
-  "official": true,
-  "homepage": "https://github.com/Heartstrella/Wallpaper-mypage",
-  "spec": "https://github.com/Heartstrella/Wallpaper-mypage/blob/main/docs/WALLPAPER.md"
+  ]
 }

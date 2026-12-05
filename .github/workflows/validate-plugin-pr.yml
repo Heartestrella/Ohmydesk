@@ -1,0 +1,102 @@
+name: validate-plugin-pr
+
+on:
+  pull_request:
+    paths:
+      - static/plugins/plugins.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout registry
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check plugins.json diff
+        id: registry
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          node scripts/check-registry-pr.mjs \
+            --base "$BASE_SHA" \
+            --entry-file "$RUNNER_TEMP/registry-entry.json" \
+            --github-output
+
+      - name: Checkout plugin repo at pinned commit
+        if: steps.registry.outputs.mode != 'remove'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.registry.outputs.repo }}
+          ref: ${{ steps.registry.outputs.commit }}
+          path: plugin-src
+          persist-credentials: false
+
+      - name: Validate external plugin
+        if: steps.registry.outputs.mode != 'remove'
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          node scripts/validate-external-plugin.mjs \
+            --entry-file "$RUNNER_TEMP/registry-entry.json" \
+            --dir plugin-src \
+            --summary "$RUNNER_TEMP/plugin-review.md"
+
+      - name: Write removal summary
+        if: steps.registry.outputs.mode == 'remove'
+        run: |
+          cat > "$RUNNER_TEMP/plugin-review.md" <<EOF
+          ## 插件注册表审查
+
+          - **操作**：删除 \`${{ steps.registry.outputs.id }}\`
+          - **结果**：已通过 \`allow-remove\` 门禁，等待维护者合并。
+
+          > 删除只影响新安装；已安装卡片不会被自动移除。
+          EOF
+
+      - name: Comment review summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const file = process.env.RUNNER_TEMP + '/plugin-review.md';
+            if (!fs.existsSync(file)) return;
+            const body = fs.readFileSync(file, 'utf8');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Request Copilot code review
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_REVIEW_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::未配置 COPILOT_REVIEW_TOKEN；请在仓库 Settings -> Rules 中启用 Automatically request Copilot code review。"
+            exit 0
+          fi
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/requested_reviewers" \
+            --input - <<'JSON'
+          {"reviewers":["copilot-pull-request-reviewer[bot]"]}
+          JSON

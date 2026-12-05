@@ -1,7 +1,7 @@
 {
   "name": "wallpaper_mypage",
   "private": true,
-  "version": "0.5.29",
+  "version": "0.6.0",
   "description": "Mypage（UI）· Wallpaper Engine 本地 Web 壁纸",
   "scripts": {
     "build": "node -e \"console.log('static assets, no build step')\"",
@@ -9,6 +9,9 @@
     "test:plugins": "node --no-warnings scripts/test-plugins.mjs",
     "test:plugins:strict": "node --no-warnings scripts/test-plugins.mjs --strict",
     "build:wallpaper": "node scripts/build-wallpaper.mjs",
-    "check:wallpaper": "node scripts/check-wallpaper.mjs"
+    "check:wallpaper": "node scripts/check-wallpaper.mjs",
+    "check:registry": "node scripts/check-plugins.mjs",
+    "scan:plugin": "node scripts/plugin-security-scan.mjs",
+    "test:plugin-contract": "node scripts/plugin-contract-test.mjs"
   }
 }

@@ -1,0 +1,7 @@
+# 注册表和发布流程需要维护者 review
+/static/plugins/plugins.json @Heartestrella
+/.github/workflows/ @Heartestrella
+/scripts/check-registry-pr.mjs @Heartestrella
+/scripts/validate-external-plugin.mjs @Heartestrella
+/scripts/plugin-security-scan.mjs @Heartestrella
+/scripts/plugin-contract-test.mjs @Heartestrella
