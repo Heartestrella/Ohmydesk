@@ -504,6 +504,25 @@
     }
   }
 
+  function sessionHasTimeline(session) {
+    return Boolean(session) && (Number(session.duration) > 0 || Number(session.position) > 0);
+  }
+
+  // 系统当前媒体经常被游戏启动器、浏览器或壁纸进程占走，此时 companion
+  // 顶层会返回 0/0。只要 sessions 里还有带真实时长的媒体（例如网易云），
+  // 就切到它，避免歌词从 0 开始插值。
+  function selectSessionWithTimeline(data) {
+    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    if (!sessions.length) return data;
+    const usable = sessions.filter((session) => session
+      && String(session.title || '').trim()
+      && sessionHasTimeline(session));
+    if (!usable.length) return data;
+    return usable.find((session) => /playing/i.test(String(session.state || '')))
+      || usable.find((session) => session.isCurrent)
+      || usable[0];
+  }
+
   function applyCompanionMedia(data) {
     const m = state.media;
     const watch = state.companionMedia;
@@ -517,11 +536,18 @@
           applyPinnedMediaMissing(pin, sessions);
           return;
         }
-        // 同一个应用可能注册多个会话（多个浏览器窗口）：优先正在播放且有曲目的。
-        data = hits.find((session) => /playing/i.test(String(session.state || '')) && String(session.title || '').trim())
+        // 同一个应用可能注册多个会话（多个浏览器窗口）：优先正在播放、
+        // 有曲目且带真实时间轴的那个。
+        const playing = hits.filter((session) => /playing/i.test(String(session.state || ''))
+          && String(session.title || '').trim());
+        data = playing.find(sessionHasTimeline)
+          || hits.find(sessionHasTimeline)
+          || playing[0]
           || hits.find((session) => session.isCurrent)
           || hits[0];
       }
+    } else if (!sessionHasTimeline(data)) {
+      data = selectSessionWithTimeline(data);
     }
     const nextTitle = String(data.title || '').trim();
     const nextArtist = String(data.artist || '').trim();
