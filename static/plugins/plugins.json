@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "wallpaper_mypage 插件注册表",
   "updated": "2026-12-05",
-  "spec": "https://github.com/Heartstrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
+  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
   "plugins": [
     {
       "id": "arknights",

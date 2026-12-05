@@ -36,7 +36,7 @@
 ## 插件
 
 - 注册表：`static/plugins/plugins.json`。官方内置插件用 `source: bundled`，第三方插件用 `source: repo` 指向独立仓库的固定 commit。
-- 插件模板：https://github.com/Heartstrella/wallpaper-plugin-template
+- 插件模板：https://github.com/Heartestrella/wallpaper-plugin-template
 - 开发规范：[`docs/PLUGIN-SPEC.md`](docs/PLUGIN-SPEC.md)
 - 注册表与 PR 规范：[`docs/PLUGIN-REGISTRY.md`](docs/PLUGIN-REGISTRY.md)
 

@@ -23,7 +23,7 @@
       "key": "repo",
       "label": "仓库",
       "type": "text",
-      "placeholder": "Heartstrella/Wallpaper-mypage",
+      "placeholder": "Heartestrella/Wallpaper-mypage",
       "hint": "owner/repo 格式"
     },
     {

@@ -36,7 +36,7 @@ jsDelivr 同时给 JS 和 manifest 正确的 MIME 与 CORS 头；`raw.githubuser
   "schema": 1,
   "name": "wallpaper_mypage 插件注册表",
   "updated": "2026-12-05",
-  "spec": "https://github.com/Heartstrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
+  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
   "plugins": [
     {
       "id": "my-clock",
@@ -88,7 +88,7 @@ jsDelivr 同时给 JS 和 manifest 正确的 MIME 与 CORS 头；`raw.githubuser
 
 ## 3. 开发者发布流程
 
-1. 用 [插件模板仓库](https://github.com/Heartstrella/wallpaper-plugin-template) 的
+1. 用 [插件模板仓库](https://github.com/Heartestrella/wallpaper-plugin-template) 的
    **Use this template** 创建自己的公开仓库。
 2. 修改 `plugin.js` / `plugin.manifest.json` 的 `id`、`name`、`version`、`author`。
 3. 本地通过：
