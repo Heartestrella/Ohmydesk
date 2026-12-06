@@ -19,13 +19,15 @@
 > 发布**issue**请先查阅规范：占位链接
 
 ## 下载安装
-1.通过 **Wallpaper Engine** 获取壁纸主体
+1. 在 [Releases](https://github.com/Heartestrella/Wallpaper-mypage/releases) 下载对应架构的完整包：
+   - `wallpaper_mypage-<版本>-windows-amd64.zip`：Windows x64（Intel / AMD）
+   - `wallpaper_mypage-<版本>-windows-arm64.zip`：Windows ARM64
+2. 解压后按包内 `INSTALL.txt` 导入 Wallpaper Engine；需要单独更新已有工程时使用 `*-update.zip` 和其中的 `install-update.ps1`。
+3. 也可以直接下载 `wallpaper_mypage-companion-windows-*.exe` 单独运行 companion。
 
-占位
+每个 Release 附带 `SHA256SUMS.txt`，下载后可校验文件完整性。
 
-2.在release中获取 **companion.exe**
-
-占位
+> 发布由 `.github/workflows/release.yml` 自动完成：推送 `v*` tag（例如 `v0.6.1`）后，会先校验 tag 与 `wallpaper_mypage/version.json` 一致，再构建 Windows amd64 / arm64 companion、完整包和更新包，最后上传到 GitHub Releases。
 
 ## 歌词
 

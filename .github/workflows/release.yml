@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tag and source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: wallpaper_mypage/companion/go.mod
+
+      - name: Check tag matches version.json
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(node -p "require('./wallpaper_mypage/version.json').version")"
+          echo "tag=$GITHUB_REF_NAME version=$package_version"
+          if [ "$tag_version" != "$package_version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 wallpaper_mypage/version.json (${package_version}) 不一致"
+            exit 1
+          fi
+
+      - name: Static checks
+        run: node scripts/check-wallpaper.mjs
+
+      - name: Plugin registry checks
+        run: node scripts/check-plugins.mjs
+
+      - name: Plugin tests
+        run: npm run test:plugins
+
+      - name: Companion Go tests
+        working-directory: wallpaper_mypage/companion
+        run: go test ./...
+
+  bundle:
+    name: Bundle Windows ${{ matrix.arch }}
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            label: windows-amd64
+          - arch: arm64
+            label: windows-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: wallpaper_mypage/companion/go.mod
+
+      - name: Build companion and wallpaper packages
+        run: >-
+          node scripts/build-wallpaper.mjs
+          --companion-arch=${{ matrix.arch }}
+          --label=${{ matrix.label }}
+          --require-companion
+
+      - name: Verify built artifact
+        run: node scripts/check-wallpaper.mjs --built
+
+      - name: Collect release assets
+        shell: bash
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./wallpaper_mypage/version.json').version")"
+          mkdir -p release-assets
+          cp "dist/wallpaper_mypage-${version}-${LABEL}.zip" release-assets/
+          cp "dist/wallpaper_mypage-${version}-${LABEL}-update.zip" release-assets/
+          cp "build/wallpaper_mypage/wallpaper_mypage/companion/wallpaper_mypage-companion.exe" \
+            "release-assets/wallpaper_mypage-companion-${LABEL}.exe"
+          ls -lh release-assets
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum wallpaper_mypage-*.zip wallpaper_mypage-companion-*.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Wallpaper Mypage ${{ github.ref_name }}
+          body: |
+            ## Wallpaper Mypage ${{ github.ref_name }}
+
+            - `wallpaper_mypage-*-windows-amd64.zip`：Windows x64 完整导入包（Intel / AMD）
+            - `wallpaper_mypage-*-windows-arm64.zip`：Windows ARM64 完整导入包
+            - `*-update.zip`：已有工程覆盖更新包，不包含 `project.json`
+            - `wallpaper_mypage-companion-*.exe`：单独 companion
+            - `SHA256SUMS.txt`：发布文件校验值
+
+            解压完整包后按 `INSTALL.txt` 导入 Wallpaper Engine；更新包使用 `install-update.ps1`。
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          make_latest: true

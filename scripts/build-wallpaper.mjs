@@ -15,12 +15,24 @@ const args = new Set(process.argv.slice(2));
 const skipCompanion = args.has('--skip-companion');
 const skipZip = args.has('--no-zip');
 
+function argValue(name, fallback = '') {
+  const prefix = `--${name}=`;
+  const raw = process.argv.slice(2).find((item) => item.startsWith(prefix));
+  return raw === undefined ? fallback : raw.slice(prefix.length);
+}
+
+const companionArch = argValue('companion-arch', process.env.COMPANION_ARCH || 'amd64');
+const releaseLabel = argValue('label', process.env.RELEASE_LABEL || '').replace(/[^a-zA-Z0-9._-]/g, '');
+const requireCompanion = args.has('--require-companion') || process.env.REQUIRE_COMPANION === '1';
+const artifactSuffix = releaseLabel ? `-${releaseLabel}` : '';
+
 const version = JSON.parse(fs.readFileSync(path.join(root, 'wallpaper_mypage/version.json'), 'utf8')).version;
 const buildRoot = path.join(root, 'build', 'wallpaper_mypage');
 const projectName = 'wallpaper_mypage';
 const projectDir = path.join(buildRoot, projectName);
 const distDir = path.join(root, 'dist');
-const zipPath = path.join(distDir, `${projectName}-${version}.zip`);
+const zipPath = path.join(distDir, `${projectName}-${version}${artifactSuffix}.zip`);
+const updateZipPath = path.join(distDir, `${projectName}-${version}${artifactSuffix}-update.zip`);
 
 function log(msg) { console.log(`[wallpaper_mypage] ${msg}`); }
 function fail(msg) { console.error(`[wallpaper_mypage] ${msg}`); process.exitCode = 1; throw new Error(msg); }
@@ -33,6 +45,7 @@ function copyDir(from, to) {
 function writeInstallGuide() {
   const guide = `wallpaper_mypage · Wallpaper Engine 本地导入包
 版本：${version}
+companion 目标：Windows ${companionArch}
 类型：Web 壁纸项目（不是 .pkg，Wallpaper Engine 没有 Web -> .pkg 的官方编译路径）
 
 一、导入
@@ -112,6 +125,7 @@ function writeInstallGuide() {
 
 function buildCompanion() {
   if (skipCompanion) {
+    if (requireCompanion) fail('要求必须编译 companion，但传入了 --skip-companion');
     log('跳过 companion 编译');
     return;
   }
@@ -125,12 +139,13 @@ function buildCompanion() {
     ], {
       cwd: path.join(root, 'wallpaper_mypage/companion'),
       stdio: 'inherit',
-      env: { ...process.env, GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' },
+      env: { ...process.env, GOOS: 'windows', GOARCH: companionArch, CGO_ENABLED: '0' },
     });
     fs.copyFileSync(path.join(root, 'wallpaper_mypage/companion/list-shortcuts.ps1'), path.join(outDir, 'list-shortcuts.ps1'));
     fs.copyFileSync(path.join(root, 'wallpaper_mypage/install/start-companion.bat'), path.join(outDir, 'start-companion.bat'));
-    log('companion.exe 已编译');
+    log(`companion.exe 已编译（windows/${companionArch}）`);
   } catch (err) {
+    if (requireCompanion) fail(`companion 编译失败：${err.message}`);
     log(`companion 编译失败（仍会打包源码）：${err.message}`);
     copyDir(path.join(root, 'wallpaper_mypage/companion'), outDir);
   }
@@ -138,7 +153,7 @@ function buildCompanion() {
 
 function writeUpdatePackage() {
   const updateRoot = path.join(root, 'build', 'wallpaper_mypage-update');
-  const updateZip = path.join(distDir, `${projectName}-${version}-update.zip`);
+  const updateZip = updateZipPath;
   fs.rmSync(updateRoot, { recursive: true, force: true });
   fs.mkdirSync(updateRoot, { recursive: true });
   for (const item of ['index.html', 'css', 'js', 'plugins', 'fixtures', 'vendor', 'scene', 'scene-demo.html', 'wallpaper.css', 'wallpaper-bridge.js', 'preview.png', 'companion', 'version.json', 'install-update.ps1']) {
@@ -148,6 +163,8 @@ function writeUpdatePackage() {
     }
   }
   fs.writeFileSync(path.join(updateRoot, 'UPDATE.txt'), `wallpaper_mypage ${version} 代码更新包
+
+companion 目标：Windows ${companionArch}
 
 这是给已有 Wallpaper Engine 工程用的覆盖包，不包含 project.json。
 在解压后的本目录执行：
@@ -165,8 +182,10 @@ function writeUpdatePackage() {
 }
 
 function main() {
+  if (!['amd64', 'arm64'].includes(companionArch)) fail(`companion 架构必须是 amd64 或 arm64，收到：${companionArch}`);
   if (!fs.existsSync(path.join(root, 'static/index.html'))) fail('缺少 static/index.html');
   if (!fs.existsSync(path.join(root, 'wallpaper_mypage/project.json'))) fail('缺少 wallpaper_mypage/project.json');
+  if (releaseLabel) log(`发布产物后缀：-${releaseLabel}`);
 
   fs.rmSync(buildRoot, { recursive: true, force: true });
   fs.mkdirSync(projectDir, { recursive: true });
@@ -208,6 +227,8 @@ function main() {
   fs.writeFileSync(path.join(projectDir, 'build-manifest.json'), JSON.stringify({
     name: projectName,
     version,
+    companionArch,
+    releaseLabel: releaseLabel || 'local',
     type: 'wallpaper-engine-web',
     generatedAt: new Date().toISOString(),
     entry: 'index.html',
