@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * 无头浏览器冒烟：验证 plugins.json 能被应用读取，且 repo 条目被解析成
- * jsDelivr 的固定 commit 地址。不访问外网、不依赖 companion。
+ * jsDelivr 的 @latest / 固定 tag 地址。不访问外网、不依赖 companion。
  *
  * 用法：node scripts/test-registry-runtime.mjs
  */
@@ -58,26 +58,26 @@ try {
 
   const result = await page.evaluate(async () => {
     const repoEntry = window.MypageRegistry.entryToStore({
-      id: 'demo',
+      source: 'repo',
+      repo: 'owner/repo',
+      path: '',
+      entry: 'plugin.js',
+      manifest: 'plugin.manifest.json',
+    });
+    const repoPinned = window.MypageRegistry.entryToStore({
       source: 'repo',
       repo: 'owner/repo',
       commit: '0123456789abcdef0123456789abcdef01234567',
       path: '',
       entry: 'plugin.js',
       manifest: 'plugin.manifest.json',
-      name: 'Demo',
-      version: '1.0.0',
     });
     const repoWithDir = window.MypageRegistry.entryToStore({
-      id: 'demo2',
       source: 'repo',
       repo: 'owner/repo',
-      commit: '0123456789abcdef0123456789abcdef01234567',
       path: 'dist',
       entry: 'plugin.js',
       manifest: 'plugin.manifest.json',
-      name: 'Demo2',
-      version: '1.0.0',
     });
     const bundled = window.MypageRegistry.entryToStore({
       id: 'github',
@@ -91,6 +91,7 @@ try {
     const registry = await res.json();
     return {
       repoEntry,
+      repoPinned,
       repoWithDir,
       bundled,
       count: Array.isArray(registry.plugins) ? registry.plugins.length : 0,
@@ -101,18 +102,23 @@ try {
     };
   });
 
-  const expected = 'https://cdn.jsdelivr.net/gh/owner/repo@0123456789abcdef0123456789abcdef01234567/plugin.js';
-  const expectedDir = 'https://cdn.jsdelivr.net/gh/owner/repo@0123456789abcdef0123456789abcdef01234567/dist/plugin.js';
-  if (result.repoEntry?.url !== expected) throw new Error(`repo URL 解析错误：${result.repoEntry?.url}`);
-  if (result.repoEntry?.manifestUrl !== expected.replace('plugin.js', 'plugin.manifest.json')) throw new Error('repo manifest URL 解析错误');
+  const expectedLatest = 'https://cdn.jsdelivr.net/gh/owner/repo@latest/plugin.js';
+  const expectedPinned = 'https://cdn.jsdelivr.net/gh/owner/repo@0123456789abcdef0123456789abcdef01234567/plugin.js';
+  const expectedDir = 'https://cdn.jsdelivr.net/gh/owner/repo@latest/dist/plugin.js';
+  if (result.repoEntry?.url !== expectedLatest) throw new Error(`repo @latest URL 解析错误：${result.repoEntry?.url}`);
+  if (result.repoEntry?.manifestUrl !== expectedLatest.replace('plugin.js', 'plugin.manifest.json')) throw new Error('repo @latest manifest URL 解析错误');
+  if (result.repoEntry?.tracking !== true) throw new Error('repo-only 条目应标记 tracking');
+  if (result.repoPinned?.url !== expectedPinned) throw new Error(`repo pinned URL 解析错误：${result.repoPinned?.url}`);
+  if (result.repoPinned?.tracking !== false) throw new Error('commit 条目不应标记 tracking');
   if (result.repoWithDir?.url !== expectedDir) throw new Error(`repo path URL 解析错误：${result.repoWithDir?.url}`);
   if (result.bundled?.url !== './plugins/github.js') throw new Error(`bundled URL 解析错误：${result.bundled?.url}`);
   if (result.count !== 31) throw new Error(`plugins.json 条目数异常：${result.count}`);
-  if (result.schema !== 1) throw new Error(`plugins.json schema 异常：${result.schema}`);
+  if (result.schema !== 2) throw new Error(`plugins.json schema 异常：${result.schema}`);
   if (result.bundledMissing.length) throw new Error(`内置条目缺少 entry/manifest：${JSON.stringify(result.bundledMissing)}`);
 
   console.log('✓ plugins.json 可读取，31 个条目');
-  console.log('✓ repo 条目解析为固定 commit 的 jsDelivr 地址');
+  console.log('✓ repo-only 条目解析为 @latest 地址');
+  console.log('✓ repo + commit 仍兼容固定地址');
   console.log('✓ repo path 子目录解析正确');
   console.log('✓ bundled 条目保持相对路径');
   if (errors.length) throw new Error(errors.join('\n'));

@@ -35,13 +35,13 @@
 
 ## 插件
 
-- 注册表：`static/plugins/plugins.json`。官方内置插件用 `source: bundled`，第三方插件用 `source: repo` 指向独立仓库的固定 commit。
+- 注册表：`static/plugins/plugins.json`。官方内置插件用 `source: bundled`；第三方插件用 `source: repo` 只登记仓库地址，版本读插件仓库最新 tag，首次收录后发版不再改注册表。
 - 插件模板：https://github.com/Heartestrella/Plugin-Template
 - 开发规范：[`docs/PLUGIN-SPEC.md`](docs/PLUGIN-SPEC.md)
 - 注册表与 PR 规范：[`docs/PLUGIN-REGISTRY.md`](docs/PLUGIN-REGISTRY.md)
 
 > **开发规范中含有专门给agent看的开发文档 便于不会编程的人也能开发出自己所需的插件**
 
-> **PR 插件只允许修改 `static/plugins/plugins.json`，一次只增/改一条；CI 会拉取插件仓库做测试和后门扫描。**
+> **PR 插件只允许修改 `static/plugins/plugins.json`，一次只增/删一条；首次收录时 CI 会解析插件仓库最新 tag 做测试和后门扫描。更新插件只需在插件仓库发新 tag，不用再提 PR。**
 ## License
 项目使用 **MIT** 许可证

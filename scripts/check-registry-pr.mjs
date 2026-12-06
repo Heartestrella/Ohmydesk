@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /*
- * 主仓库 plugins.json 的 PR 门禁。
+ * 主仓库 plugins.json 的 PR 门禁（repo-only 模式）。
  *
  * 规则：
  *   - PR 只能改 static/plugins/plugins.json；
- *   - 一次只能新增一条 / 更新一条 / 删除一条；
- *   - 新增和更新必须是 source: repo（外部插件仓库）；
- *   - 更新不能换 repo，权限扩大需要 allow-permission-expansion 标签；
+ *   - 一次只能新增或删除 1 条；
+ *   - 外部插件只登记仓库地址（可选 entry/manifest/path），不写版本、commit、
+ *     sha256、permissions；这些都在运行时从插件仓库最新 tag 的 manifest 读取；
+ *   - 更新插件不需要改注册表：插件仓库发新 tag 后客户端自动发现；
  *   - 删除需要 allow-remove 标签。
  *
  * 用法：
@@ -39,6 +40,11 @@ function git(...argv) {
   return execFileSync('git', argv, { cwd: root, encoding: 'utf8' });
 }
 
+function fail(msg) {
+  console.error(msg);
+  process.exit(1);
+}
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === 'object') {
@@ -56,7 +62,7 @@ function readRegistryFromGit(ref) {
     const raw = git('show', `${ref}:static/plugins/plugins.json`);
     return JSON.parse(raw);
   } catch (_) {
-    return { schema: 1, plugins: [] };
+    return { schema: 2, plugins: [] };
   }
 }
 
@@ -64,33 +70,54 @@ function readRegistryFile() {
   return JSON.parse(fs.readFileSync(path.join(root, 'static/plugins/plugins.json'), 'utf8'));
 }
 
+function sourceOf(entry) {
+  return entry?.source || (entry?.repo ? 'repo' : 'bundled');
+}
+
+// bundled 用 id 做身份；repo-only 没有 id 时用 repo 地址做身份。
+function keyOf(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  if (sourceOf(entry) === 'repo') return `repo:${String(entry.repo || '').trim().toLowerCase()}`;
+  return `id:${String(entry.id || '').trim()}`;
+}
+
+function relativeFile(value, field) {
+  const text = String(value || '').trim();
+  if (!text) fail(`${field} 不能为空`);
+  if (text.startsWith('/') || text.includes('\\') || text.split('/').includes('..')) {
+    fail(`${field} 必须是仓库内相对路径：${text}`);
+  }
+  return text;
+}
+
 const mergeBase = (() => { try { return git('merge-base', base, head).trim(); } catch (_) { return base; } })();
 const changedFiles = git('diff', '--name-only', mergeBase, head).split('\n').map((x) => x.trim()).filter(Boolean);
 const unexpected = changedFiles.filter((file) => file !== 'static/plugins/plugins.json');
 if (unexpected.length) {
-  console.error(`PR 只能修改 static/plugins/plugins.json，检测到其他文件：\n${unexpected.map((x) => `  - ${x}`).join('\n')}`);
-  process.exit(1);
+  fail(`PR 只能修改 static/plugins/plugins.json，检测到其他文件：\n${unexpected.map((x) => `  - ${x}`).join('\n')}`);
 }
 if (!changedFiles.includes('static/plugins/plugins.json')) {
-  console.error('PR 没有修改 static/plugins/plugins.json');
-  process.exit(1);
+  fail('PR 没有修改 static/plugins/plugins.json');
 }
 
 const before = readRegistryFromGit(mergeBase);
 const after = readRegistryFile();
 const beforePlugins = Array.isArray(before.plugins) ? before.plugins : [];
 const afterPlugins = Array.isArray(after.plugins) ? after.plugins : [];
-const beforeById = new Map(beforePlugins.map((p) => [p.id, p]));
-const afterById = new Map(afterPlugins.map((p) => [p.id, p]));
+const beforeByKey = new Map(beforePlugins.map((entry) => [keyOf(entry), entry]).filter(([key]) => key));
+const afterByKey = new Map(afterPlugins.map((entry) => [keyOf(entry), entry]).filter(([key]) => key));
 
-const added = afterPlugins.filter((p) => !beforeById.has(p.id));
-const removed = beforePlugins.filter((p) => !afterById.has(p.id));
-const changed = afterPlugins.filter((p) => beforeById.has(p.id) && !same(p, beforeById.get(p.id)));
+const added = afterPlugins.filter((entry) => !beforeByKey.has(keyOf(entry)));
+const removed = beforePlugins.filter((entry) => !afterByKey.has(keyOf(entry)));
+const changed = afterPlugins.filter((entry) => beforeByKey.has(keyOf(entry)) && !same(entry, beforeByKey.get(keyOf(entry))));
 
 const total = added.length + removed.length + changed.length;
 if (total !== 1) {
-  console.error(`一次 PR 只能新增/更新/删除 1 条插件，当前新增 ${added.length}、更新 ${changed.length}、删除 ${removed.length}`);
-  process.exit(1);
+  fail(`一次 PR 只能新增/删除 1 条插件，当前新增 ${added.length}、更新 ${changed.length}、删除 ${removed.length}`);
+}
+
+if (changed.length === 1) {
+  fail('repo-only 注册表没有版本字段。更新插件请在插件仓库打新 tag，不需要改 plugins.json；如果只是修正 entry/manifest 路径，请拆成一次单独 PR 并说明原因。');
 }
 
 let mode = '';
@@ -99,65 +126,51 @@ let previous = null;
 if (added.length === 1) {
   mode = 'add';
   entry = added[0];
-} else if (changed.length === 1) {
-  mode = 'update';
-  entry = changed[0];
-  previous = beforeById.get(entry.id);
 } else {
   mode = 'remove';
   entry = removed[0];
   previous = entry;
-}
-
-function fail(msg) {
-  console.error(msg);
-  process.exit(1);
-}
-
-if (mode !== 'remove') {
-  if (!entry || typeof entry !== 'object') fail('条目录不是对象');
-  if (!entry.id || !/^[a-z0-9][a-z0-9-]*$/.test(String(entry.id))) fail(`非法 id：${entry.id}`);
-  if ((entry.source || (entry.repo ? 'repo' : 'bundled')) !== 'repo') {
-    fail('PR 只能提交 source: repo 的外部插件；内置插件由维护者直接维护');
-  }
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) fail(`非法 repo：${entry.repo}`);
-  if (String(entry.repo).toLowerCase() === 'heartstrella/wallpaper-mypage') fail('不能把主仓库作为外部插件仓库');
-  if (!/^[0-9a-f]{40}$/i.test(String(entry.commit || ''))) fail(`commit 必须是 40 位 SHA：${entry.commit}`);
-  if (!entry.entry || String(entry.entry).includes('..') || String(entry.entry).startsWith('/')) fail('entry 必须是仓库内相对路径');
-  if (!entry.manifest || String(entry.manifest).includes('..') || String(entry.manifest).startsWith('/')) fail('manifest 必须是仓库内相对路径');
-  if (!entry.permissions || typeof entry.permissions !== 'object') fail('缺少 permissions');
-  if (!entry.version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/.test(String(entry.version))) fail(`非法 version：${entry.version}`);
-  if (entry.official === true && !labels.has('allow-official')) fail('external plugin 不能标记 official: true（需要 allow-official 标签）');
-  if (mode === 'update') {
-    if (previous.repo !== entry.repo && !labels.has('allow-repo-change')) {
-      fail(`更新插件不允许更换 repo：${previous.repo} -> ${entry.repo}`);
-    }
-    const expanded = {};
-    for (const key of ['cors', 'apis', 'companion', 'weapi']) {
-      const oldList = Array.isArray(previous.permissions?.[key]) ? previous.permissions[key] : [];
-      const newList = Array.isArray(entry.permissions?.[key]) ? entry.permissions[key] : [];
-      const addedItems = newList.filter((x) => !oldList.includes(x));
-      if (addedItems.length) expanded[key] = addedItems;
-    }
-    if (Object.keys(expanded).length && !labels.has('allow-permission-expansion')) {
-      fail(`权限扩大需要 allow-permission-expansion 标签：${JSON.stringify(expanded)}`);
-    }
-    const rank = { low: 0, medium: 1, high: 2 };
-    if ((rank[entry.permissions?.risk] ?? 0) > (rank[previous.permissions?.risk] ?? 0) && !labels.has('allow-permission-expansion')) {
-      fail(`风险等级从 ${previous.permissions?.risk} 提升到 ${entry.permissions?.risk}，需要 allow-permission-expansion 标签`);
-    }
-  }
-} else {
   if (!labels.has('allow-remove')) fail('删除插件需要 allow-remove 标签');
 }
+
+if (mode === 'add') {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('条目录不是对象');
+  if (sourceOf(entry) !== 'repo') fail('PR 只能提交 source: repo 的外部插件；内置插件由维护者直接维护');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) fail(`非法 repo：${entry.repo}`);
+  if (String(entry.repo).toLowerCase() === 'heartstrella/wallpaper-mypage') fail('不能把主仓库作为外部插件仓库');
+  for (const key of ['commit', 'sha256', 'version', 'permissions']) {
+    if (entry[key] != null) fail(`repo-only 条目不要写 ${key}；版本和权限从插件仓库最新 tag 读取`);
+  }
+  if (entry.official === true) fail('外部插件不能标记 official: true');
+  if (entry.id != null && !/^[a-z0-9][a-z0-9-]*$/.test(String(entry.id))) fail(`非法 id：${entry.id}`);
+  if (entry.name != null && !String(entry.name).trim()) fail('name 不能为空字符串');
+  if (entry.ref != null && !/^[A-Za-z0-9._-]+$/.test(String(entry.ref))) fail(`ref 只能是 tag 名或 latest：${entry.ref}`);
+  relativeFile(entry.entry || 'plugin.js', 'entry');
+  relativeFile(entry.manifest || 'plugin.manifest.json', 'manifest');
+  if (entry.entry != null && !/\.js$/i.test(String(entry.entry))) fail(`entry 必须是 .js：${entry.entry}`);
+  if (entry.manifest != null && !/\.json$/i.test(String(entry.manifest))) fail(`manifest 必须是 .json：${entry.manifest}`);
+  if (entry.path != null && entry.path !== '') relativeFile(entry.path, 'path');
+}
+
+const resolved = mode === 'remove'
+  ? { repo: entry.repo || '', id: entry.id || '' }
+  : {
+      repo: entry.repo,
+      id: entry.id || '',
+      entry: entry.entry || 'plugin.js',
+      manifest: entry.manifest || 'plugin.manifest.json',
+    };
 
 if (githubOutput) {
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
     fs.appendFileSync(out, `mode=${mode}\n`);
-    fs.appendFileSync(out, `id=${entry.id}\n`);
-    fs.appendFileSync(out, `repo=${entry.repo || ''}\n`);
-    fs.appendFileSync(out, `commit=${entry.commit || ''}\n`);
+    fs.appendFileSync(out, `repo=${resolved.repo}\n`);
+    fs.appendFileSync(out, `id=${resolved.id}\n`);
+    if (mode !== 'remove') {
+      fs.appendFileSync(out, `entry=${resolved.entry}\n`);
+      fs.appendFileSync(out, `manifest=${resolved.manifest}\n`);
+    }
     if (entryFile) fs.appendFileSync(out, `entry_file=${entryFile}\n`);
   }
 }
@@ -168,5 +181,5 @@ if (entryFile && mode !== 'remove') {
   console.log(`entry 写入 ${entryFile}`);
 }
 
-console.log(`PR 检查通过：${mode} ${entry.id}${entry.repo ? ` (${entry.repo}@${entry.commit.slice(0, 12)})` : ''}`);
-console.log(`权限：${JSON.stringify(entry.permissions || {})}`);
+console.log(`PR 检查通过：${mode} ${resolved.repo}${resolved.id ? ` (${resolved.id})` : ''}`);
+console.log('版本、权限和插件代码由插件仓库最新 tag 决定；注册表 PR 只负责收录仓库地址。');

@@ -1,90 +1,74 @@
 # 插件注册表（plugins.json）
 
-从 0.6.0 起，主仓库不再把第三方插件代码放进 `static/plugins/`。第三方插件各自独立成仓库，
-主仓库只维护一份注册表：
+从 0.6.0 起，主仓库不再托管第三方插件代码。第三方插件各自独立成仓库，主仓库只维护一份
+注册表：
 
 ```
 Heartestrella/Wallpaper-mypage
 └── static/plugins/plugins.json        # 注册表：内置 + 外部仓库
         │
         ├── source: bundled  → ./plugins/xxx.js（官方内置，随壁纸打包）
-        └── source: repo     → owner/repo@<commit>（第三方，jsDelivr 拉取）
+        └── source: repo     → owner/repo（第三方，客户端读最新 tag）
 ```
 
-## 1. 为什么固定 commit
+## 1. 为什么只登记仓库地址
 
-注册表条目使用 `repo + commit`，不使用 `main` 或 `latest`：
+`source: repo` 的条目只写 `repo`，不写 `commit`、`version`、`sha256` 或 `permissions`：
 
-- 作者以后改仓库、换分支、force push，都不会影响已合并的版本；
-- CI 校验的是同一个 commit，用户装到的也是同一份代码；
-- 升级必须发新 tag、生成新条目、重新走 PR。
+- 插件作者发新版本只需要在插件仓库打 `vX.Y.Z` tag，**不需要再向主仓库提 PR**；
+- 客户端读取插件仓库最新 tag 的 `plugin.manifest.json`，版本、权限、名称都以 manifest 为准；
+- 首次安装/更新时，客户端会把安装地址固定到解析出的 tag，而不是一直跟随 `@latest`；
+- 已安装插件不会在后台静默换代码；新版本需要用户点“更新”，并确认新的权限。
 
-应用会把条目解析成 jsDelivr 地址：
-
-```text
-https://cdn.jsdelivr.net/gh/<owner>/<repo>@<commit>/<path>/<entry>
-https://cdn.jsdelivr.net/gh/<owner>/<repo>@<commit>/<path>/<manifest>
-```
-
-jsDelivr 同时给 JS 和 manifest 正确的 MIME 与 CORS 头；`raw.githubusercontent.com` 返回
-`text/plain`，浏览器会拒绝动态 import，不能用作插件地址。
+代价是：主仓库 CI 只在**首次收录**时审查一次仓库；后续版本由插件仓库自己的 CI / CodeQL /
+Copilot review 把关，客户端在更新时展示权限变化。这个取舍适合“仓库公开、作者可信、更新频繁”
+的社区插件；官方插件仍走 `bundled`。
 
 ## 2. 注册表格式
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "name": "wallpaper_mypage 插件注册表",
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
   "plugins": [
     {
-      "id": "my-clock",
-      "source": "repo",
-      "repo": "your-name/wallpaper-plugin-my-clock",
-      "ref": "v0.1.0",
-      "commit": "0123456789abcdef0123456789abcdef01234567",
-      "sha256": "64 位十六进制，入口文件哈希（可选，CI 会校验）",
-      "path": "",
-      "entry": "plugin.js",
-      "manifest": "plugin.manifest.json",
-      "name": "我的时钟",
-      "description": "一个最小插件",
-      "icon": "◈",
-      "size": "medium",
-      "version": "0.1.0",
-      "author": "your-name",
-      "official": false,
+      "id": "github",
+      "source": "bundled",
+      "entry": "./plugins/github.js",
+      "manifest": "./plugins/github.manifest.json",
+      "name": "GitHub",
+      "version": "1.0.0",
+      "author": "wallpaper_mypage",
+      "official": true,
       "engine": "js",
-      "permissions": {
-        "cors": [],
-        "apis": [],
-        "companion": [],
-        "weapi": [],
-        "risk": "low"
-      },
-      "tags": ["工具"],
-      "options": {}
+      "permissions": { "cors": [], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },
+      "tags": ["数据与行情"]
+    },
+    {
+      "source": "repo",
+      "repo": "your-name/wallpaper-plugin-my-clock"
     }
   ]
 }
 ```
 
-字段说明：
+外部条目字段：
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `id` | 是 | kebab-case，全注册表唯一 |
-| `source` | 是 | `bundled`（官方内置）或 `repo`（外部仓库） |
-| `repo` | `repo` 必填 | `owner/name`，必须公开 |
-| `commit` | `repo` 必填 | 40 位 commit SHA，不能是分支名 |
-| `ref` | 否 | 人类可读的 tag，例如 `v0.1.0`；CI 以 `commit` 为准 |
-| `sha256` | 否 | 入口文件 SHA-256；填写后 CI 会校验 |
-| `path` | 否 | 仓库内子目录，默认根目录 |
-| `entry` | 是 | 入口 ES module，例如 `plugin.js` |
-| `manifest` | 是 | sidecar manifest，例如 `plugin.manifest.json` |
-| `permissions` | 是 | 必须与 manifest 的 `cors/apis/companion/weapi/risk` 完全一致 |
-| `official` | 否 | 第三方必须为 `false` |
+| `source` | 是 | 固定 `repo` |
+| `repo` | 是 | `owner/name`，必须是公开 GitHub 仓库 |
+| `entry` | 否 | 入口 ES module，默认 `plugin.js`；可带子目录 |
+| `manifest` | 否 | sidecar manifest，默认 `plugin.manifest.json` |
+| `path` | 否 | 仓库内子目录前缀，默认根目录 |
+| `id` / `name` | 否 | 仅用于审核备注；实际以 manifest 为准 |
+
+外部条目**不要写** `commit`、`sha256`、`version`、`permissions`。这些字段由注册表 CI 在
+PR 阶段直接拒绝，避免和插件仓库的真实版本漂移。
+
+内置条目继续使用完整的 `id` / `name` / `version` / `entry` / `manifest` / `permissions`。
 
 ## 3. 开发者发布流程
 
@@ -99,7 +83,7 @@ npm run security:scan
 npm test
 ```
 
-4. 提交并打 tag：
+4. 提交并打稳定 tag：
 
 ```bash
 git add -A
@@ -114,32 +98,70 @@ git push origin main --tags
 npm run registry:entry
 ```
 
-6. Fork 主仓库，把输出的 JSON 加进 `static/plugins/plugins.json` 的 `plugins` 数组，
-   提 PR。PR 只允许改这一个文件，且只增/改一条。
+输出类似：
+
+```json
+{
+  "source": "repo",
+  "repo": "your-name/wallpaper-plugin-my-clock"
+}
+```
+
+6. Fork 主仓库，把这一条加进 `static/plugins/plugins.json` 的 `plugins` 数组，提 PR。
+   PR 只允许改这一个文件，且只增/删一条。
 7. CI 通过、维护者 review 后合并。用户下次打开插件页即可看到。
+
+**以后发版**：改代码 → 升 `version` → `git tag vX.Y.Z` → `git push --tags`。不需要再改
+`plugins.json`。
 
 ## 4. PR CI 做什么
 
 `.github/workflows/validate-plugin-pr.yml`：
 
-1. `check-registry-pr.mjs` 检查 diff 只动 `plugins.json`，且只增/改/删一条；
-2. 检查 `repo`、`commit`、`entry`、`manifest`、`permissions` 的 schema；
-3. `actions/checkout` 拉取插件仓库的指定 commit；
+1. `check-registry-pr.mjs` 检查 diff 只动 `plugins.json`，且只新增/删除一条；
+2. `resolve-plugin-ref.mjs` 通过 `git ls-remote --tags` 解析插件仓库最新稳定 `vX.Y.Z` tag；
+3. `actions/checkout` 拉取该 tag 的源码；
 4. `validate-external-plugin.mjs`：
-   - manifest 与注册表元数据逐项比对；
-   - 入口文件大小、sha256；
+   - 校验 `manifest.version` 与 tag 一致；
+   - 校验入口路径、大小；
    - `plugin-security-scan.mjs` 扫描后门/危险 API；
    - Docker `--network none` 里跑 `plugin-contract-test.mjs`；
 5. 在 PR 里评论权限与检查摘要；
 6. 请求 Copilot code review（需要 `COPILOT_REVIEW_TOKEN`，或在仓库 Rules 里开启自动 review）。
 
-### 权限扩大
+### 删除
 
-更新已有插件时，如果新增了 `cors` / `apis` / `companion` / `weapi` 条目，或风险等级提升，
-CI 会失败，直到维护者加 `allow-permission-expansion` 标签。删除插件需要 `allow-remove`
-标签；更换 `repo` 需要 `allow-repo-change` 标签。
+删除插件需要 `allow-remove` 标签。删除只影响新安装；已安装卡片不会被自动移除。
 
-## 5. Copilot 配置
+### 更新
+
+repo-only 条目没有版本字段，注册表 PR **不允许更新已有条目**。更新插件直接在插件仓库
+发新 tag，客户端会读到新版本并显示“更新”。
+
+## 5. 客户端如何解析
+
+1. 读取 `./plugins/plugins.json`；
+2. 对 `source: repo` 的条目，先请求：
+
+```text
+https://cdn.jsdelivr.net/gh/<repo>@latest/plugin.manifest.json
+```
+
+3. 从响应头读取 `x-jsd-version`（jsDelivr 解析出的具体 tag）和
+   `x-jsd-version-type`；只有 `version` 类型才接受，`HEAD`/`branch` 说明仓库还没发版；
+4. 把安装地址固定到该 tag：
+
+```text
+https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.js
+https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.manifest.json
+```
+
+5. 已安装卡片继续使用旧 tag，直到用户点“更新”；
+6. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/risk`，权限扩大时高亮提示。
+
+`raw.githubusercontent.com` 返回 `text/plain`，浏览器会拒绝动态 import，不能用作插件地址。
+
+## 6. Copilot 配置
 
 Copilot code review 有两种触发方式：
 
@@ -153,19 +175,21 @@ POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers
 {"reviewers":["copilot-pull-request-reviewer[bot]"]}
 ```
 
-Copilot 只审查 PR diff。对于注册表 PR，diff 只有 `plugins.json`，所以真正的插件代码审查
-发生在插件仓库自己的 PR；注册表 CI 的确定性扫描才是合并门禁。两者不能互相替代。
+Copilot 只审查 PR diff。对于注册表 PR，diff 只有 `plugins.json`；真正的插件代码审查
+发生在插件仓库自己的 PR。注册表 CI 的确定性扫描是首次收录的合并门禁，两者不能互相替代。
 
-## 6. 官方内置插件
+## 7. 官方内置插件
 
 现有 31 个官方插件暂时保留 `source: bundled`，继续随壁纸打包，避免官方插件依赖 CDN。
 新增官方插件可以由维护者直接以 `bundled` 形式提交；第三方一律 `source: repo`。
 
-## 7. 安全边界
+## 8. 安全边界
 
-- `commit` 固定能防“合并后偷换代码”，但不能防作者一开始就提交恶意代码；所以还需要
-  静态扫描、禁网契约测试、Copilot review 和人工 review。
-- Worker 不是浏览器级沙箱；插件仍可能通过未收敛的 API 或浏览器漏洞逃逸。
+- repo-only 模式不再对每个版本做主线 CI；首次收录审查的是当时的最新 tag，后续版本依赖
+  插件仓库自己的 CI / CodeQL / Copilot review。
+- tag 仍然可以被 force push 改写；建议插件仓库开启 tag protection / branch protection。
+- 已安装插件固定到安装时的 tag，不会静默跟随 `@latest`；但 tag 被改写仍可能影响下次加载。
 - 静态扫描会被高级混淆绕过；它只负责把常见后门模式变成硬失败。
+- Worker 不是浏览器级沙箱；插件仍可能通过未收敛的 API 或浏览器漏洞逃逸。
 - jsDelivr 是第三方 CDN；主仓库不托管第三方代码，也不对其可用性做保证。
 - 不要给插件仓库写 secret；注册表 CI 不会把主仓库 secrets 传给插件代码。

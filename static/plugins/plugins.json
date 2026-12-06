@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "name": "wallpaper_mypage 插件注册表",
   "updated": "2026-12-06",
   "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
@@ -28,7 +28,7 @@
           "arknights"
         ],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "游戏与娱乐",
@@ -62,7 +62,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -117,7 +117,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "媒体与播放",
@@ -184,7 +184,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "工具与效率",
@@ -269,7 +269,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -304,7 +304,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -338,7 +338,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -372,7 +372,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -404,7 +404,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -497,7 +497,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -529,7 +529,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "桌面与组件",
@@ -562,7 +562,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -628,7 +628,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "时间与日历",
@@ -840,7 +840,7 @@
         ],
         "companion": [],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "数据与行情",
@@ -943,7 +943,7 @@
           "lyrics"
         ],
         "weapi": [],
-        "risk": "medium"
+        "risk": "low"
       },
       "tags": [
         "媒体与播放",

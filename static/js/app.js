@@ -175,6 +175,10 @@
     version: '1.0.0',
     updatedAt: 0,
     storeMeta: null,
+    store: [],
+    storeLoaded: false,
+    storeHydration: null,
+    storePromise: null,
     wallpaperHost: null,
     bgVideoUrl: '',
     bgVideoWarned: '',
@@ -1186,10 +1190,13 @@
     if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝 JS 插件');
     const inline = pluginManifestFromOption(opts);
     if (inline) {
-      return PluginSecurity.normalizeManifest(inline, {
+      const manifest = PluginSecurity.normalizeManifest(inline, {
         id: opts.pluginId || '',
         version: opts.pluginVersion || '',
       });
+      manifest.resolvedRef = '';
+      manifest.resolvedRefType = '';
+      return manifest;
     }
     const manifestUrl = PluginSecurity.deriveManifestUrl(pluginUrl, opts.manifestUrl);
     if (!manifestUrl) {
@@ -1218,6 +1225,10 @@
       id: opts.pluginId || '',
       version: opts.pluginVersion || '',
     });
+    // jsDelivr 会把 @latest 解析到具体 tag；这两个头让调用方能把安装地址
+    // 固定到解析后的 tag，避免已安装插件在后台被 @latest 悄悄换代。
+    manifest.resolvedRef = String(res.headers.get('x-jsd-version') || '').trim();
+    manifest.resolvedRefType = String(res.headers.get('x-jsd-version-type') || '').trim().toLowerCase();
     manifest.manifestUrl = manifestUrl;
     PLUGIN_MANIFEST_CACHE.set(key, manifest);
     return manifest;
@@ -7620,14 +7631,16 @@
     requestAnimationFrame(syncTabIndicators);
   }
 
-  // 插件注册表（plugins.json）是唯一源：内置插件用相对路径，第三方插件
-  // 用 repo + commit 固定到 jsDelivr，避免分支被改写后悄悄换代码。
+  // 插件注册表（plugins.json）是唯一源：
+  // - bundled：主仓库内置的相对路径；
+  // - repo：只登记插件仓库地址，客户端从 jsDelivr @latest 读 manifest，
+  //   再把安装地址固定到解析出的 tag；版本、权限、名称都以 manifest 为准。
   function jsdelivrBase(entry) {
     const repo = String(entry?.repo || '').trim().replace(/^\/+|\/+$/g, '');
-    const commit = String(entry?.commit || '').trim();
+    const ref = String(entry?.commit || entry?.ref || 'latest').trim();
     const dir = String(entry?.path || '').trim().replace(/^\/+|\/+$/g, '');
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/i.test(commit)) return '';
-    const base = `https://cdn.jsdelivr.net/gh/${repo}@${commit}`;
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[A-Za-z0-9._-]+$/.test(ref)) return '';
+    const base = `https://cdn.jsdelivr.net/gh/${repo}@${encodeURIComponent(ref)}`;
     return dir ? `${base}/${encodeURI(dir)}` : base;
   }
 
@@ -7640,16 +7653,89 @@
       const file = String(entry.entry || 'plugin.js').replace(/^\/+/, '');
       const manifest = String(entry.manifest || 'plugin.manifest.json').replace(/^\/+/, '');
       if (!base || !file || !manifest) return null;
+      out.repo = String(entry.repo || '').trim();
+      out.ref = String(entry.commit || entry.ref || 'latest').trim();
+      out.tracking = !entry.commit;
       out.url = `${base}/${encodeURI(file)}`;
       out.manifestUrl = `${base}/${encodeURI(manifest)}`;
-      if (out.official == null) out.official = false;
+      out.name = entry.name || out.repo;
+      out.description = entry.description || '正在读取插件 manifest…';
+      out.icon = entry.icon || '◈';
+      out.version = entry.version || '';
+      out.author = entry.author || '';
+      out.official = false;
+      out.engine = out.engine || 'js';
+      out.permissions = entry.permissions || { cors: [], apis: [], companion: [], weapi: [], risk: 'low' };
+      out.tags = Array.isArray(entry.tags) ? entry.tags : [];
     } else {
       out.url = entry.entry || entry.url;
       out.manifestUrl = entry.manifest || entry.manifestUrl;
       if (out.official == null) out.official = true;
+      out.engine = out.engine || 'js';
     }
-    out.engine = out.engine || 'js';
     return out;
+  }
+
+  function isRepoRegistryEntry(entry) {
+    return Boolean(entry && typeof entry === 'object' && (entry.source === 'repo' || (!entry.source && entry.repo)));
+  }
+
+  async function hydrateRepoEntry(entry) {
+    const base = registryEntryToStore(entry);
+    if (!base) return null;
+    try {
+      const manifest = await loadPluginManifest(base.url, { manifestUrl: base.manifestUrl });
+      const resolvedRef = String(manifest.resolvedRef || '').trim();
+      const resolvedType = String(manifest.resolvedRefType || '').trim();
+      // @latest 只有在仓库打了 tag 时才会解析成 version；HEAD/branch 说明还没发版。
+      if (!resolvedRef || (resolvedType && resolvedType !== 'version')) {
+        throw new Error('插件仓库还没有版本 tag');
+      }
+      const pinned = registryEntryToStore({ ...entry, ref: resolvedRef });
+      if (!pinned) throw new Error('无法解析插件地址');
+      return {
+        ...pinned,
+        id: manifest.id,
+        name: manifest.name,
+        description: manifest.description || '',
+        icon: base.icon || '◈',
+        size: base.size || 'medium',
+        version: manifest.version,
+        author: manifest.author || base.author || '',
+        permissions: pluginPermissionsOf(manifest),
+        tags: Array.isArray(manifest.tags) && manifest.tags.length ? manifest.tags : (base.tags || []),
+        tracking: true,
+        resolvedRef,
+        unavailable: false,
+      };
+    } catch (err) {
+      return {
+        ...base,
+        id: `repo:${String(entry.repo || '').toLowerCase()}`,
+        name: base.name || String(entry.repo || '未知插件'),
+        description: `插件仓库读取失败：${err.message || err}`,
+        version: '',
+        official: false,
+        permissions: { cors: [], apis: [], companion: [], weapi: [], risk: 'low' },
+        tags: [],
+        tracking: true,
+        unavailable: true,
+        error: String(err.message || err),
+      };
+    }
+  }
+
+  async function hydrateRepoEntries(entries) {
+    if (!entries.length) return;
+    const hydrated = await Promise.all(entries.map((entry) => hydrateRepoEntry(entry)));
+    const byRepo = new Map();
+    for (const item of hydrated) {
+      if (item?.repo) byRepo.set(item.repo.toLowerCase(), item);
+    }
+    state.store = (state.store || []).map((item) => {
+      if (!item?.tracking || !item.repo) return item;
+      return byRepo.get(item.repo.toLowerCase()) || item;
+    });
   }
 
   // 供无头回归测试直接校验解析规则；不暴露任何权限或凭据。
@@ -7659,16 +7745,31 @@
   });
 
   async function ensureStore() {
-    if (state.storeLoaded) return;
-    state.storeLoaded = true;
-    try {
-      const res = await fetch('./plugins/plugins.json', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!Array.isArray(data?.plugins)) return;
-      state.store = data.plugins.map(registryEntryToStore).filter((p) => p && p.name && p.url);
-      state.storeMeta = data;
-    } catch (_) { /* 没有注册表就用内置列表 */ }
+    if (!state.storePromise) {
+      state.storePromise = (async () => {
+        try {
+          const res = await fetch('./plugins/plugins.json', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!Array.isArray(data?.plugins)) return;
+          const bundled = [];
+          const repos = [];
+          for (const entry of data.plugins) {
+            // 兼容旧的 repo + commit 固定条目；新的 repo-only 条目才走 tag 解析。
+            if (isRepoRegistryEntry(entry) && !entry.commit) repos.push(entry);
+            else {
+              const item = registryEntryToStore(entry);
+              if (item) bundled.push(item);
+            }
+          }
+          state.store = [...bundled, ...repos.map(registryEntryToStore).filter(Boolean)];
+          state.storeMeta = data;
+          // 外部仓库的 manifest 不阻塞首屏；插件页打开时再等这个 Promise。
+          if (repos.length) state.storeHydration = hydrateRepoEntries(repos);
+        } catch (_) { /* 没有注册表就用内置列表 */ }
+      })();
+    }
+    await state.storePromise;
   }
 
   function pluginKey(url) {
@@ -7681,7 +7782,7 @@
   }
 
   function pluginVersionOf(entry) {
-    return String(entry?.version || '1.0.0');
+    return String(entry?.version || '').trim();
   }
 
   function versionedPluginUrl(url, version) {
@@ -7716,6 +7817,9 @@
     const pluginId = String(w.options?.pluginId || '');
     const entry = list.find((item) => (pluginId && item.id === pluginId) || (!pluginId && pluginKey(item.url) === key));
     if (!entry) return;
+    // 外部仓库条目跟随 tag 更新，但不能在后台静默换代码：
+    // 必须先由用户在插件页点“更新”，确认新 manifest 的权限后再固定到新 tag。
+    if (entry.tracking) return;
     const next = pluginVersionOf(entry);
     const current = String(w.options?.pluginVersion || '');
     if (current === next && String(w.options?.pluginUrl || '').includes(`v=${encodeURIComponent(next)}`)) return;
@@ -7743,6 +7847,33 @@
     }
   }
 
+  function pluginPermissionsOf(manifest) {
+    return {
+      cors: Array.isArray(manifest?.cors) ? [...manifest.cors] : [],
+      apis: Array.isArray(manifest?.apis) ? [...manifest.apis] : [],
+      companion: Array.isArray(manifest?.companion) ? [...manifest.companion] : [],
+      weapi: Array.isArray(manifest?.weapi) ? [...manifest.weapi] : [],
+      risk: manifest?.risk || 'low',
+    };
+  }
+
+  function permissionDelta(previous, next) {
+    if (!previous) return [];
+    const labels = { cors: 'CORS', apis: 'API', companion: 'companion', weapi: 'WE API' };
+    const changes = [];
+    for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+      const before = new Set((previous?.[key] || []).map(String));
+      for (const item of next?.[key] || []) {
+        if (!before.has(String(item))) changes.push(`${labels[key]} 新增 ${item}`);
+      }
+    }
+    const rank = { low: 0, medium: 1, high: 2 };
+    if ((rank[next?.risk] || 0) > (rank[previous?.risk] || 0)) {
+      changes.push(`风险等级 ${previous?.risk || 'low'} → ${next?.risk || 'low'}`);
+    }
+    return changes;
+  }
+
   function pluginPermissionChips(entry) {
     const perms = entry && entry.permissions ? entry.permissions : {};
     const risk = perms.risk || 'low';
@@ -7762,29 +7893,32 @@
     </div>`;
   }
 
-  async function confirmPluginInstall(entry, manifest) {
+  async function confirmPluginInstall(entry, manifest, previousPermissions = null, isUpdate = false) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
     const description = String(entry.description || manifest.description || '').trim();
     const tags = Array.isArray(entry.tags) && entry.tags.length
       ? entry.tags
       : (Array.isArray(manifest.tags) ? manifest.tags : []);
+    const version = pluginVersionOf(entry);
+    const delta = permissionDelta(previousPermissions, pluginPermissionsOf(manifest));
     const lines = [
       description || '（这个插件没有填写描述）',
       ...(tags.length ? [`标签：${tags.join(' / ')}`] : []),
       '',
-      `作者：${entry.author || manifest.author || '未署名'}    版本：v${pluginVersionOf(entry)}`,
+      `作者：${entry.author || manifest.author || '未署名'}    版本：${version ? `v${version}` : '未知'}`,
       `能力：${PluginSecurity.permissionText(manifest)}`,
+      ...(delta.length ? ['', '权限变化：', ...delta.map((line) => `• ${line}`)] : []),
       ...(warnings.length ? ['', '风险提示：', ...warnings.map((line) => `• ${line}`)] : []),
       '',
-      warnings.length || manifest.risk === 'high'
+      warnings.length || manifest.risk === 'high' || delta.length
         ? '只安装你信任来源的插件。'
         : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
     return shellConfirm(lines.join('\n'), {
-      title: `安装「${entry.name}」`,
-      okText: '安装',
+      title: `${isUpdate ? '更新' : '安装'}「${entry.name}」`,
+      okText: isUpdate ? '更新' : '安装',
       cancelText: '取消',
-      danger: manifest.risk === 'high',
+      danger: manifest.risk === 'high' || delta.length > 0,
     });
   }
 
@@ -7813,24 +7947,25 @@
   function pluginCardHtml(p, index) {
     const installed = installedPluginWidgets(p);
     const version = pluginVersionOf(p);
-    const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
-    const action = stale ? 'data-update-plugin' : 'data-add-plugin';
-    const label = stale ? '更新' : installed.length ? '再添加' : '安装';
+    const available = !p.unavailable;
+    const stale = available && Boolean(version) && installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    const action = available ? (stale ? 'data-update-plugin' : 'data-add-plugin') : '';
+    const label = available ? (stale ? '更新' : installed.length ? '再添加' : '安装') : '不可用';
     const official = p.official !== false;
     return `
-      <div class="plugin-card${installed.length ? ' installed' : ''}" data-plugin-index="${index}">
+      <div class="plugin-card${installed.length ? ' installed' : ''}${available ? '' : ' unavailable'}" data-plugin-index="${index}">
         <div class="plugin-card-top">
           <span class="plugin-ico">${glyphIcon(p.icon)}</span>
           <strong title="${esc(p.name)}">${esc(shortText(p.name, 22))}</strong>
           <span class="plugin-badge${official ? '' : ' third'}">${official ? '官方' : '第三方'}</span>
-          <span class="plugin-ver">v${esc(version)}</span>
+          <span class="plugin-ver">${version ? `v${esc(version)}` : '—'}</span>
         </div>
         <p>${esc(p.description)}</p>
         <div class="plugin-tags">${pluginTags(p).map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>
         ${pluginPermissionChips(p)}
         <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
         <div class="plugin-actions">
-          <button class="btn tiny" ${action}="${index}" type="button">${label}</button>
+          <button class="btn tiny" ${available ? `${action}="${index}"` : 'disabled'} type="button">${label}</button>
           ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
         </div>
       </div>`;
@@ -7840,6 +7975,9 @@
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
     await ensureStore();
+    if (state.storeHydration) {
+      try { await state.storeHydration; } catch (_) { /* 单个仓库失败已降级为卡片 */ }
+    }
     const all = state.store?.length ? state.store : BUILTIN_PLUGINS;
     state.pluginList = all;
     const meta = state.storeMeta || {};
@@ -7981,6 +8119,10 @@
   async function installPlugin(index) {
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
+    if (entry.unavailable) {
+      toast(`插件不可用：${entry.error || 'manifest 读取失败'}`, 'err');
+      return;
+    }
     let manifest;
     try {
       manifest = await loadManifestForEntry(entry);
@@ -7988,16 +8130,24 @@
       toast(`插件 manifest 无效：${err.message || err}`, 'err');
       return;
     }
-    if (!(await confirmPluginInstall(entry, manifest))) return;
-    const installed = installedPluginWidgets(entry);
     const version = pluginVersionOf(entry);
+    if (!version) {
+      toast('插件 manifest 缺少版本号', 'err');
+      return;
+    }
+    const installed = installedPluginWidgets(entry);
     const stale = installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    const previousPermissions = stale
+      ? (installed.map((w) => w.options?.pluginPermissions).find(Boolean) || null)
+      : null;
+    if (!(await confirmPluginInstall(entry, manifest, previousPermissions, stale))) return;
     if (stale) {
       installed.forEach((w) => {
         w.options = w.options || {};
         w.options.pluginId = entry.id;
         w.options.pluginUrl = versionedPluginUrl(entry.url, version);
         w.options.pluginVersion = version;
+        w.options.pluginPermissions = pluginPermissionsOf(manifest);
         w.options.manifestUrl = entry.manifestUrl || PluginSecurity.deriveManifestUrl(entry.url, '');
       });
       await saveConfig({ silent: true });
@@ -8038,7 +8188,8 @@
         pluginId: entry.id,
         pluginUrl: versionedPluginUrl(entry.url, entry.version),
         manifestUrl: entry.manifestUrl || (PluginSecurity ? PluginSecurity.deriveManifestUrl(entry.url, '') : ''),
-        pluginVersion: entry.version || '1.0.0',
+        pluginVersion: pluginVersionOf(entry) || '1.0.0',
+        pluginPermissions: pluginPermissionsOf(manifest),
         runtime: 'worker',
         timeout: 8000,
         refresh: 60,

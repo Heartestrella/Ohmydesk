@@ -92,7 +92,7 @@ function normalizeOrigin(value) {
 function riskOf(m) {
   if (['cors', 'apis', 'companion', 'weapi'].some((key) => (m[key] || []).includes('*'))) return 'high';
   if ((m.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x))) return 'medium';
-  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'arknights', 'http'].includes(x))) return 'medium';
+  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(x))) return 'medium';
   return 'low';
 }
 
@@ -232,7 +232,7 @@ if (!registry) {
   process.exit(1);
 }
 
-if (registry.schema !== 1) fail(`plugins.schema 必须是 1，当前是 ${registry.schema}`);
+if (registry.schema !== 2) fail(`plugins.schema 必须是 2，当前是 ${registry.schema}`);
 if (!registry.name) fail('plugins.name 不能为空');
 if (registry.updated && !DATE.test(registry.updated)) fail('plugins.updated 必须是 YYYY-MM-DD');
 if (!Array.isArray(registry.plugins) || !registry.plugins.length) fail('plugins.plugins 不能为空');
@@ -253,6 +253,46 @@ function safeRelative(value) {
 for (const [i, entry] of (registry.plugins || []).entries()) {
   const where = `plugins[${i}]${entry?.id ? `(${entry.id})` : ''}`;
   if (!entry || typeof entry !== 'object') { fail(`${where} 不是对象`); continue; }
+  const source = entry.source || (entry.repo ? 'repo' : 'bundled');
+
+  // 外部插件条目：只登记仓库地址，版本、权限、名称都在运行时从最新 tag 的 manifest 读取。
+  if (source === 'repo') {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) {
+      fail(`${where}.repo 必须是 owner/name`);
+    } else if (String(entry.repo).toLowerCase() === MAIN_REPO) {
+      warn(`${where}.repo 指向主仓库；官方内置插件请使用 source: bundled`);
+    }
+    if (entry.commit != null || entry.sha256 != null) {
+      fail(`${where} 是 repo-only 条目；不要写 commit/sha256，版本从插件仓库最新 tag 读取`);
+    }
+    if (entry.version != null) fail(`${where} 不要写 version；版本从插件仓库最新 tag 读取`);
+    if (entry.permissions != null) fail(`${where} 不要写 permissions；权限从 manifest 读取`);
+    if (entry.official === true) fail(`${where} 外部仓库条目不能 official: true`);
+    if (entry.ref != null) {
+      const ref = String(entry.ref).trim();
+      if (!/^[A-Za-z0-9._-]+$/.test(ref)) fail(`${where}.ref 只能是 tag 名或 latest`);
+    }
+    const entryFile = String(entry.entry || 'plugin.js').replace(/^\/+/, '');
+    const manifestFile = String(entry.manifest || 'plugin.manifest.json').replace(/^\/+/, '');
+    if (!safeRelative(entryFile)) fail(`${where}.entry 必须是仓库内相对路径`);
+    if (!safeRelative(manifestFile)) fail(`${where}.manifest 必须是仓库内相对路径`);
+    if (!/\.js$/i.test(entryFile)) fail(`${where}.entry 必须是 .js`);
+    if (!/\.json$/i.test(manifestFile)) fail(`${where}.manifest 必须是 .json`);
+    if (entry.path != null && entry.path !== '' && !safeRelative(entry.path)) fail(`${where}.path 必须是仓库内相对目录`);
+    if (entry.id != null && !ID.test(String(entry.id))) fail(`${where}.id 必须是 kebab-case`);
+    if (entry.id) {
+      if (ids.has(entry.id)) fail(`${where}.id 重复：${entry.id}`);
+      ids.add(entry.id);
+    }
+    if (entry.name != null && !String(entry.name).trim()) fail(`${where}.name 不能为空字符串`);
+    if (entry.name) {
+      if (names.has(entry.name)) warn(`${where}.name 重复：${entry.name}`);
+      names.add(entry.name);
+    }
+    continue;
+  }
+
+  if (source !== 'bundled') { fail(`${where}.source 只能是 bundled / repo`); continue; }
   if (!ID.test(String(entry.id || ''))) fail(`${where}.id 必须是 kebab-case`);
   if (ids.has(entry.id)) fail(`${where}.id 重复：${entry.id}`);
   ids.add(entry.id);
@@ -266,24 +306,6 @@ for (const [i, entry] of (registry.plugins || []).entries()) {
   if (entry.size && !SIZES.has(entry.size)) fail(`${where}.size 只能是 ${[...SIZES].join(' / ')}`);
   if (entry.options != null && (typeof entry.options !== 'object' || Array.isArray(entry.options))) fail(`${where}.options 必须是对象`);
 
-  const source = entry.source || (entry.repo ? 'repo' : 'bundled');
-  if (source === 'repo') {
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) {
-      fail(`${where}.repo 必须是 owner/name`);
-    } else if (String(entry.repo).toLowerCase() === MAIN_REPO) {
-      warn(`${where}.repo 指向主仓库；官方内置插件请使用 source: bundled`);
-    }
-    if (!/^[0-9a-f]{40}$/i.test(String(entry.commit || ''))) fail(`${where}.commit 必须是 40 位 commit SHA`);
-    if (entry.ref != null && !String(entry.ref).trim()) fail(`${where}.ref 不能为空字符串`);
-    if (!safeRelative(entry.entry)) fail(`${where}.entry 必须是仓库内相对路径`);
-    if (!safeRelative(entry.manifest)) fail(`${where}.manifest 必须是仓库内相对路径`);
-    if (entry.path != null && entry.path !== '' && !safeRelative(entry.path)) fail(`${where}.path 必须是仓库内相对目录`);
-    if (!entry.permissions) fail(`${where}.permissions 不能为空`);
-    if (entry.sha256 != null && !/^[0-9a-f]{64}$/i.test(String(entry.sha256))) fail(`${where}.sha256 必须是 64 位十六进制`);
-    continue;
-  }
-
-  if (source !== 'bundled') { fail(`${where}.source 只能是 bundled / repo`); continue; }
   if (entry.official !== true) fail(`${where}.official 必须是 true；第三方插件请使用 source: repo`);
   if (!entry.entry) { fail(`${where}.entry 不能为空`); continue; }
   if (urls.has(entry.entry)) warn(`${where}.entry 重复：${entry.entry}`);

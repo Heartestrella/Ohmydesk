@@ -52,5 +52,5 @@
     }
   ],
   "settingsHtml": "<p class=\"css-hint\">取长期凭证：先登录 <a href=\"https://www.skland.com\" target=\"_blank\" rel=\"noopener\">www.skland.com</a>，再打开 <a href=\"https://web-api.skland.com/account/info/hg\" target=\"_blank\" rel=\"noopener\">web-api.skland.com/account/info/hg</a>，把页面上的 <code>{\"content\":\"...\"}</code> 整段粘到下面的「森空岛凭证」里。这串是长期票，改密码才会失效；正常情况下几十年不用再换。凭证只保存在本机，插件不会上传到其他服务器。</p>",
-  "risk": "medium"
+  "risk": "low"
 }

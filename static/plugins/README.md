@@ -137,7 +137,7 @@ const target = ctx.options.__payload?.id;
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "name": "wallpaper_mypage 插件注册表",
   "updated": "2026-12-05",
   "plugins": [
@@ -158,32 +158,24 @@ const target = ctx.options.__payload?.id;
       "tags": ["数据与行情", "GitHub"]
     },
     {
-      "id": "my-clock",
       "source": "repo",
-      "repo": "your-name/wallpaper-plugin-my-clock",
-      "ref": "v0.1.0",
-      "commit": "0123456789abcdef0123456789abcdef01234567",
-      "path": "",
-      "entry": "plugin.js",
-      "manifest": "plugin.manifest.json",
-      "name": "我的时钟",
-      "version": "0.1.0",
-      "author": "your-name",
-      "official": false,
-      "permissions": { "cors": [], "apis": [], "companion": [], "weapi": [], "risk": "low" },
-      "tags": ["工具"]
+      "repo": "your-name/wallpaper-plugin-my-clock"
     }
   ]
 }
 ```
 
-`source: repo` 会被解析成 jsDelivr 地址：
+`source: repo` 只登记仓库地址，客户端先读：
 
-`https://cdn.jsdelivr.net/gh/<owner>/<repo>@<commit>/<path>/<entry>`
+`https://cdn.jsdelivr.net/gh/<owner>/<repo>@latest/plugin.manifest.json`
 
-jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent.com 不行（`text/plain`，动态 import 会被浏览器拒绝）。第三方插件必须公开仓库，并固定到 commit，不能写分支。
+再从响应头 `x-jsd-version` 拿到具体 tag，把安装地址固定到：
 
-安装器会按 `pluginId` / `pluginUrl` 识别已安装卡片，写入 `pluginVersion`，并在 URL 后追加 `?v=<version>`；清单版本变高时按钮变成「更新」，不会重复添加卡片。
+`https://cdn.jsdelivr.net/gh/<owner>/<repo>@<tag>/<path>/<entry>`
+
+jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent.com 不行（`text/plain`，动态 import 会被浏览器拒绝）。第三方插件必须公开仓库，并打稳定 `vX.Y.Z` tag。
+
+安装器会按 `pluginId` / `pluginUrl` 识别已安装卡片，写入 `pluginVersion` 和 `pluginPermissions`；清单版本变高时按钮变成「更新」。更新不会后台静默发生：用户点更新后，确认框会展示新增的 CORS / API / companion / WE API 权限。
 
 完整注册表与 PR 规范见 `docs/PLUGIN-REGISTRY.md`。
 

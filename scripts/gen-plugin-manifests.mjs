@@ -55,10 +55,9 @@ const PERMISSIONS = {
   arknights: { cors: ['https://zonai.skland.com'], apis: ['http'], companion: ['arknights'] },
 };
 
-const RISK_HIGH = new Set([
-  'openExternal', 'clipboard', 'notify',
-  'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file',
-  'arknights', 'http',
+const RISKY_APIS = new Set(['openExternal', 'clipboard', 'notify']);
+const RISKY_COMPANION = new Set([
+  'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http',
 ]);
 
 function anyWildcard(list) {
@@ -67,8 +66,8 @@ function anyWildcard(list) {
 
 function riskOf(manifest) {
   if (['cors', 'apis', 'companion', 'weapi'].some((key) => anyWildcard(manifest[key]))) return 'high';
-  if (manifest.apis.some((x) => RISK_HIGH.has(x))) return 'medium';
-  if (manifest.companion.some((x) => RISK_HIGH.has(x))) return 'medium';
+  if (manifest.apis.some((x) => RISKY_APIS.has(x))) return 'medium';
+  if (manifest.companion.some((x) => RISKY_COMPANION.has(x))) return 'medium';
   return 'low';
 }
 

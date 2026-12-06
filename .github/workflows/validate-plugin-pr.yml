@@ -36,23 +36,36 @@ jobs:
             --entry-file "$RUNNER_TEMP/registry-entry.json" \
             --github-output
 
-      - name: Checkout plugin repo at pinned commit
+      - name: Check full registry
+        if: steps.registry.outcome == 'success'
+        run: node scripts/check-plugins.mjs
+
+      - name: Resolve latest plugin tag
+        if: steps.registry.outcome == 'success' && steps.registry.outputs.mode != 'remove'
+        id: pluginref
+        run: |
+          node scripts/resolve-plugin-ref.mjs \
+            --repo "${{ steps.registry.outputs.repo }}" \
+            --github-output
+
+      - name: Checkout plugin repo at pinned tag
         if: steps.registry.outcome == 'success' && steps.registry.outputs.mode != 'remove'
         uses: actions/checkout@v4
         with:
           repository: ${{ steps.registry.outputs.repo }}
-          ref: ${{ steps.registry.outputs.commit }}
+          ref: ${{ steps.pluginref.outputs.ref }}
           path: plugin-src
           persist-credentials: false
 
       - name: Validate external plugin
         if: steps.registry.outcome == 'success' && steps.registry.outputs.mode != 'remove'
-        env:
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           node scripts/validate-external-plugin.mjs \
             --entry-file "$RUNNER_TEMP/registry-entry.json" \
             --dir plugin-src \
+            --repo "${{ steps.registry.outputs.repo }}" \
+            --ref "${{ steps.pluginref.outputs.ref }}" \
+            --commit "${{ steps.pluginref.outputs.commit }}" \
             --summary "$RUNNER_TEMP/plugin-review.md"
 
       - name: Write removal summary
@@ -61,7 +74,7 @@ jobs:
           cat > "$RUNNER_TEMP/plugin-review.md" <<EOF
           ## 插件注册表审查
 
-          - **操作**：删除 \`${{ steps.registry.outputs.id }}\`
+          - **操作**：删除 \`${{ steps.registry.outputs.id || steps.registry.outputs.repo }}\`
           - **结果**：已通过 \`allow-remove\` 门禁，等待维护者合并。
 
           > 删除只影响新安装；已安装卡片不会被自动移除。

@@ -167,7 +167,7 @@ const data = await ctx.companion.get('lyrics', {
 
 ## 安装器行为
 
-`static/plugins/plugins.json` 是唯一注册表。内置插件用 `source: bundled` + 相对 `entry/manifest`；第三方插件用 `source: repo` + `repo/commit/entry/manifest`，运行时解析成 jsDelivr 地址。每个条目还需要 `permissions` 摘要和 `tags`；`tags` 必须与 manifest 中的顺序一致。安装/更新时：
+`static/plugins/plugins.json` 是唯一注册表。内置插件用 `source: bundled` + 相对 `entry/manifest`；第三方插件用 `source: repo` 只登记 `repo`（可选 `entry/manifest/path`），版本、权限、tags 都从插件仓库最新稳定 tag 的 manifest 读取。首次收录由主仓库 CI 审查；后续发版只需要在插件仓库打新 tag，不再修改注册表。安装器会把地址固定到解析出的 tag；更新时必须由用户点击并确认新增权限。安装/更新时：
 
 1. 读取并校验 manifest；
 2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；

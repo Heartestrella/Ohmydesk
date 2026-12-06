@@ -1693,6 +1693,8 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .plugin-card p { margin: 0; font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); line-height: 1.45; }
 .plugin-card .btn { align-self: flex-start; }
 .plugin-card.installed { border-color: color-mix(in srgb, var(--accent) 34%, var(--color-border)); }
+.plugin-card.unavailable { opacity: .72; }
+.plugin-card.unavailable .plugin-ico { filter: grayscale(1); }
 .plugin-badge {
   flex: none;
   padding: 1px 5px;
