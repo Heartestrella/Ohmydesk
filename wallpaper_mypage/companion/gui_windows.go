@@ -18,6 +18,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -247,7 +248,11 @@ func (g *companionGUI) pluginRow(plugin InstalledPlugin) fyne.CanvasObject {
 		lines = append(lines, description)
 	}
 
-	checked := widget.NewCheck("启用", func(enabled bool) {
+	// 先设初值再挂 OnChanged：Fyne 的 SetChecked 会同步触发回调，
+	// 如果回调已经挂上，renderPlugins 会重建 checkbox 并再次触发，直接递归爆栈。
+	checked := widget.NewCheck("启用", nil)
+	checked.SetChecked(plugin.Enabled)
+	checked.OnChanged = func(enabled bool) {
 		state, err := g.srv.plugins.setEnabled(plugin.ID, enabled)
 		if err != nil {
 			dialog.ShowError(err, g.win)
@@ -256,8 +261,7 @@ func (g *companionGUI) pluginRow(plugin InstalledPlugin) fyne.CanvasObject {
 		}
 		g.renderPlugins(state)
 		g.pluginStatus.SetText(fmt.Sprintf("「%s」已%s；重新加载壁纸页后生效。", plugin.Name, map[bool]string{true: "启用", false: "禁用"}[enabled]))
-	})
-	checked.SetChecked(plugin.Enabled)
+	}
 
 	remove := widget.NewButtonWithIcon("删除", theme.DeleteIcon(), func() {
 		dialog.ShowConfirm("删除插件",
@@ -277,7 +281,9 @@ func (g *companionGUI) pluginRow(plugin InstalledPlugin) fyne.CanvasObject {
 	})
 	remove.Importance = widget.DangerImportance
 
-	controls := container.NewHBox(checked, remove)
+	// Border 的右侧子项会被拉到整行高度；放 HBox 会让按钮变成整行高的色块。
+	// 用带上下 Spacer 的 VBox 保持按钮原始高度并垂直居中。
+	controls := container.NewVBox(layout.NewSpacer(), checked, remove, layout.NewSpacer())
 	row := container.NewBorder(nil, nil, nil, controls, container.NewVBox(lines...))
 	return container.NewVBox(row, widget.NewSeparator())
 }
