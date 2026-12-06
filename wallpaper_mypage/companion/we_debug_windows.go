@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -85,6 +86,7 @@ func launchWallpaperEngineDetached(exe string) error {
 		return nil
 	}
 	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: detachedProcess | createNewProcessGroup | createBreakawayFromJob,
 	}
@@ -94,6 +96,7 @@ func launchWallpaperEngineDetached(exe string) error {
 		// gives WE its own process group, and Windows does not kill a process
 		// merely because its parent exits.
 		cmd = exec.Command(exe)
+		cmd.Dir = filepath.Dir(exe)
 		cmd.SysProcAttr = &syscall.SysProcAttr{
 			CreationFlags: detachedProcess | createNewProcessGroup,
 		}
@@ -114,7 +117,7 @@ func shellExecuteWallpaperEngine(exe string) error {
 		return err
 	}
 	params, _ := syscall.UTF16PtrFromString("")
-	dir, _ := syscall.UTF16PtrFromString("")
+	dir, _ := syscall.UTF16PtrFromString(filepath.Dir(exe))
 	ret, _, callErr := weDebugShellExecuteW.Call(
 		0,
 		uintptr(unsafe.Pointer(verb)),
