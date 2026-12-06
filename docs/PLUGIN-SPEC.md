@@ -174,6 +174,18 @@ const data = await ctx.companion.get('lyrics', {
 3. 有 `*` 或高危权限时弹窗列出具体风险；
 4. 安装后把 `manifestUrl` 和稳定的 `pluginId` 写入组件选项。
 
+## companion 插件管理（Windows amd64）
+
+插件的安装状态仍以壁纸页的 `localStorage` 为准。companion 不能直接读取 CEF 的 localStorage，因此页面会在启动、安装、更新、移除时把已安装插件的元数据同步到 companion：
+
+- `POST /plugins/sync`：页面上报所有主页面的 `jsplugin` 卡片；`authoritative: true` 表示这是一份完整安装列表。
+- companion 把元数据保存到 `%LOCALAPPDATA%\wallpaper_mypage\plugins.json`，并在 Fyne 面板的「插件管理」页展示。
+- 面板的启用/禁用状态由 companion 保存，页面同步不会覆盖它；页面下次加载或轮询时用 `pluginEnabled: false` 隐藏对应卡片。
+- 面板删除采用 tombstone（`deleted: true`）；页面收到 `deleted` 后移除对应卡片，下一次同步不再报告该 ID 时 companion 自动清理 tombstone。
+- 旧卡片没有 `pluginId` 时，页面用去掉 query/hash 的插件 URL 作为稳定回退 ID。
+
+Windows arm64 目前仍使用旧 Win32/GDI 面板，不提供此页面。
+
 ## 已知边界
 
 - Worker 断网是运行时硬化，不是浏览器级沙箱。插件模块如果执行 `import()` 仍可能加载远程模块；后续应加 CSP / 插件 hash 校验，或彻底禁止远程插件。

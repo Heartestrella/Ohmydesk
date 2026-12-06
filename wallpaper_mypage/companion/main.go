@@ -92,6 +92,7 @@ type Server struct {
 	wallpaperConvertJobs map[string]*convertJob
 
 	mediaStatus *mediaStatusService
+	plugins     *pluginRegistry
 }
 
 func main() {
@@ -222,6 +223,7 @@ func newServer(addr, token string) *Server {
 		shortcutChanges:      make(chan shortcutChange, 128),
 		convertJobs:          map[string]*convertJob{},
 		wallpaperConvertJobs: map[string]*convertJob{},
+		plugins:              newPluginRegistry(pluginRegistryPath()),
 	}
 	s.mediaStatus = newMediaStatusService()
 	s.mediaStatus.Start()
@@ -237,6 +239,10 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/http", s.handleHTTPProxy)
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/ui", s.handleUIState)
+	mux.HandleFunc("/plugins", s.handlePlugins)
+	mux.HandleFunc("/plugins/sync", s.handlePluginsSync)
+	mux.HandleFunc("/plugins/toggle", s.handlePluginToggle)
+	mux.HandleFunc("/plugins/delete", s.handlePluginDelete)
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)
 	mux.HandleFunc("/open-url", s.handleOpenURL)

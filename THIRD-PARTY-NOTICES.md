@@ -21,6 +21,19 @@ Request paths and response envelopes for NetEase Cloud Music (`eapi`), QQ Music 
 [Lyricify-Lyrics-Helper](https://github.com/WXRIW/Lyricify-Lyrics-Helper) (Apache-2.0).
 The Go implementation here is original; no code was copied.
 
+## Companion GUI
+
+The Windows amd64 companion GUI is built with [Fyne](https://github.com/fyne-io/fyne)
+(`fyne.io/fyne/v2`), licensed under the BSD 3-Clause License.
+
+`wallpaper_mypage/companion/gui-font.ttf` is a subset of
+[Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) (Copyright © 2014-2021
+Adobe, with Reserved Font Name "Source"; Copyright © Google Inc.), licensed under
+the SIL Open Font License 1.1. It is embedded only to render Chinese and Latin UI
+text; the complete OFL text is in `wallpaper_mypage/companion/FONT-LICENSE.txt`.
+
+`wallpaper_mypage/companion/icon.png` is generated from the project's own `logo.ico`.
+
 ## Bundled vendor files
 
 | File | Project | License |

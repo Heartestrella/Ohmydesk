@@ -29,6 +29,13 @@
 
 > 发布由 `.github/workflows/release.yml` 自动完成：推送 `v*` tag（例如 `v0.6.1`）后，会先校验 tag 与 `wallpaper_mypage/version.json` 一致，再构建 Windows amd64 / arm64 companion、完整包和更新包，最后上传到 GitHub Releases。
 
+## companion 面板
+
+- Windows amd64 的 companion 面板使用 [Fyne](https://github.com/fyne-io/fyne)（需要 OpenGL / CGO），提供「概览」和「插件管理」两个页面。
+- 插件安装状态由壁纸页在启动、安装、移除、更新时同步到 companion，保存在 `%LOCALAPPDATA%\wallpaper_mypage\plugins.json`；面板可以启用、禁用或删除已安装插件。禁用插件不会出现在壁纸页；删除会保留 tombstone，壁纸页下一次加载时移除对应卡片。
+- Windows arm64 暂时继续使用旧 Win32/GDI 面板（Fyne 当前没有 Windows arm64 桌面工具链），不包含插件管理页。
+- 从源码构建 Windows amd64 时需要 MinGW（如 `x86_64-w64-mingw32-gcc`）；`scripts/build-wallpaper.mjs` 会自动为 amd64 打开 `CGO_ENABLED=1`。
+
 ## 歌词
 
 - 歌词是标准插件 `static/plugins/lyrics.js`（`plugins.json` 已登记，`lyrics.manifest.json` 声明 `cors: lrclib.net`、`apis: http/storage`、`companion: lyrics`）

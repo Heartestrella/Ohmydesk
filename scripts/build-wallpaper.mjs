@@ -66,11 +66,12 @@ companion 目标：Windows ${companionArch}
 4. 壁纸底部系统媒体长条右侧的上一首 / 播放暂停 / 下一首会通过 companion 控制 SMTC；未设置「只监听媒体应用」时发送 Windows 媒体键，设置后精确控制该应用的会话。
 5. 壁纸设置里不能输入文字时，点右下角「键盘输入」使用屏幕键盘；粘贴按钮优先通过 companion 读取剪贴板，浏览器剪贴板只做回退。
 6. 不想显示桌面应用卡片时，把「显示桌面应用卡片」关掉；媒体控制仍可使用。
-7. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
+7. Windows amd64 的 companion 面板使用 Fyne（fyne.io）。打开面板 →「插件管理」可以查看壁纸页已安装的 JS 插件，并启用、禁用或删除；状态修改后壁纸页下一次加载/轮询时生效。
+8. 如果通过 -control openWallpaper -file 打开后属性没生效（该命令可能按项目默认值启动），运行：
    wallpaper64.exe -control applyProperties -properties RAW~({"shortcutsurl":"http://127.0.0.1:17321/?token=...","shortcutstoken":"...","backgroundtype":"video","backgroundurl":"C:/path/to/bg.webm"})~END
-8. 更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后以托盘后台方式拉起 companion；不想自启可运行：
+9. 更新脚本会把开机启动写入 HKCU Run（wallpaper_mypage-companion），重启后以托盘后台方式拉起 companion；不想自启可运行：
    companion\\wallpaper_mypage-companion.exe -remove-autostart
-9. 已有工程更新（保留 project.json 和配置）：
+10. 已有工程更新（保留 project.json 和配置）：
    powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
    更新脚本会备份旧文件、覆盖页面与 companion、写开机启动并启动新版。
 
@@ -131,6 +132,16 @@ function buildCompanion() {
   }
   const outDir = path.join(projectDir, 'companion');
   fs.mkdirSync(outDir, { recursive: true });
+  // Windows amd64 使用 Fyne（需要 CGO/OpenGL）；Windows arm64 继续使用
+  // 旧的 Win32/GDI 过渡 GUI，因此保持 CGO=0。
+  const useFyne = companionArch === 'amd64';
+  const cgoEnabled = useFyne ? '1' : '0';
+  const env = { ...process.env, GOOS: 'windows', GOARCH: companionArch, CGO_ENABLED: cgoEnabled };
+  if (useFyne) {
+    const cc = process.env.MYPAGE_WINDOWS_CC
+      || (process.platform === 'linux' ? 'x86_64-w64-mingw32-gcc' : '');
+    if (cc) env.CC = cc;
+  }
   try {
     execFileSync('go', [
       'build', '-trimpath', '-ldflags', '-s -w -H=windowsgui',
@@ -139,11 +150,13 @@ function buildCompanion() {
     ], {
       cwd: path.join(root, 'wallpaper_mypage/companion'),
       stdio: 'inherit',
-      env: { ...process.env, GOOS: 'windows', GOARCH: companionArch, CGO_ENABLED: '0' },
+      env,
     });
     fs.copyFileSync(path.join(root, 'wallpaper_mypage/companion/list-shortcuts.ps1'), path.join(outDir, 'list-shortcuts.ps1'));
     fs.copyFileSync(path.join(root, 'wallpaper_mypage/install/start-companion.bat'), path.join(outDir, 'start-companion.bat'));
-    log(`companion.exe 已编译（windows/${companionArch}）`);
+    fs.copyFileSync(path.join(root, 'wallpaper_mypage/companion/FONT-LICENSE.txt'), path.join(outDir, 'FONT-LICENSE.txt'));
+    fs.copyFileSync(path.join(root, 'THIRD-PARTY-NOTICES.md'), path.join(outDir, 'THIRD-PARTY-NOTICES.md'));
+    log(`companion.exe 已编译（windows/${companionArch}${useFyne ? ' · Fyne' : ' · legacy GUI'}）`);
   } catch (err) {
     if (requireCompanion) fail(`companion 编译失败：${err.message}`);
     log(`companion 编译失败（仍会打包源码）：${err.message}`);

@@ -67,7 +67,7 @@ try {
   execFileSync('go', ['test', './...'], {
     cwd: path.join(root, 'wallpaper_mypage/companion'),
     stdio: 'pipe',
-    env: { ...process.env, CGO_ENABLED: '0' },
+    env: { ...process.env, CGO_ENABLED: process.env.CGO_ENABLED || '0' },
   });
   ok('companion go test 通过');
 } catch (err) {

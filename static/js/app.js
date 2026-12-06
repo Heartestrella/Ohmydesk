@@ -202,6 +202,9 @@
     wpKeyboardTarget: null,
     uploadJobs: new Map(),
     pluginTag: '',
+    pluginSyncPromise: null,
+    pluginSyncTimer: 0,
+    pluginStateApplied: false,
     alarmFired: new Set(),
     alarmAudio: null,
     windowZ: 40,
@@ -2831,6 +2834,10 @@
     try {
       state.presets = STATIC_PRESETS;
       state.config = loadSavedConfig();
+      if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
+      // 先和 companion 对齐已安装插件：把 GUI 的启用状态/删除 tombstone
+      // 应用回本地配置，再渲染页面；companion 不可用时静默跳过。
+      await syncPluginsWithCompanion({ apply: true });
       if (state._configMigrated) {
         state._configMigrated = false;
         persistConfig();
@@ -2846,12 +2853,12 @@
       } catch (_) { /* version.json 不存在时使用构建版本兜底 */ }
       await ensureStore();
       applySavedCss();
-      if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       ensureShortcutsWidget();
       bindBackgroundVideoEvents();
       applyConfig();
       renderAll();
       startClock();
+      startPluginStatePolling();
       bindGlobal();
       installWallpaperFormGuards();
       bindExternalLinkGuard();
@@ -4866,8 +4873,9 @@
     clearTimers();
     const grid = $('#grid');
     grid.innerHTML = '';
-    const widgets = state.config?.widgets || [];
-    if (!widgets.length) {
+    const allWidgets = state.config?.widgets || [];
+    const widgets = allWidgets.filter((w) => !isPluginDisabled(w));
+    if (!allWidgets.length) {
       grid.innerHTML = `<div class="page-empty">
         <div class="page-empty-mark">${icon('plus')}</div>
         <div class="page-empty-title">这个页面还是空的</div>
@@ -5059,6 +5067,7 @@
   }
 
   async function loadWidget(w, force = false) {
+    if (isPluginDisabled(w)) return;
     if (w.type === 'jsplugin') syncWidgetPluginVersion(w);
     const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
     if (!card) return;
@@ -7805,6 +7814,154 @@
     });
   }
 
+  // 插件在 companion 里的稳定 ID：新版卡片用 pluginId；旧卡片没有 pluginId 时
+  // 用去掉 query/hash 的 URL 作为回退身份，保证同一插件跨版本仍能对上。
+  function pluginWidgetIdentity(w) {
+    if (!w || w.type !== 'jsplugin') return '';
+    const explicit = String(w.options?.pluginId || '').trim();
+    if (explicit) return explicit;
+    return pluginKey(w.options?.pluginUrl);
+  }
+
+  function allPluginWidgets() {
+    if (!state.config) return [];
+    const out = [];
+    const seen = new Set();
+    const add = (list) => {
+      for (const w of Array.isArray(list) ? list : []) {
+        if (!w || w.type !== 'jsplugin' || !w.id || seen.has(w.id)) continue;
+        seen.add(w.id);
+        out.push(w);
+      }
+    };
+    for (const page of state.config.pages || []) add(page?.widgets);
+    // 顶层 widgets 是活动页镜像；有些迁移配置可能只有顶层列表。
+    add(state.config.widgets);
+    return out;
+  }
+
+  function installedPluginSyncRecords() {
+    const records = new Map();
+    for (const w of allPluginWidgets()) {
+      const id = pluginWidgetIdentity(w);
+      if (!id || records.has(id)) continue;
+      const options = w.options || {};
+      const manifestUrl = String(options.manifestUrl || '').trim();
+      records.set(id, {
+        id,
+        name: String(w.title || options.pluginName || id).trim() || id,
+        version: String(options.pluginVersion || '').trim(),
+        description: String(options.pluginDescription || '').trim(),
+        source: String(options.pluginSource || (manifestUrl ? 'manifest' : 'url')).trim(),
+        entry: String(options.pluginUrl || '').trim(),
+        manifestUrl,
+        repo: String(options.pluginRepo || '').trim(),
+      });
+    }
+    return [...records.values()];
+  }
+
+  function isPluginDisabled(w) {
+    return Boolean(w && w.type === 'jsplugin' && w.options?.pluginEnabled === false);
+  }
+
+  function applyCompanionPluginState(serverState) {
+    if (!serverState || !state.config) return false;
+    const deleted = new Set((serverState.deleted || []).map(String));
+    const byId = new Map();
+    for (const record of serverState.plugins || []) {
+      if (record && record.id) byId.set(String(record.id), record);
+    }
+    let changed = false;
+    const filterDeleted = (list) => {
+      const source = Array.isArray(list) ? list : [];
+      const next = source.filter((w) => !(w.type === 'jsplugin' && deleted.has(pluginWidgetIdentity(w))));
+      if (next.length !== source.length) changed = true;
+      return next;
+    };
+    for (const page of state.config.pages || []) {
+      page.widgets = filterDeleted(page.widgets);
+    }
+    state.config.widgets = filterDeleted(state.config.widgets);
+
+    for (const w of allPluginWidgets()) {
+      const id = pluginWidgetIdentity(w);
+      if (!id || deleted.has(id)) continue;
+      const record = byId.get(id);
+      if (!record) continue;
+      const enabled = record.enabled !== false;
+      w.options = w.options || {};
+      if (w.options.pluginEnabled !== enabled) {
+        w.options.pluginEnabled = enabled;
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (!state.config.widgets?.length && state.config.pages?.length) {
+        const active = state.config.pages.find((p) => p.id === state.config.activePage) || state.config.pages[0];
+        if (active) state.config.widgets = active.widgets || [];
+      }
+      persistConfig();
+    }
+    return changed;
+  }
+
+  // 页面 -> companion：上报所有页面的 jsplugin 卡片；companion 只保存元数据，
+  // enabled 由 GUI 决定，所以页面同步不会覆盖用户刚在 GUI 里设置的开关。
+  async function syncPluginsWithCompanion(opts = {}) {
+    if (!state.config) return null;
+    if (state.pluginSyncPromise) return state.pluginSyncPromise;
+    const endpoint = companionEndpoint('/plugins/sync');
+    if (!endpoint) return null;
+    const payload = { authoritative: true, plugins: installedPluginSyncRecords() };
+    const promise = (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data && data.ok ? data : null;
+      } catch (_) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    state.pluginSyncPromise = promise;
+    try {
+      const serverState = await promise;
+      if (serverState && opts.apply) {
+        const changed = applyCompanionPluginState(serverState);
+        state.pluginStateApplied = true;
+        if (changed && opts.cleanup !== false) {
+          // 删除 tombstone 在页面移除卡片后，再同步一次让 companion 清理记录。
+          setTimeout(() => { void syncPluginsWithCompanion({ apply: false, cleanup: false }); }, 700);
+        }
+      }
+      return serverState;
+    } finally {
+      if (state.pluginSyncPromise === promise) state.pluginSyncPromise = null;
+    }
+  }
+
+  function startPluginStatePolling() {
+    if (state.pluginSyncTimer) return;
+    state.pluginSyncTimer = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible' || state.editing) return;
+      const serverState = await syncPluginsWithCompanion({ apply: false });
+      if (!serverState) return;
+      const changed = applyCompanionPluginState(serverState);
+      if (changed && !state.editing) renderAll();
+    }, 15000);
+  }
+
   // 官方插件升级后，已安装卡片也要跟着换 URL 版本，否则 CEF 会继续命中
   // 旧插件代码的缓存（converter 从 1.0.0 升到 1.1.0 时必须自动生效）。
   function syncWidgetPluginVersion(w) {
@@ -8153,6 +8310,7 @@
       await saveConfig({ silent: true });
       await Promise.all(installed.map((w) => loadWidget(w, true)));
       if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
+      await syncPluginsWithCompanion({ apply: true });
       toast(`已更新插件：${entry.name} v${version}`);
       return;
     }
@@ -8172,6 +8330,7 @@
     if (!state.config.widgets.length) renderAll();
     else renderWidgetList();
     if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
+    await syncPluginsWithCompanion({ apply: true });
     toast(`已移除插件：${entry.name}`);
   }
 
@@ -8190,6 +8349,7 @@
         manifestUrl: entry.manifestUrl || (PluginSecurity ? PluginSecurity.deriveManifestUrl(entry.url, '') : ''),
         pluginVersion: pluginVersionOf(entry) || '1.0.0',
         pluginPermissions: pluginPermissionsOf(manifest),
+        pluginEnabled: true,
         runtime: 'worker',
         timeout: 8000,
         refresh: 60,
@@ -8201,6 +8361,7 @@
     appendWidgetCard(widget);
     renderWidgetList();
     if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
+    await syncPluginsWithCompanion({ apply: true });
     toast(`已安装插件：${entry.name}`);
   }
 
@@ -9035,6 +9196,13 @@
     } else {
       edited = state.config.widgets.find((x) => x.id === m.id);
       if (edited) {
+        // 编辑卡片时保留插件身份/权限/GUI 启用状态；这些字段不在普通表单里。
+        if (edited.type === 'jsplugin') {
+          const previous = edited.options || {};
+          for (const key of ['pluginId', 'pluginVersion', 'pluginPermissions', 'pluginEnabled', 'pluginRepo', 'pluginDescription', 'pluginSource']) {
+            if (options[key] === undefined && previous[key] !== undefined) options[key] = previous[key];
+          }
+        }
         edited.title = title;
         edited.size = size;
         edited.options = options;
