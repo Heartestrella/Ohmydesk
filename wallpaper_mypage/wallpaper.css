@@ -764,6 +764,34 @@ html.we-wallpaper.we-hide-status .we-status { display: none; }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.we-np-line-inner {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* 长句当前歌词：整个句子上移，而不是在末尾显示省略号 */
+.we-np-current.is-marquee .we-np-line-inner {
+  display: inline-block;
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  animation: we-np-marquee var(--we-np-marquee-duration, 6s) linear 0.35s 1 forwards;
+}
+@keyframes we-np-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--we-np-shift, 0)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .we-np-current.is-marquee .we-np-line-inner {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: none;
+    transform: none;
+  }
+}
 .we-np-current {
   min-height: 22px;
   color: var(--color-foreground);
@@ -913,6 +941,13 @@ html.we-wallpaper body.lyrics-ambient .we-nowplaying {
 }
 html.we-wallpaper .we-np-line.is-line-in {
   animation-duration: 360ms !important;
+}
+/* 壁纸模式会全局压掉动画；这一条必须单独恢复，否则长歌词不会滚动 */
+html.we-wallpaper .we-np-current.is-marquee .we-np-line-inner {
+  animation-duration: var(--we-np-marquee-duration, 6s) !important;
+  animation-delay: 0.35s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
 }
 
 /* 长条出现时，Dock / 状态条上移，避免互相压住 */

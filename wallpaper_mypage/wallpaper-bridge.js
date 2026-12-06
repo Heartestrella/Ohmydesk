@@ -817,17 +817,76 @@
     return index;
   }
 
-  function setLyricLine(el, text, animate = true) {
+  function lyricLineInner(el) {
+    let inner = el.querySelector('.we-np-line-inner');
+    if (!inner) {
+      inner = document.createElement('span');
+      inner.className = 'we-np-line-inner';
+      el.textContent = '';
+      el.appendChild(inner);
+    }
+    return inner;
+  }
+
+  // 长句不截断：测量文本宽度，超过可视宽度时把内部文本向左缓慢推到底。
+  // 只对当前正在唱的一句生效，下一句仍保持省略号预览。
+  function refreshLyricMarquee(el) {
+    if (!el || !el.classList.contains('we-np-current')) return;
+    const inner = el.querySelector('.we-np-line-inner');
+    if (!inner) return;
+    const value = inner.textContent || '';
+    const width = el.clientWidth;
+    if (el.hidden || !value || width <= 0) {
+      el.classList.remove('is-marquee');
+      el.dataset.marqueeKey = '';
+      el.style.removeProperty('--we-np-shift');
+      el.style.removeProperty('--we-np-marquee-duration');
+      return;
+    }
+    const contentWidth = Math.ceil(inner.scrollWidth);
+    const shift = contentWidth - width;
+    if (shift <= 2) {
+      el.classList.remove('is-marquee');
+      el.dataset.marqueeKey = '';
+      el.style.removeProperty('--we-np-shift');
+      el.style.removeProperty('--we-np-marquee-duration');
+      return;
+    }
+    const key = `${width}:${contentWidth}:${value.length}`;
+    if (el.dataset.marqueeKey === key && el.classList.contains('is-marquee')) return;
+    const distance = shift + 4;
+    const duration = Math.min(5.5, Math.max(1.8, distance / 150));
+    el.dataset.marqueeKey = key;
+    el.style.setProperty('--we-np-shift', `-${distance}px`);
+    el.style.setProperty('--we-np-marquee-duration', `${duration.toFixed(2)}s`);
+    el.classList.add('is-marquee');
+  }
+
+  function setLyricLine(el, text, animate = true, token = '') {
     if (!el) return;
     const value = String(text || '').trim();
+    const wasHidden = el.hidden;
     el.hidden = !value;
-    if (el.textContent === value) return;
-    el.textContent = value;
+    const inner = lyricLineInner(el);
+    const stamp = String(token || value);
+    const contentChanged = inner.textContent !== value;
+    const stampChanged = el.dataset.lineStamp !== stamp;
+    if (!contentChanged && !stampChanged && !wasHidden) {
+      refreshLyricMarquee(el);
+      return;
+    }
+    if (contentChanged) inner.textContent = value;
+    el.dataset.lineStamp = stamp;
+    el.classList.remove('is-line-in');
+    el.classList.remove('is-marquee');
+    el.dataset.marqueeKey = '';
+    el.style.removeProperty('--we-np-shift');
+    el.style.removeProperty('--we-np-marquee-duration');
     if (value && animate) {
-      el.classList.remove('is-line-in');
       void el.offsetWidth;
       el.classList.add('is-line-in');
     }
+    refreshLyricMarquee(el);
   }
 
   // ---------------------------------------------------------
@@ -1257,9 +1316,11 @@
     const lyrics = state.lyrics;
     let current = '';
     let next = '';
+    let token = '';
 
     if (lyrics.status === 'ready' && lyrics.lines.length) {
       const index = findLyricIndex(lyrics.lines, getPlaybackPosition());
+      token = `line:${index}`;
       if (index < 0) {
         current = '前奏';
         next = lyrics.lines[0]?.text || '';
@@ -1268,17 +1329,21 @@
         next = lyrics.lines[index + 1]?.text || '';
       }
     } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
+      token = 'status:loading';
       current = '正在匹配歌词…';
       next = m.artist ? `${m.artist} · 歌词插件` : '歌词插件';
     } else if (lyrics.status === 'instrumental') {
+      token = 'status:instrumental';
       current = '纯音乐 请欣赏';
       next = '';
     } else if (lyrics.status === 'error') {
+      token = 'status:error';
       current = '未匹配到歌曲';
       next = '歌词服务暂不可用，可稍后重试';
     } else if (m.title) {
       // 已拿到 LRCLIB 元数据（可能只有时长）时，不要再说“未匹配到歌曲”；
       // 没有逐行歌词和没有找到歌曲是两件事。
+      token = 'status:meta';
       current = lyrics.duration > 0 ? '暂无逐行歌词' : '未匹配到歌曲';
       next = lyrics.duration > 0
         ? (m.artist ? `${m.artist} · 该来源未提供逐行歌词` : '该来源未提供逐行歌词')
@@ -1286,8 +1351,8 @@
     }
 
     if (m.seekError) next = m.seekError;
-    setLyricLine(currentEl, current);
-    setLyricLine(nextEl, next, true);
+    setLyricLine(currentEl, current, true, token);
+    setLyricLine(nextEl, next, true, `${token}:next`);
     const position = getPlaybackPosition();
     if (elapsedEl) elapsedEl.textContent = formatClock(position);
     const visualDuration = effectiveMediaDuration();
@@ -1546,8 +1611,8 @@
             <span class="we-np-clock"><span class="we-np-elapsed">0:00</span><span class="we-np-sep">/</span><span class="we-np-duration">--:--</span></span>
           </div>
           <div class="we-np-lyrics" aria-live="polite">
-            <div class="we-np-line we-np-current"></div>
-            <div class="we-np-line we-np-next"></div>
+            <div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div>
+            <div class="we-np-line we-np-next"><span class="we-np-line-inner"></span></div>
           </div>
           <div class="we-np-progress"><i></i></div>
         </div>

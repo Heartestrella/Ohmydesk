@@ -33,7 +33,7 @@ import (
 	"time"
 )
 
-const version = "0.6.0"
+const version = "0.6.1"
 
 const (
 	// 桌面变化去抖窗口：批量复制文件时合并成一次增量更新。

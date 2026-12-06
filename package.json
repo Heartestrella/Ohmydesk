@@ -1,7 +1,7 @@
 {
   "name": "wallpaper_mypage",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Mypage（UI）· Wallpaper Engine 本地 Web 壁纸",
   "scripts": {
     "build": "node -e \"console.log('static assets, no build step')\"",
