@@ -37,22 +37,45 @@ type InstalledPlugin struct {
 	Deleted bool `json:"deleted,omitempty"`
 }
 
+// PendingPlugin 是 companion 面板排队、等待壁纸页安装的插件。
+// 页面下一次 /plugins/sync 时会读取它，创建 jsplugin 卡片后再同步回
+// companion；sync 看到同 id 的安装记录后自动清掉这条 pending。
+type PendingPlugin struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Version     string         `json:"version,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Source      string         `json:"source,omitempty"`
+	Entry       string         `json:"entry,omitempty"`
+	ManifestURL string         `json:"manifestUrl,omitempty"`
+	Repo        string         `json:"repo,omitempty"`
+	Icon        string         `json:"icon,omitempty"`
+	Size        string         `json:"size,omitempty"`
+	Tags        []string       `json:"tags,omitempty"`
+	Options     map[string]any `json:"options,omitempty"`
+	Official    bool           `json:"official,omitempty"`
+	RequestedAt string         `json:"requestedAt,omitempty"`
+}
+
 type PluginState struct {
 	OK       bool              `json:"ok"`
 	Revision int64             `json:"revision"`
 	Plugins  []InstalledPlugin `json:"plugins"`
 	Deleted  []string          `json:"deleted,omitempty"`
+	Pending  []PendingPlugin   `json:"pending,omitempty"`
 }
 
 type pluginRegistryFile struct {
 	Revision int64             `json:"revision"`
 	Plugins  []InstalledPlugin `json:"plugins"`
+	Pending  []PendingPlugin   `json:"pending,omitempty"`
 }
 
 type pluginRegistry struct {
 	mu       sync.Mutex
 	path     string
 	plugins  map[string]InstalledPlugin
+	pending  map[string]PendingPlugin
 	revision int64
 }
 
@@ -64,7 +87,7 @@ func newPluginRegistry(path string) *pluginRegistry {
 	if strings.TrimSpace(path) == "" {
 		path = pluginRegistryPath()
 	}
-	r := &pluginRegistry{path: path, plugins: map[string]InstalledPlugin{}}
+	r := &pluginRegistry{path: path, plugins: map[string]InstalledPlugin{}, pending: map[string]PendingPlugin{}}
 	r.load()
 	return r
 }
@@ -95,6 +118,17 @@ func (r *pluginRegistry) load() {
 		}
 		r.plugins[id] = plugin
 	}
+	for _, pending := range file.Pending {
+		id := strings.TrimSpace(pending.ID)
+		if id == "" {
+			continue
+		}
+		pending.ID = id
+		if pending.Name == "" {
+			pending.Name = id
+		}
+		r.pending[id] = pending
+	}
 }
 
 func (r *pluginRegistry) saveLocked() error {
@@ -111,7 +145,17 @@ func (r *pluginRegistry) saveLocked() error {
 		}
 		return plugins[i].Name < plugins[j].Name
 	})
-	data, err := json.MarshalIndent(pluginRegistryFile{Revision: r.revision, Plugins: plugins}, "", "  ")
+	pending := make([]PendingPlugin, 0, len(r.pending))
+	for _, item := range r.pending {
+		pending = append(pending, item)
+	}
+	sort.Slice(pending, func(i, j int) bool {
+		if pending[i].Name == pending[j].Name {
+			return pending[i].ID < pending[j].ID
+		}
+		return pending[i].Name < pending[j].Name
+	})
+	data, err := json.MarshalIndent(pluginRegistryFile{Revision: r.revision, Plugins: plugins, Pending: pending}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -134,22 +178,7 @@ func (r *pluginRegistry) saveLocked() error {
 func (r *pluginRegistry) snapshot() PluginState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := PluginState{OK: true, Revision: r.revision, Plugins: []InstalledPlugin{}}
-	for _, plugin := range r.plugins {
-		if plugin.Deleted {
-			state.Deleted = append(state.Deleted, plugin.ID)
-			continue
-		}
-		state.Plugins = append(state.Plugins, plugin)
-	}
-	sort.Slice(state.Plugins, func(i, j int) bool {
-		if state.Plugins[i].Name == state.Plugins[j].Name {
-			return state.Plugins[i].ID < state.Plugins[j].ID
-		}
-		return state.Plugins[i].Name < state.Plugins[j].Name
-	})
-	sort.Strings(state.Deleted)
-	return state
+	return r.snapshotLocked()
 }
 
 func (r *pluginRegistry) revisionValue() int64 {
@@ -219,6 +248,13 @@ func (r *pluginRegistry) sync(input []InstalledPlugin, authoritative bool) (Plug
 		}
 		next[id] = plugin
 	}
+	// 页面已经报告了这个插件，说明 pending 已在页面侧落地；删除排队记录。
+	for id := range incoming {
+		if _, ok := r.pending[id]; ok {
+			delete(r.pending, id)
+			dirty = true
+		}
+	}
 	if authoritative {
 		for id := range next {
 			if incoming[id] {
@@ -281,6 +317,64 @@ func (r *pluginRegistry) remove(id string) (PluginState, error) {
 	plugin.Enabled = false
 	plugin.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	r.plugins[id] = plugin
+	delete(r.pending, id)
+	r.revision++
+	if err := r.saveLocked(); err != nil {
+		return PluginState{}, err
+	}
+	return r.snapshotLocked(), nil
+}
+
+// queueInstall 只登记“等待壁纸页安装”，不会提前把插件写成已安装。
+// 已安装的插件直接返回错误；被 tombstone 的旧记录会先清掉，允许重新安装。
+func (r *pluginRegistry) queueInstall(plugin PendingPlugin) (PluginState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id := strings.TrimSpace(plugin.ID)
+	if id == "" {
+		return PluginState{}, errors.New("插件 id 为空")
+	}
+	if existing, ok := r.plugins[id]; ok && !existing.Deleted {
+		return PluginState{}, fmt.Errorf("插件已安装：%s", firstNonEmpty(existing.Name, id))
+	}
+	if existing, ok := r.plugins[id]; ok && existing.Deleted {
+		delete(r.plugins, id)
+	}
+	plugin.ID = id
+	plugin.Name = strings.TrimSpace(plugin.Name)
+	if plugin.Name == "" {
+		plugin.Name = id
+	}
+	plugin.Version = strings.TrimSpace(plugin.Version)
+	plugin.Entry = strings.TrimSpace(plugin.Entry)
+	plugin.ManifestURL = strings.TrimSpace(plugin.ManifestURL)
+	if plugin.Entry == "" || plugin.ManifestURL == "" {
+		return PluginState{}, errors.New("插件缺少 entry 或 manifest 地址")
+	}
+	plugin.Source = strings.TrimSpace(plugin.Source)
+	if plugin.Source == "" {
+		plugin.Source = "bundled"
+	}
+	if plugin.Size == "" {
+		plugin.Size = "medium"
+	}
+	plugin.RequestedAt = time.Now().UTC().Format(time.RFC3339)
+	r.pending[id] = plugin
+	r.revision++
+	if err := r.saveLocked(); err != nil {
+		return PluginState{}, err
+	}
+	return r.snapshotLocked(), nil
+}
+
+func (r *pluginRegistry) cancelPending(id string) (PluginState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id = strings.TrimSpace(id)
+	if _, ok := r.pending[id]; !ok {
+		return PluginState{}, fmt.Errorf("没有待安装插件：%s", id)
+	}
+	delete(r.pending, id)
 	r.revision++
 	if err := r.saveLocked(); err != nil {
 		return PluginState{}, err
@@ -304,6 +398,16 @@ func (r *pluginRegistry) snapshotLocked() PluginState {
 		return state.Plugins[i].Name < state.Plugins[j].Name
 	})
 	sort.Strings(state.Deleted)
+	state.Pending = make([]PendingPlugin, 0, len(r.pending))
+	for _, item := range r.pending {
+		state.Pending = append(state.Pending, item)
+	}
+	sort.Slice(state.Pending, func(i, j int) bool {
+		if state.Pending[i].Name == state.Pending[j].Name {
+			return state.Pending[i].ID < state.Pending[j].ID
+		}
+		return state.Pending[i].Name < state.Pending[j].Name
+	})
 	return state
 }
 
@@ -409,6 +513,64 @@ func (s *Server) handlePluginDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, err := s.plugins.remove(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handlePluginInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "token required"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad json"})
+		return
+	}
+	if s.plugins == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "plugin registry unavailable"})
+		return
+	}
+	state, err := s.installPendingFromCatalog(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handlePluginInstallCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST only"})
+		return
+	}
+	if !s.checkToken(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "token required"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad json"})
+		return
+	}
+	if s.plugins == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "plugin registry unavailable"})
+		return
+	}
+	state, err := s.plugins.cancelPending(strings.TrimSpace(req.ID))
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
 		return

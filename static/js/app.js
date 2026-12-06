@@ -7906,6 +7906,61 @@
     return changed;
   }
 
+  // companion 面板的“安装”只会排队；页面轮询到这里时再创建 jsplugin 卡片。
+  // 这样安装仍然发生在页面自己的 localStorage 配置里，不需要 companion
+  // 去碰 CEF 的 localStorage，也不会绕过 manifest/权限校验。
+  async function applyCompanionPendingPlugins(serverState) {
+    const pending = Array.isArray(serverState?.pending) ? serverState.pending : [];
+    if (!state.config || !pending.length) return 0;
+    // 启动阶段 boot() 还会 renderAll()；这里只写配置，避免先 append 再被
+    // renderAll 清空网格，导致 loadWidget 认为 runtime 已存在而出现空卡片。
+    const appendNow = Boolean(state.pluginStateApplied);
+    let added = 0;
+    for (const raw of pending) {
+      const id = String(raw?.id || '').trim();
+      if (!id) continue;
+      if (allPluginWidgets().some((w) => pluginWidgetIdentity(w) === id)) continue;
+      const entry = {
+        id,
+        name: String(raw.name || id).trim() || id,
+        version: String(raw.version || '').trim(),
+        description: String(raw.description || '').trim(),
+        source: String(raw.source || 'companion').trim(),
+        url: String(raw.entry || raw.url || '').trim(),
+        manifestUrl: String(raw.manifestUrl || raw.manifest || '').trim(),
+        repo: String(raw.repo || '').trim(),
+        icon: String(raw.icon || '◈'),
+        size: String(raw.size || 'medium'),
+        options: raw.options && typeof raw.options === 'object' ? raw.options : {},
+        official: Boolean(raw.official),
+        tags: Array.isArray(raw.tags) ? raw.tags : [],
+      };
+      if (!entry.url) {
+        toast(`companion 插件「${entry.name}」缺少安装地址`, 'err');
+        continue;
+      }
+      try {
+        const manifest = await loadManifestForEntry(entry);
+        const version = entry.version || String(manifest.version || '').trim();
+        if (!version) throw new Error('插件 manifest 缺少版本号');
+        entry.version = version;
+        const widget = createPluginWidget(entry, manifest);
+        state.config.widgets.push(widget);
+        if (appendNow) appendWidgetCard(widget);
+        added += 1;
+      } catch (err) {
+        toast(`companion 插件「${entry.name}」安装失败：${err.message || err}`, 'err');
+      }
+    }
+    if (!added) return 0;
+    await saveConfig({ silent: true });
+    renderWidgetList();
+    toast(`已从 companion 安装 ${added} 个插件`);
+    // 再同步一次，让 companion 清掉 pending 并拿到新卡片的 enabled 状态。
+    setTimeout(() => { void syncPluginsWithCompanion({ apply: false, cleanup: false }); }, 700);
+    return added;
+  }
+
   // 页面 -> companion：上报所有页面的 jsplugin 卡片；companion 只保存元数据，
   // enabled 由 GUI 决定，所以页面同步不会覆盖用户刚在 GUI 里设置的开关。
   async function syncPluginsWithCompanion(opts = {}) {
@@ -7938,6 +7993,7 @@
     try {
       const serverState = await promise;
       if (serverState && opts.apply) {
+        await applyCompanionPendingPlugins(serverState);
         const changed = applyCompanionPluginState(serverState);
         state.pluginStateApplied = true;
         if (changed && opts.cleanup !== false) {
@@ -7957,8 +8013,9 @@
       if (document.visibilityState !== 'visible' || state.editing) return;
       const serverState = await syncPluginsWithCompanion({ apply: false });
       if (!serverState) return;
+      const installed = await applyCompanionPendingPlugins(serverState);
       const changed = applyCompanionPluginState(serverState);
-      if (changed && !state.editing) renderAll();
+      if ((installed || changed) && !state.editing) renderAll();
     }, 15000);
   }
 
@@ -8334,28 +8391,34 @@
     toast(`已移除插件：${entry.name}`);
   }
 
-  async function addBuiltinPlugin(index, manifest) {
-    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
-    if (!entry || !state.config) return;
-    const id = uniqueId('jsplugin');
-    const widget = {
-      id,
+  function createPluginWidget(entry, manifest) {
+    return {
+      id: uniqueId('jsplugin'),
       type: 'jsplugin',
       title: entry.name,
       size: entry.size || 'medium',
       options: {
         pluginId: entry.id,
-        pluginUrl: versionedPluginUrl(entry.url, entry.version),
+        pluginUrl: versionedPluginUrl(entry.url, entry.version || manifest.version),
         manifestUrl: entry.manifestUrl || (PluginSecurity ? PluginSecurity.deriveManifestUrl(entry.url, '') : ''),
-        pluginVersion: pluginVersionOf(entry) || '1.0.0',
+        pluginVersion: entry.version || manifest.version || '1.0.0',
         pluginPermissions: pluginPermissionsOf(manifest),
         pluginEnabled: true,
+        pluginSource: entry.source || 'manifest',
+        pluginRepo: entry.repo || '',
+        pluginDescription: entry.description || manifest.description || '',
         runtime: 'worker',
         timeout: 8000,
         refresh: 60,
         ...(entry.options || {}),
       },
     };
+  }
+
+  async function addBuiltinPlugin(index, manifest) {
+    const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
+    if (!entry || !state.config) return;
+    const widget = createPluginWidget(entry, manifest);
     state.config.widgets.push(widget);
     await saveConfig({ silent: true });
     appendWidgetCard(widget);

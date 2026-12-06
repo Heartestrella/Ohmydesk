@@ -172,17 +172,34 @@ type companionGUI struct {
 	app fyne.App
 	win fyne.Window
 
-	pageStack    *fyne.Container
-	overviewPage fyne.CanvasObject
-	pluginsPage  fyne.CanvasObject
-	overviewBtn  *widget.Button
-	pluginsBtn   *widget.Button
+	pageStack  *fyne.Container
+	pages      []fyne.CanvasObject
+	navButtons []*widget.Button
 
 	pluginBox      *fyne.Container
 	pluginStatus   *widget.Label
 	pluginTotal    *widget.Label
 	pluginEnabled  *widget.Label
 	pluginDisabled *widget.Label
+	pluginPending  *widget.Label
+
+	catalogBox     *fyne.Container
+	catalogSearch  *widget.Entry
+	catalogStatus  *widget.Label
+	catalogStats   *widget.Label
+	catalogUpdated *widget.Label
+	catalogEntries []PluginCatalogEntry
+
+	settingsDraft   WallpaperSettings
+	settingsSyncing bool
+	settingsStatus  *widget.Label
+	settingsApply   *widget.Button
+	settingsReload  *widget.Button
+	settingsSelects map[string]*widget.Select
+	settingsEntries map[string]*widget.Entry
+	settingsChecks  map[string]*widget.Check
+	settingsSliders map[string]*widget.Slider
+	settingsValues  map[string]*widget.Label
 
 	statusLabel   *widget.Label
 	sideStatus    *widget.Label
@@ -234,10 +251,16 @@ func runGUI(s *Server, minimized bool) error {
 }
 
 func (g *companionGUI) buildContent() fyne.CanvasObject {
-	g.overviewPage = g.buildOverview()
-	g.pluginsPage = g.buildPlugins()
-	g.pageStack = container.NewStack(g.overviewPage, g.pluginsPage)
-	g.pluginsPage.Hide()
+	g.pages = []fyne.CanvasObject{
+		g.buildOverview(),
+		g.buildPlugins(),
+		g.buildCatalog(),
+		g.buildSettings(),
+	}
+	g.pageStack = container.NewStack(g.pages...)
+	for i := 1; i < len(g.pages); i++ {
+		g.pages[i].Hide()
+	}
 
 	sidebar := g.buildSidebar()
 	g.showPage(0)
@@ -261,8 +284,12 @@ func (g *companionGUI) buildSidebar() fyne.CanvasObject {
 	brandSubtitle.SizeName = theme.SizeNameCaptionText
 	brand := container.NewHBox(icon, container.NewVBox(brandTitle, brandSubtitle))
 
-	g.overviewBtn = g.navButton("概览", theme.HomeIcon(), func() { g.showPage(0) })
-	g.pluginsBtn = g.navButton("插件管理", theme.ListIcon(), func() { g.showPage(1) })
+	g.navButtons = []*widget.Button{
+		g.navButton("概览", theme.HomeIcon(), func() { g.showPage(0) }),
+		g.navButton("插件管理", theme.ListIcon(), func() { g.showPage(1) }),
+		g.navButton("插件市场", theme.SearchIcon(), func() { g.showPage(2) }),
+		g.navButton("壁纸设置", theme.SettingsIcon(), func() { g.showPage(3) }),
+	}
 
 	g.sideStatus = widget.NewLabel("服务运行中")
 	g.sideStatus.Importance = widget.SuccessImportance
@@ -282,12 +309,11 @@ func (g *companionGUI) buildSidebar() fyne.CanvasObject {
 	navCaption := widget.NewLabel("导航")
 	navCaption.Importance = widget.LowImportance
 	navCaption.SizeName = theme.SizeNameCaptionText
-	nav := container.NewVBox(
-		widget.NewSeparator(),
-		navCaption,
-		g.overviewBtn,
-		g.pluginsBtn,
-	)
+	navItems := []fyne.CanvasObject{widget.NewSeparator(), navCaption}
+	for _, button := range g.navButtons {
+		navItems = append(navItems, button)
+	}
+	nav := container.NewVBox(navItems...)
 	content := container.NewBorder(brand, footer, nil, nil, nav)
 	return container.NewStack(bg, container.NewPadded(content))
 }
@@ -300,32 +326,31 @@ func (g *companionGUI) navButton(label string, icon fyne.Resource, tapped func()
 }
 
 func (g *companionGUI) showPage(index int) {
-	if g.overviewPage == nil || g.pluginsPage == nil {
+	if len(g.pages) == 0 || index < 0 || index >= len(g.pages) {
 		return
 	}
-	if index == 0 {
-		g.overviewPage.Show()
-		g.pluginsPage.Hide()
-	} else {
-		g.overviewPage.Hide()
-		g.pluginsPage.Show()
+	for i, page := range g.pages {
+		if i == index {
+			page.Show()
+		} else {
+			page.Hide()
+		}
+	}
+	for i, button := range g.navButtons {
+		if i == index {
+			button.Importance = widget.HighImportance
+		} else {
+			button.Importance = widget.LowImportance
+		}
+		button.Refresh()
+	}
+	switch index {
+	case 1:
 		g.refreshPlugins()
-	}
-	if g.overviewBtn != nil {
-		if index == 0 {
-			g.overviewBtn.Importance = widget.HighImportance
-		} else {
-			g.overviewBtn.Importance = widget.LowImportance
-		}
-		g.overviewBtn.Refresh()
-	}
-	if g.pluginsBtn != nil {
-		if index == 1 {
-			g.pluginsBtn.Importance = widget.HighImportance
-		} else {
-			g.pluginsBtn.Importance = widget.LowImportance
-		}
-		g.pluginsBtn.Refresh()
+	case 2:
+		g.refreshCatalog()
+	case 3:
+		g.refreshSettingsUI()
 	}
 }
 
@@ -428,10 +453,27 @@ func (g *companionGUI) buildOverview() fyne.CanvasObject {
 		g.showPage(1)
 	})
 	openPlugins.Importance = widget.LowImportance
+	openCatalog := widget.NewButtonWithIcon("搜索插件", theme.SearchIcon(), func() {
+		g.showPage(2)
+	})
+	openCatalog.Importance = widget.HighImportance
 	pluginCard := g.surfaceCard(
-		"插件管理",
-		"在独立页面启用、禁用或删除已安装的 JS 插件",
-		container.NewVBox(pluginNote, openPlugins),
+		"插件",
+		"管理已安装插件，或从内置目录搜索并安装",
+		container.NewVBox(pluginNote, container.NewHBox(openCatalog, openPlugins)),
+	)
+
+	settingsNote := widget.NewLabel("主题、主页组件、强调色和背景等基础属性可以在 companion 里修改；保存后会尝试通过 Wallpaper Engine 的 applyProperties 接口立即应用。")
+	settingsNote.Wrapping = fyne.TextWrapWord
+	settingsNote.Importance = widget.LowImportance
+	openSettings := widget.NewButtonWithIcon("打开壁纸设置", theme.SettingsIcon(), func() {
+		g.showPage(3)
+	})
+	openSettings.Importance = widget.LowImportance
+	settingsCard := g.surfaceCard(
+		"壁纸设置",
+		"不用再打开 Wallpaper Engine 属性面板调整基础项",
+		container.NewVBox(settingsNote, openSettings),
 	)
 
 	header := g.pageHeader("概览", "Mypage companion · 本机伴生服务", nil)
@@ -443,6 +485,8 @@ func (g *companionGUI) buildOverview() fyne.CanvasObject {
 		connectionCard,
 		widget.NewSeparator(),
 		pluginCard,
+		widget.NewSeparator(),
+		settingsCard,
 	)
 	return container.NewVScroll(container.NewPadded(body))
 }
@@ -451,6 +495,7 @@ func (g *companionGUI) buildPlugins() fyne.CanvasObject {
 	g.pluginTotal = widget.NewLabel("0")
 	g.pluginEnabled = widget.NewLabel("0")
 	g.pluginDisabled = widget.NewLabel("0")
+	g.pluginPending = widget.NewLabel("0")
 	g.pluginStatus = widget.NewLabel("启用状态修改后会写入本机，并在壁纸页下一次加载时生效。")
 	g.pluginStatus.Wrapping = fyne.TextWrapWord
 	g.pluginStatus.Importance = widget.LowImportance
@@ -463,11 +508,12 @@ func (g *companionGUI) buildPlugins() fyne.CanvasObject {
 
 	statsCard := g.surfaceCard(
 		"同步概览",
-		"来自壁纸页的 jsplugin 卡片",
-		container.NewGridWithColumns(3,
+		"来自壁纸页的 jsplugin 卡片与待安装队列",
+		container.NewGridWithColumns(4,
 			g.statBlock("已安装", g.pluginTotal),
 			g.statBlock("已启用", g.pluginEnabled),
 			g.statBlock("已禁用", g.pluginDisabled),
+			g.statBlock("待安装", g.pluginPending),
 		),
 	)
 
@@ -532,11 +578,17 @@ func (g *companionGUI) renderPlugins(state PluginState) {
 	if g.pluginDisabled != nil {
 		g.pluginDisabled.SetText(fmt.Sprintf("%d", disabled))
 	}
+	if g.pluginPending != nil {
+		g.pluginPending.SetText(fmt.Sprintf("%d", len(state.Pending)))
+	}
 
+	for _, pending := range state.Pending {
+		g.pluginBox.Add(g.pendingPluginCard(pending))
+	}
 	if len(state.Plugins) == 0 {
 		empty := g.surfaceCard(
 			"还没有已安装插件",
-			"打开壁纸设置 → 插件，安装后这里会自动同步。",
+			"到插件市场搜索安装，壁纸页下一次同步后会出现在这里。",
 			container.NewVBox(
 				container.NewCenter(widget.NewIcon(theme.InfoIcon())),
 				widget.NewLabel("已安装的插件会显示在列表中，可在这里启用、禁用或删除。"),
@@ -550,9 +602,12 @@ func (g *companionGUI) renderPlugins(state PluginState) {
 	}
 	g.pluginBox.Refresh()
 
-	if len(state.Deleted) > 0 {
+	switch {
+	case len(state.Deleted) > 0:
 		g.pluginStatus.SetText(fmt.Sprintf("有 %d 个删除操作等待壁纸页下次加载确认。", len(state.Deleted)))
-	} else {
+	case len(state.Pending) > 0:
+		g.pluginStatus.SetText(fmt.Sprintf("有 %d 个插件等待壁纸页下一次同步安装。", len(state.Pending)))
+	default:
 		g.pluginStatus.SetText("启用状态修改后会写入本机，并在壁纸页下一次加载时生效。")
 	}
 }
@@ -619,6 +674,724 @@ func (g *companionGUI) pluginCard(plugin InstalledPlugin) fyne.CanvasObject {
 	footer := container.NewBorder(nil, nil, status, nil, actions)
 	content.Add(footer)
 	return container.NewPadded(g.surfaceCard(plugin.Name, subtitle, content))
+}
+
+func (g *companionGUI) buildSettings() fyne.CanvasObject {
+	g.settingsSelects = map[string]*widget.Select{}
+	g.settingsEntries = map[string]*widget.Entry{}
+	g.settingsChecks = map[string]*widget.Check{}
+	g.settingsSliders = map[string]*widget.Slider{}
+	g.settingsValues = map[string]*widget.Label{}
+	if g.srv != nil {
+		g.settingsDraft = g.srv.wallpaperSettings()
+	} else {
+		g.settingsDraft = defaultWallpaperSettings()
+	}
+
+	refreshBtn := widget.NewButtonWithIcon("重新读取", theme.ViewRefreshIcon(), func() {
+		g.refreshSettingsUI()
+	})
+	refreshBtn.Importance = widget.LowImportance
+	header := g.pageHeader("壁纸设置", "保存到 companion，并尝试应用到当前 Wallpaper Engine 壁纸", refreshBtn)
+
+	percent := func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) }
+	pixels := func(v float64) string { return fmt.Sprintf("%.0f px", v) }
+	count := func(v float64) string { return fmt.Sprintf("%.0f 个", v) }
+	seconds := func(v float64) string { return fmt.Sprintf("%.0f 秒", v) }
+
+	appearance := g.surfaceCard(
+		"外观",
+		"主题、强调色和组件卡片透明度",
+		container.NewVBox(
+			settingsField("主题", g.settingsSelect("theme", "主题", []string{"深色", "浅色", "跟随系统"},
+				settingsThemeLabel(g.settingsDraft.Theme), func(label string) {
+					if g.settingsSyncing {
+						return
+					}
+					g.settingsDraft.Theme = settingsThemeValue(label)
+					g.markSettingsDirty()
+				})),
+			settingsField("强调色", g.settingsEntry("accent", "#38BDF8",
+				weColorToHex(g.settingsDraft.AccentColor), func(value string) {
+					if g.settingsSyncing {
+						return
+					}
+					g.settingsDraft.AccentColor = normalizeWEColor(value)
+					g.markSettingsDirty()
+				})),
+			g.settingsSlider("cardopacity", "组件不透明度", 0.2, 1, g.settingsDraft.CardOpacity, percent, func(v float64) {
+				g.settingsDraft.CardOpacity = v
+			}),
+		),
+	)
+
+	checks := container.NewGridWithColumns(2,
+		g.settingsCheck("showclock", "显示时钟", g.settingsDraft.ShowClock, func(v bool) { g.settingsDraft.ShowClock = v }),
+		g.settingsCheck("showwidgets", "显示主页组件", g.settingsDraft.ShowWidgets, func(v bool) { g.settingsDraft.ShowWidgets = v }),
+		g.settingsCheck("showstatus", "显示状态条", g.settingsDraft.ShowStatus, func(v bool) { g.settingsDraft.ShowStatus = v }),
+		g.settingsCheck("visualizer", "音频可视化", g.settingsDraft.Visualizer, func(v bool) { g.settingsDraft.Visualizer = v }),
+		g.settingsCheck("nowplaying", "系统媒体歌词", g.settingsDraft.NowPlaying, func(v bool) { g.settingsDraft.NowPlaying = v }),
+		g.settingsCheck("lyricsindependent", "歌词独立显示", g.settingsDraft.LyricsIndependent, func(v bool) { g.settingsDraft.LyricsIndependent = v }),
+		g.settingsCheck("lyricsambient", "待机展开歌词", g.settingsDraft.LyricsAmbient, func(v bool) { g.settingsDraft.LyricsAmbient = v }),
+		g.settingsCheck("shortcuts", "显示桌面应用卡片", g.settingsDraft.Shortcuts, func(v bool) { g.settingsDraft.Shortcuts = v }),
+	)
+	home := g.surfaceCard(
+		"主页组件",
+		"控制壁纸页上显示哪些组件",
+		container.NewVBox(
+			checks,
+			g.settingsSlider("shortcutlimit", "最多快捷方式", 4, 24, float64(g.settingsDraft.ShortcutLimit), count, func(v float64) {
+				g.settingsDraft.ShortcutLimit = int(v)
+			}),
+			g.settingsSlider("lyricsambientseconds", "歌词展开停留", 3, 120, float64(g.settingsDraft.LyricsAmbientSeconds), seconds, func(v float64) {
+				g.settingsDraft.LyricsAmbientSeconds = int(v)
+			}),
+		),
+	)
+
+	background := g.surfaceCard(
+		"背景",
+		"主题渐变、静态图片、循环视频或纯色背景",
+		container.NewVBox(
+			settingsField("背景类型", g.settingsSelect("backgroundtype", "背景类型",
+				[]string{"主题渐变", "静态图片", "循环视频", "纯色"},
+				settingsBackgroundLabel(g.settingsDraft.BackgroundType), func(label string) {
+					if g.settingsSyncing {
+						return
+					}
+					g.settingsDraft.BackgroundType = settingsBackgroundValue(label)
+					g.markSettingsDirty()
+				})),
+			settingsField("背景地址", g.settingsEntry("backgroundurl", "https://example.com/background.webm",
+				g.settingsDraft.BackgroundURL, func(value string) {
+					if g.settingsSyncing {
+						return
+					}
+					g.settingsDraft.BackgroundURL = value
+					g.markSettingsDirty()
+				})),
+			g.settingsSlider("backgroundopacity", "背景不透明度", 0, 1, g.settingsDraft.BackgroundOpacity, percent, func(v float64) {
+				g.settingsDraft.BackgroundOpacity = v
+			}),
+			g.settingsSlider("backgroundblur", "背景模糊", 0, 40, g.settingsDraft.BackgroundBlur, pixels, func(v float64) {
+				g.settingsDraft.BackgroundBlur = v
+			}),
+			g.settingsSlider("backgrounddim", "暗色遮罩", 0, 0.8, g.settingsDraft.BackgroundDim, percent, func(v float64) {
+				g.settingsDraft.BackgroundDim = v
+			}),
+		),
+	)
+
+	g.settingsStatus = widget.NewLabel("正在读取壁纸设置…")
+	g.settingsStatus.Wrapping = fyne.TextWrapWord
+	g.settingsStatus.Importance = widget.LowImportance
+	statusRow := container.NewBorder(nil, nil,
+		container.NewGridWrap(fyne.NewSize(24, 24), widget.NewIcon(theme.InfoIcon())), nil, g.settingsStatus)
+
+	g.settingsApply = widget.NewButtonWithIcon("保存并应用", theme.ConfirmIcon(), func() {
+		g.saveSettings()
+	})
+	g.settingsApply.Importance = widget.HighImportance
+	g.settingsReload = widget.NewButtonWithIcon("重新读取", theme.ViewRefreshIcon(), func() {
+		g.refreshSettingsUI()
+	})
+	g.settingsReload.Importance = widget.LowImportance
+
+	body := container.NewVBox(
+		header,
+		widget.NewSeparator(),
+		appearance,
+		widget.NewSeparator(),
+		home,
+		widget.NewSeparator(),
+		background,
+		widget.NewSeparator(),
+		statusRow,
+		container.NewHBox(g.settingsApply, g.settingsReload),
+	)
+	g.refreshSettingsUI()
+	return container.NewVScroll(container.NewPadded(body))
+}
+
+func settingsField(label string, control fyne.CanvasObject) fyne.CanvasObject {
+	caption := widget.NewLabel(label)
+	caption.Importance = widget.LowImportance
+	caption.SizeName = theme.SizeNameCaptionText
+	return container.NewVBox(caption, control)
+}
+
+func (g *companionGUI) settingsSelect(key, label string, options []string, selected string, apply func(string)) *widget.Select {
+	selectWidget := widget.NewSelect(options, nil)
+	selectWidget.SetSelected(selected)
+	selectWidget.OnChanged = func(value string) {
+		if g.settingsSyncing {
+			return
+		}
+		apply(value)
+		g.markSettingsDirty()
+	}
+	g.settingsSelects[key] = selectWidget
+	return selectWidget
+}
+
+func (g *companionGUI) settingsEntry(key, placeholder, value string, apply func(string)) *widget.Entry {
+	entry := widget.NewEntry()
+	entry.SetPlaceHolder(placeholder)
+	entry.SetText(value)
+	entry.OnChanged = func(value string) {
+		if g.settingsSyncing {
+			return
+		}
+		apply(value)
+		g.markSettingsDirty()
+	}
+	g.settingsEntries[key] = entry
+	return entry
+}
+
+func (g *companionGUI) settingsCheck(key, label string, checked bool, apply func(bool)) *widget.Check {
+	check := widget.NewCheck(label, nil)
+	check.SetChecked(checked)
+	check.OnChanged = func(value bool) {
+		if g.settingsSyncing {
+			return
+		}
+		apply(value)
+		g.markSettingsDirty()
+	}
+	g.settingsChecks[key] = check
+	return check
+}
+
+func (g *companionGUI) settingsSlider(key, label string, min, max, value float64, format func(float64) string, apply func(float64)) fyne.CanvasObject {
+	valueLabel := widget.NewLabel(format(value))
+	valueLabel.Importance = widget.LowImportance
+	valueLabel.SizeName = theme.SizeNameCaptionText
+	slider := widget.NewSlider(min, max)
+	// Fyne 的 Slider 默认 Step=1；0..1 的透明度/遮罩必须改成小数步长，
+	// 否则 SetValue 会把 0.78 夹到 1，保存时丢失真实值。
+	if max-min <= 1 {
+		slider.Step = 0.01
+	} else if max-min <= 10 {
+		slider.Step = 0.1
+	} else {
+		slider.Step = 1
+	}
+	slider.SetValue(value)
+	slider.OnChanged = func(v float64) {
+		valueLabel.SetText(format(v))
+		if g.settingsSyncing {
+			return
+		}
+		apply(v)
+		g.markSettingsDirty()
+	}
+	g.settingsSliders[key] = slider
+	g.settingsValues[key] = valueLabel
+	caption := widget.NewLabel(label)
+	caption.Importance = widget.LowImportance
+	caption.SizeName = theme.SizeNameCaptionText
+	header := container.NewHBox(caption, layout.NewSpacer(), valueLabel)
+	return container.NewVBox(header, slider)
+}
+
+func (g *companionGUI) markSettingsDirty() {
+	if g.settingsSyncing || g.settingsStatus == nil {
+		return
+	}
+	g.settingsStatus.Importance = widget.WarningImportance
+	g.settingsStatus.SetText("有未保存的修改；保存后会尝试应用到当前壁纸。")
+}
+
+func (g *companionGUI) refreshSettingsUI() {
+	if g.srv == nil {
+		if g.settingsStatus != nil {
+			g.settingsStatus.SetText("companion 服务不可用。")
+		}
+		return
+	}
+	draft := g.srv.wallpaperSettings()
+	g.settingsDraft = draft
+	g.settingsSyncing = true
+	defer func() { g.settingsSyncing = false }()
+
+	if widget := g.settingsSelects["theme"]; widget != nil {
+		widget.SetSelected(settingsThemeLabel(draft.Theme))
+	}
+	if widget := g.settingsSelects["backgroundtype"]; widget != nil {
+		widget.SetSelected(settingsBackgroundLabel(draft.BackgroundType))
+	}
+	if widget := g.settingsEntries["accent"]; widget != nil {
+		widget.SetText(weColorToHex(draft.AccentColor))
+	}
+	if widget := g.settingsEntries["backgroundurl"]; widget != nil {
+		widget.SetText(draft.BackgroundURL)
+	}
+	checks := map[string]bool{
+		"showclock":         draft.ShowClock,
+		"showwidgets":       draft.ShowWidgets,
+		"showstatus":        draft.ShowStatus,
+		"visualizer":        draft.Visualizer,
+		"nowplaying":        draft.NowPlaying,
+		"lyricsindependent": draft.LyricsIndependent,
+		"lyricsambient":     draft.LyricsAmbient,
+		"shortcuts":         draft.Shortcuts,
+	}
+	for key, value := range checks {
+		if widget := g.settingsChecks[key]; widget != nil {
+			widget.SetChecked(value)
+		}
+	}
+	sliders := map[string]float64{
+		"cardopacity":          draft.CardOpacity,
+		"shortcutlimit":        float64(draft.ShortcutLimit),
+		"lyricsambientseconds": float64(draft.LyricsAmbientSeconds),
+		"backgroundopacity":    draft.BackgroundOpacity,
+		"backgroundblur":       draft.BackgroundBlur,
+		"backgrounddim":        draft.BackgroundDim,
+	}
+	formats := map[string]func(float64) string{
+		"cardopacity":          func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
+		"shortcutlimit":        func(v float64) string { return fmt.Sprintf("%.0f 个", v) },
+		"lyricsambientseconds": func(v float64) string { return fmt.Sprintf("%.0f 秒", v) },
+		"backgroundopacity":    func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
+		"backgroundblur":       func(v float64) string { return fmt.Sprintf("%.0f px", v) },
+		"backgrounddim":        func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
+	}
+	for key, value := range sliders {
+		if widget := g.settingsSliders[key]; widget != nil {
+			widget.SetValue(value)
+		}
+		if valueLabel := g.settingsValues[key]; valueLabel != nil && formats[key] != nil {
+			valueLabel.SetText(formats[key](value))
+		}
+	}
+	if g.settingsStatus != nil {
+		path := wallpaperSettingsPath()
+		project := findCompanionProjectDir()
+		if project == "" {
+			g.settingsStatus.Importance = widget.LowImportance
+			g.settingsStatus.SetText("配置文件：" + path + "\n未找到壁纸工程目录；设置仍会保存，但无法应用。")
+		} else {
+			g.settingsStatus.Importance = widget.LowImportance
+			g.settingsStatus.SetText("配置文件：" + path + "\n工程目录：" + project)
+		}
+	}
+}
+
+func (g *companionGUI) collectSettings() {
+	if widget := g.settingsSelects["theme"]; widget != nil {
+		g.settingsDraft.Theme = settingsThemeValue(widget.Selected)
+	}
+	if widget := g.settingsSelects["backgroundtype"]; widget != nil {
+		g.settingsDraft.BackgroundType = settingsBackgroundValue(widget.Selected)
+	}
+	if widget := g.settingsEntries["accent"]; widget != nil {
+		g.settingsDraft.AccentColor = normalizeWEColor(widget.Text)
+	}
+	if widget := g.settingsEntries["backgroundurl"]; widget != nil {
+		g.settingsDraft.BackgroundURL = strings.TrimSpace(widget.Text)
+	}
+	checks := map[string]*bool{
+		"showclock":         &g.settingsDraft.ShowClock,
+		"showwidgets":       &g.settingsDraft.ShowWidgets,
+		"showstatus":        &g.settingsDraft.ShowStatus,
+		"visualizer":        &g.settingsDraft.Visualizer,
+		"nowplaying":        &g.settingsDraft.NowPlaying,
+		"lyricsindependent": &g.settingsDraft.LyricsIndependent,
+		"lyricsambient":     &g.settingsDraft.LyricsAmbient,
+		"shortcuts":         &g.settingsDraft.Shortcuts,
+	}
+	for key, target := range checks {
+		if widget := g.settingsChecks[key]; widget != nil {
+			*target = widget.Checked
+		}
+	}
+	if widget := g.settingsSliders["cardopacity"]; widget != nil {
+		g.settingsDraft.CardOpacity = widget.Value
+	}
+	if widget := g.settingsSliders["shortcutlimit"]; widget != nil {
+		g.settingsDraft.ShortcutLimit = int(widget.Value)
+	}
+	if widget := g.settingsSliders["lyricsambientseconds"]; widget != nil {
+		g.settingsDraft.LyricsAmbientSeconds = int(widget.Value)
+	}
+	if widget := g.settingsSliders["backgroundopacity"]; widget != nil {
+		g.settingsDraft.BackgroundOpacity = widget.Value
+	}
+	if widget := g.settingsSliders["backgroundblur"]; widget != nil {
+		g.settingsDraft.BackgroundBlur = widget.Value
+	}
+	if widget := g.settingsSliders["backgrounddim"]; widget != nil {
+		g.settingsDraft.BackgroundDim = widget.Value
+	}
+}
+
+func (g *companionGUI) saveSettings() {
+	if g.srv == nil || g.settingsStatus == nil {
+		return
+	}
+	g.collectSettings()
+	draft := g.settingsDraft
+	if g.settingsApply != nil {
+		g.settingsApply.SetText("保存中…")
+	}
+	g.settingsStatus.Importance = widget.LowImportance
+	g.settingsStatus.SetText("正在保存并应用…")
+	go func() {
+		saved, applied, message, err := g.srv.saveAndApplyWallpaperSettings(draft)
+		fyne.Do(func() {
+			g.settingsDraft = saved
+			g.refreshSettingsUI()
+			if g.settingsApply != nil {
+				g.settingsApply.SetText("保存并应用")
+			}
+			if g.settingsStatus == nil {
+				return
+			}
+			switch {
+			case err != nil:
+				g.settingsStatus.Importance = widget.WarningImportance
+				g.settingsStatus.SetText("设置已保存，但应用失败：" + err.Error())
+			case !applied:
+				g.settingsStatus.Importance = widget.WarningImportance
+				g.settingsStatus.SetText(firstNonEmpty(message, "设置已保存；当前环境未连接 Wallpaper Engine。"))
+			default:
+				g.settingsStatus.Importance = widget.SuccessImportance
+				g.settingsStatus.SetText(firstNonEmpty(message, "设置已保存并应用到当前壁纸。"))
+			}
+		})
+	}()
+}
+
+func settingsThemeLabel(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "light":
+		return "浅色"
+	case "auto":
+		return "跟随系统"
+	default:
+		return "深色"
+	}
+}
+
+func settingsThemeValue(label string) string {
+	switch label {
+	case "浅色":
+		return "light"
+	case "跟随系统":
+		return "auto"
+	default:
+		return "dark"
+	}
+}
+
+func settingsBackgroundLabel(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "image":
+		return "静态图片"
+	case "video":
+		return "循环视频"
+	case "none":
+		return "纯色"
+	default:
+		return "主题渐变"
+	}
+}
+
+func settingsBackgroundValue(label string) string {
+	switch label {
+	case "静态图片":
+		return "image"
+	case "循环视频":
+		return "video"
+	case "纯色", "纯色背景":
+		return "none"
+	default:
+		return "theme"
+	}
+}
+
+func (g *companionGUI) buildCatalog() fyne.CanvasObject {
+	g.catalogSearch = widget.NewEntry()
+	g.catalogSearch.SetPlaceHolder("搜索插件名称、ID 或标签")
+	g.catalogSearch.OnChanged = func(string) { g.renderCatalog() }
+	g.catalogStats = widget.NewLabel("读取中…")
+	g.catalogStats.Importance = widget.LowImportance
+	g.catalogStats.SizeName = theme.SizeNameCaptionText
+	g.catalogStatus = widget.NewLabel("正在读取插件目录…")
+	g.catalogStatus.Wrapping = fyne.TextWrapWord
+	g.catalogStatus.Importance = widget.LowImportance
+	g.catalogUpdated = widget.NewLabel("")
+	g.catalogUpdated.Wrapping = fyne.TextWrapWord
+	g.catalogUpdated.Importance = widget.LowImportance
+	g.catalogUpdated.SizeName = theme.SizeNameCaptionText
+
+	refreshBtn := widget.NewButtonWithIcon("刷新目录", theme.ViewRefreshIcon(), func() {
+		g.refreshCatalog()
+	})
+	refreshBtn.Importance = widget.LowImportance
+	header := g.pageHeader("插件市场", "从壁纸工程的 plugins.json 搜索并安装内置 JS 插件", refreshBtn)
+
+	searchRow := container.NewBorder(nil, nil, widget.NewIcon(theme.SearchIcon()), nil, g.catalogSearch)
+	searchCard := g.surfaceCard(
+		"搜索插件",
+		"安装请求会先进入 companion 待安装队列，由壁纸页下一次同步真正落地",
+		container.NewVBox(searchRow, g.catalogStats, g.catalogUpdated),
+	)
+
+	statusRow := container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(24, 24), widget.NewIcon(theme.InfoIcon())), nil, g.catalogStatus)
+	g.catalogBox = container.NewVBox()
+	scroll := container.NewVScroll(g.catalogBox)
+	scroll.SetMinSize(fyne.NewSize(0, 320))
+
+	top := container.NewVBox(
+		header,
+		widget.NewSeparator(),
+		searchCard,
+		statusRow,
+		widget.NewSeparator(),
+	)
+	body := container.NewBorder(top, nil, nil, nil, scroll)
+	g.refreshCatalog()
+	return container.NewPadded(body)
+}
+
+func (g *companionGUI) refreshCatalog() {
+	if g.catalogBox == nil {
+		return
+	}
+	if g.srv == nil {
+		g.catalogStatus.SetText("companion 服务不可用。")
+		return
+	}
+	catalog := g.srv.pluginCatalog()
+	g.catalogEntries = catalog.Plugins
+	g.catalogBox.Objects = nil
+	if !catalog.OK {
+		g.catalogStatus.SetText(catalog.Error)
+		g.catalogStatus.Importance = widget.DangerImportance
+		g.catalogStats.SetText("共 0 个 · 可安装 0")
+		if g.catalogUpdated != nil {
+			g.catalogUpdated.SetText("")
+		}
+		errorCard := g.surfaceCard(
+			"没有找到插件目录",
+			"插件市场需要壁纸工程里的 plugins/plugins.json",
+			container.NewVBox(
+				widget.NewLabel("确认安装包完整，或检查 MYPAGE_PLUGIN_CATALOG 环境变量。"),
+				widget.NewButtonWithIcon("重新读取", theme.ViewRefreshIcon(), func() { g.refreshCatalog() }),
+			),
+		)
+		g.catalogBox.Add(container.NewPadded(errorCard))
+		g.catalogBox.Refresh()
+		return
+	}
+	g.catalogStatus.SetText("选择内置插件加入待安装队列；壁纸页下一次同步会自动创建卡片。")
+	g.catalogStatus.Importance = widget.LowImportance
+	if g.catalogUpdated != nil {
+		updated := strings.TrimSpace(catalog.Updated)
+		if updated == "" {
+			updated = "未标注更新时间"
+		}
+		g.catalogUpdated.SetText(fmt.Sprintf("目录更新时间：%s · %s", updated, catalog.Path))
+	}
+	g.renderCatalog()
+}
+
+func (g *companionGUI) renderCatalog() {
+	if g.catalogBox == nil || g.catalogStatus == nil {
+		return
+	}
+	query := strings.ToLower(strings.TrimSpace(g.catalogSearch.Text))
+	var installed map[string]bool
+	var pending map[string]bool
+	if g.srv != nil && g.srv.plugins != nil {
+		state := g.srv.plugins.snapshot()
+		installed = make(map[string]bool, len(state.Plugins))
+		for _, plugin := range state.Plugins {
+			installed[plugin.ID] = true
+		}
+		pending = make(map[string]bool, len(state.Pending))
+		for _, item := range state.Pending {
+			pending[item.ID] = true
+		}
+	}
+
+	installable := 0
+	for _, entry := range g.catalogEntries {
+		if entry.Installable {
+			installable++
+		}
+	}
+	if g.catalogStats != nil {
+		g.catalogStats.SetText(fmt.Sprintf("共 %d 个 · 可安装 %d · 已安装 %d · 待安装 %d",
+			len(g.catalogEntries), installable, len(installed), len(pending)))
+	}
+
+	g.catalogBox.Objects = nil
+	shown := 0
+	for _, entry := range g.catalogEntries {
+		entry := entry
+		haystack := strings.ToLower(strings.Join([]string{
+			entry.ID, entry.Name, entry.Description, entry.Repo, entry.Author,
+			strings.Join(entry.Tags, " "),
+		}, " "))
+		if query != "" && !strings.Contains(haystack, query) {
+			continue
+		}
+		shown++
+		g.catalogBox.Add(g.catalogCard(entry, installed[entry.ID], pending[entry.ID]))
+	}
+	if shown == 0 {
+		empty := g.surfaceCard(
+			"没有匹配的插件",
+			"换一个关键词试试",
+			container.NewVBox(
+				container.NewCenter(widget.NewIcon(theme.SearchIcon())),
+				widget.NewLabel("可以搜索插件名称、ID、描述或标签。"),
+			),
+		)
+		g.catalogBox.Add(container.NewPadded(empty))
+	}
+	g.catalogBox.Refresh()
+}
+
+func (g *companionGUI) catalogCard(entry PluginCatalogEntry, installed, pending bool) fyne.CanvasObject {
+	version := strings.TrimSpace(entry.Version)
+	if version == "" {
+		version = "未标注版本"
+	}
+	subtitleParts := []string{"v" + version, pluginSourceLabel(entry.Source), entry.ID}
+	if entry.Official {
+		subtitleParts = append(subtitleParts, "官方")
+	}
+	subtitle := strings.Join(subtitleParts, " · ")
+
+	body := container.NewVBox()
+	if entry.Description != "" {
+		description := widget.NewLabel(entry.Description)
+		description.Wrapping = fyne.TextWrapWord
+		description.Importance = widget.LowImportance
+		body.Add(description)
+	}
+	if len(entry.Tags) > 0 {
+		tags := widget.NewLabel(strings.Join(entry.Tags, " · "))
+		tags.Wrapping = fyne.TextWrapWord
+		tags.Importance = widget.LowImportance
+		tags.SizeName = theme.SizeNameCaptionText
+		body.Add(tags)
+	}
+	if entry.Note != "" && !installed && !pending {
+		note := widget.NewLabel(entry.Note)
+		note.Wrapping = fyne.TextWrapWord
+		note.Importance = widget.WarningImportance
+		note.SizeName = theme.SizeNameCaptionText
+		body.Add(note)
+	}
+	if entry.Repo != "" {
+		repo := widget.NewLabel("仓库：" + entry.Repo)
+		repo.Importance = widget.LowImportance
+		repo.SizeName = theme.SizeNameCaptionText
+		body.Add(repo)
+	}
+
+	status := widget.NewLabel("")
+	var action fyne.CanvasObject
+	switch {
+	case installed:
+		status.SetText("● 已安装")
+		status.Importance = widget.SuccessImportance
+		manage := widget.NewButtonWithIcon("管理", theme.ListIcon(), func() { g.showPage(1) })
+		manage.Importance = widget.LowImportance
+		action = manage
+	case pending:
+		status.SetText("● 待安装")
+		status.Importance = widget.WarningImportance
+		cancel := widget.NewButtonWithIcon("取消", theme.CancelIcon(), func() {
+			if g.srv == nil || g.srv.plugins == nil {
+				return
+			}
+			state, err := g.srv.plugins.cancelPending(entry.ID)
+			if err != nil {
+				dialog.ShowError(err, g.win)
+				return
+			}
+			g.renderPlugins(state)
+			g.refreshCatalog()
+		})
+		cancel.Importance = widget.LowImportance
+		action = cancel
+	case entry.Installable:
+		status.SetText("○ 可安装")
+		status.Importance = widget.LowImportance
+		install := widget.NewButtonWithIcon("安装", theme.DownloadIcon(), func() {
+			g.installCatalogEntry(entry)
+		})
+		install.Importance = widget.HighImportance
+		action = install
+	default:
+		status.SetText("○ 不可用")
+		status.Importance = widget.LowImportance
+		unavailable := widget.NewButtonWithIcon("不可安装", theme.CancelIcon(), nil)
+		unavailable.Disable()
+		unavailable.Importance = widget.LowImportance
+		action = unavailable
+	}
+	status.SizeName = theme.SizeNameCaptionText
+	body.Add(widget.NewSeparator())
+	// 用 HBox + spacer 收紧底部：Border 的右槽位容易把按钮拉满整行。
+	body.Add(container.NewHBox(status, layout.NewSpacer(), action))
+	return container.NewPadded(g.surfaceCard(entry.Name, subtitle, body))
+}
+
+func (g *companionGUI) installCatalogEntry(entry PluginCatalogEntry) {
+	if g.srv == nil || g.srv.plugins == nil {
+		dialog.ShowError(fmt.Errorf("插件状态库不可用"), g.win)
+		return
+	}
+	state, err := g.srv.installPendingFromCatalog(entry.ID)
+	if err != nil {
+		dialog.ShowError(err, g.win)
+		return
+	}
+	g.renderPlugins(state)
+	if g.catalogStatus != nil {
+		g.catalogStatus.Importance = widget.SuccessImportance
+		g.catalogStatus.SetText(fmt.Sprintf("「%s」已加入待安装队列；壁纸页下一次同步时安装。", entry.Name))
+	}
+	g.renderCatalog()
+}
+
+func (g *companionGUI) pendingPluginCard(plugin PendingPlugin) fyne.CanvasObject {
+	version := strings.TrimSpace(plugin.Version)
+	if version == "" {
+		version = "未标注版本"
+	}
+	status := widget.NewLabel("● 等待壁纸页安装")
+	status.Importance = widget.WarningImportance
+	status.SizeName = theme.SizeNameCaptionText
+	cancel := widget.NewButtonWithIcon("取消", theme.CancelIcon(), func() {
+		if g.srv == nil || g.srv.plugins == nil {
+			return
+		}
+		state, err := g.srv.plugins.cancelPending(plugin.ID)
+		if err != nil {
+			dialog.ShowError(err, g.win)
+			return
+		}
+		g.renderPlugins(state)
+		if g.catalogBox != nil {
+			g.renderCatalog()
+		}
+	})
+	cancel.Importance = widget.LowImportance
+	content := container.NewVBox(
+		widget.NewLabel("壁纸页下一次同步时会创建这个插件；无需重新打开面板。"),
+		widget.NewSeparator(),
+		container.NewBorder(nil, nil, status, nil, cancel),
+	)
+	return container.NewPadded(g.surfaceCard(plugin.Name, "v"+version+" · 待安装 · "+plugin.ID, content))
 }
 
 func pluginSourceLabel(source string) string {
@@ -699,7 +1472,13 @@ func (g *companionGUI) startStatusLoop() {
 			last := g.lastPluginRev
 			g.mu.Unlock()
 			if g.srv != nil && g.srv.plugins != nil && g.srv.plugins.revisionValue() != last {
-				fyne.Do(func() { g.refreshPlugins() })
+				fyne.Do(func() {
+					g.refreshPlugins()
+					// pending 被页面消费后，插件市场里的“待安装”状态也要跟着消失。
+					if g.catalogBox != nil {
+						g.refreshCatalog()
+					}
+				})
 			}
 		}
 	}()
