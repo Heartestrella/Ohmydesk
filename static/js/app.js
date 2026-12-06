@@ -3119,8 +3119,21 @@
     return '';
   }
 
-  // 壁纸库通过本地 companion 提供；地址与 token 默认复用快捷方式助手 
+  // 桌面版：C# NativeHost 在页面加载前注入 window.__MYPAGE_NATIVE__，
+  // 与 WebView2 同源，不再依赖 WE 属性或用户手填 companion 地址。
   function companionBase() {
+    const native = window.__MYPAGE_NATIVE__;
+    if (native && native.companionUrl) {
+      try {
+        const u = new URL(String(native.companionUrl), location.href);
+        if (/^https?:$/.test(u.protocol) &&
+            /^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) {
+          const nativeToken = String(native.token || u.searchParams.get('token') || '').trim();
+          return { base: u, token: nativeToken };
+        }
+      } catch (_) { /* 继续走 WE / 手动地址回退 */ }
+    }
+
     const props = state.wallpaperHost?.props || {};
     const hostRaw = String(props.shortcutsurl || '').trim();
     const cfgRaw = String(state.config?.background?.libraryUrl || '').trim();

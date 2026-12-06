@@ -9,6 +9,15 @@
   <link rel="stylesheet" href="./css/style.css?v=0.6.2">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
   <link rel="stylesheet" href="./wallpaper.css?v=0.6.2">
+  <script>
+  /* 在样式生效前标记桌面覆盖层模式，避免首帧闪出完整控制台。 */
+  try {
+    if (new URLSearchParams(location.search).get('desktop') === '1') {
+      document.documentElement.classList.add('desktop-overlay');
+    }
+  } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="./css/desktop-overlay.css?v=0.7.0">
 </head>
 <body>
 <svg class="ui-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -541,7 +550,8 @@
 <script src="./js/plugin-security.js?v=0.6.2"></script>
 <script src="./js/scroll-assist.js?v=0.6.2"></script>
 <script src="./js/pinyin-search.js?v=0.6.2"></script>
-<script src="./js/app.js?v=0.6.2"></script>
+<script src="./js/desktop-host.js?v=0.7.0"></script>
+<script src="./js/app.js?v=0.7.0-desktop"></script>
   <script src="./wallpaper-bridge.js?v=0.6.2"></script>
 </body>
 </html>

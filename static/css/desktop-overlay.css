@@ -1,0 +1,60 @@
+/* 桌面覆盖层模式：只保留组件网格，其余 UI/背景交给 Windows 桌面。 */
+html.desktop-overlay,
+html.desktop-overlay body {
+  background: transparent !important;
+  overflow: hidden !important;
+}
+
+html.desktop-overlay .page-bg,
+html.desktop-overlay .titlebar,
+html.desktop-overlay .rail,
+html.desktop-overlay .statusbar,
+html.desktop-overlay .page-strip,
+html.desktop-overlay .hero,
+html.desktop-overlay .settings-window,
+html.desktop-overlay .companion-firstrun {
+  display: none !important;
+}
+
+html.desktop-overlay .app {
+  height: 100vh !important;
+  min-height: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html.desktop-overlay .workspace {
+  display: block !important;
+  height: 100vh !important;
+  min-height: 0 !important;
+  background: transparent !important;
+}
+
+html.desktop-overlay .main {
+  height: 100vh !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+
+html.desktop-overlay .grid {
+  height: 100vh !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 24px !important;
+  align-content: start !important;
+  overflow: auto !important;
+}
+
+html.desktop-overlay .grid > * {
+  /* 组件卡片自身保留原样式，只确保不会被父级透明背景吞掉。 */
+  pointer-events: auto;
+}
+
+html.desktop-overlay .toast-wrap {
+  pointer-events: none;
+}
