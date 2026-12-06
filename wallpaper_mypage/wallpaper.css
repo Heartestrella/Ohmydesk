@@ -1329,3 +1329,27 @@ html.we-wallpaper .rail-collapse {
 .we-np-progress:hover::before { background: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border)); }
 .we-np-progress.is-readonly { cursor: default; }
 .we-np-progress.is-readonly:hover::before { background: color-mix(in srgb, var(--color-border) 70%, transparent); }
+
+/* companion 连接状态：沿用右下角状态胶囊，不新造一个控件 */
+.we-status.is-online i {
+  background: #47d69a;
+  box-shadow: 0 0 10px rgba(71, 214, 154, 0.9);
+}
+.we-status.is-offline i {
+  background: #f0b35a;
+  box-shadow: 0 0 10px rgba(240, 179, 90, 0.8);
+}
+.we-status.is-checking i {
+  background: var(--color-foreground-subtle);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-foreground-subtle) 55%, transparent);
+  animation: we-status-pulse 1.4s ease-in-out infinite;
+}
+.we-status.is-offline { cursor: pointer; }
+.we-status.is-offline:hover {
+  color: var(--color-foreground);
+  border-color: color-mix(in srgb, #f0b35a 40%, var(--color-border));
+}
+@keyframes we-status-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}

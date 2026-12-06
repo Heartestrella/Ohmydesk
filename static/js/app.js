@@ -205,6 +205,11 @@
     pluginSyncPromise: null,
     pluginSyncTimer: 0,
     pluginStateApplied: false,
+    companionOnline: null,
+    companionStatusTimer: 0,
+    companionProbePromise: null,
+    companionProbedAt: 0,
+    companionPromptShown: false,
     alarmFired: new Set(),
     alarmAudio: null,
     windowZ: 40,
@@ -2878,6 +2883,7 @@
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
       document.documentElement.dataset.mypageBooted = '1';
+      startCompanionStatusPolling();
     } catch (err) {
       showPageError(err, '主页加载失败');
       // 保留原始页面骨架，允许用户重试；只在完全没有 DOM 时给最小提示。
@@ -3853,6 +3859,7 @@
     retryFailedVideoIfNeeded();
     renderAbout();
     refreshStatus(false);
+    if (isWallpaperMode()) startCompanionStatusPolling();
     if (state.hostRefreshTimer) clearTimeout(state.hostRefreshTimer);
     state.hostRefreshTimer = setTimeout(() => {
       (state.config?.widgets || []).filter((w) => w.type === 'runtime').forEach((w) => loadWidget(w, true));
@@ -3865,6 +3872,218 @@
 
   function isWallpaperMode() {
     return Boolean(state.wallpaperHost?.isWallpaper);
+  }
+
+  // =========================================================
+  // companion 连接状态 / 首次安装提示
+  // =========================================================
+  const COMPANION_PROMPT_KEY = 'wallpaper_mypage-companion-prompt-v1';
+  const COMPANION_RELEASES_URL = 'https://github.com/Heartestrella/Wallpaper-mypage/releases/latest';
+
+  function companionPromptSeen() {
+    try { return localStorage.getItem(COMPANION_PROMPT_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function rememberCompanionPrompt() {
+    try { localStorage.setItem(COMPANION_PROMPT_KEY, '1'); } catch (_) { /* 文件源可能禁用存储 */ }
+  }
+
+  function companionStatusElement() {
+    // 只在真正的 WE 壁纸里接管状态条；普通浏览器预览保留 bridge 的默认文案。
+    if (!isWallpaperMode()) return null;
+    let el = document.getElementById('we-status');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'we-status';
+      el.className = 'we-status is-checking';
+      el.innerHTML = '<i></i><span>companion 检测中</span>';
+      document.body.appendChild(el);
+    }
+    if (!el.querySelector('span')) el.innerHTML = '<i></i><span></span>';
+    if (el.dataset.companionBound !== '1') {
+      el.dataset.companionBound = '1';
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      el.addEventListener('click', () => {
+        if (state.companionOnline === false) showCompanionInstallPrompt(true);
+        else void refreshCompanionStatus(true);
+      });
+      el.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (state.companionOnline === false) showCompanionInstallPrompt(true);
+        else void refreshCompanionStatus(true);
+      });
+    }
+    return el;
+  }
+
+  function setCompanionStatus(online, detail = {}) {
+    state.companionOnline = Boolean(online);
+    const el = companionStatusElement();
+    if (!el) return;
+    el.classList.remove('is-online', 'is-offline', 'is-checking');
+    el.classList.add(online ? 'is-online' : 'is-offline');
+    const label = el.querySelector('span');
+    const version = detail.version ? ` · v${detail.version}` : '';
+    if (label) label.textContent = online ? `companion 已连接${version}` : 'companion 未连接';
+    if (online) {
+      el.title = '本机 companion 正在运行；点击重新检测';
+      rememberCompanionPrompt();
+      hideCompanionInstallPrompt(false);
+    } else if (detail.configured === false) {
+      el.title = '还没有配置 companion 地址；点击查看安装方式';
+    } else {
+      el.title = '本机 companion 没有响应；点击查看安装 / 启动方式';
+    }
+  }
+
+  function probeCompanion(force = false) {
+    if (state.companionProbePromise) return state.companionProbePromise;
+    if (!force && state.companionOnline !== null && Date.now() - state.companionProbedAt < 6000) {
+      return Promise.resolve({ online: state.companionOnline, configured: Boolean(companionBase()) });
+    }
+    const endpoint = companionEndpoint('/health');
+    if (!endpoint) {
+      state.companionProbedAt = Date.now();
+      state.companionOnline = false;
+      return Promise.resolve({ online: false, configured: false });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    const promise = (async () => {
+      try {
+        const res = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
+        if (!res.ok) return { online: false, configured: true, status: res.status };
+        const data = await res.json().catch(() => ({}));
+        return { online: true, configured: true, version: data && data.version };
+      } catch (_) {
+        return { online: false, configured: true };
+      } finally {
+        clearTimeout(timer);
+        state.companionProbedAt = Date.now();
+      }
+    })();
+    state.companionProbePromise = promise;
+    promise.finally(() => {
+      if (state.companionProbePromise === promise) state.companionProbePromise = null;
+    });
+    return promise;
+  }
+
+  async function refreshCompanionStatus(force = false) {
+    if (!isWallpaperMode()) return null;
+    const el = companionStatusElement();
+    if (el && state.companionOnline === null) {
+      el.classList.remove('is-online', 'is-offline');
+      el.classList.add('is-checking');
+      const label = el.querySelector('span');
+      if (label) label.textContent = 'companion 检测中';
+    }
+    const result = await probeCompanion(force);
+    setCompanionStatus(result.online, result);
+    if (!result.online) maybeShowCompanionInstallPrompt();
+    return result;
+  }
+
+  function bindCompanionInstallPrompt() {
+    const modal = $('#companionFirstRun');
+    if (!modal || modal.dataset.bound === '1') return;
+    modal.dataset.bound = '1';
+    const close = (mark = true) => hideCompanionInstallPrompt(mark);
+    $('#companionFirstRunClose')?.addEventListener('click', () => close(true));
+    $('#companionFirstRunDismiss')?.addEventListener('click', () => close(true));
+    $('#companionFirstRunDownload')?.addEventListener('click', () => {
+      void copyCompanionDownloadURL();
+    });
+    $('#companionFirstRunRetry')?.addEventListener('click', async () => {
+      setCompanionPromptStatus('正在检测 companion…');
+      const result = await refreshCompanionStatus(true);
+      if (result?.online) {
+        setCompanionPromptStatus('已连接 companion，壁纸功能现在可以使用。', 'ok');
+        window.setTimeout(() => hideCompanionInstallPrompt(true), 900);
+      } else {
+        setCompanionPromptStatus('仍未检测到 companion。确认 companion.exe 正在运行，并且 WS 地址已填进壁纸属性。', 'warn');
+      }
+    });
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) close(true);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !modal.hidden) close(true);
+    });
+  }
+
+  function setCompanionPromptStatus(text, kind = '') {
+    const el = $('#companionFirstRunStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-ok', kind === 'ok');
+    el.classList.toggle('is-warn', kind === 'warn');
+  }
+
+  function showCompanionInstallPrompt(manual = false) {
+    if (!isWallpaperMode()) return;
+    const modal = $('#companionFirstRun');
+    if (!modal) return;
+    if (!manual && (state.companionPromptShown || companionPromptSeen())) return;
+    state.companionPromptShown = true;
+    bindCompanionInstallPrompt();
+    modal.hidden = false;
+    modal.classList.add('is-open');
+    setCompanionPromptStatus(`下载地址：${COMPANION_RELEASES_URL}`);
+  }
+
+  function hideCompanionInstallPrompt(markSeen = true) {
+    const modal = $('#companionFirstRun');
+    if (modal) {
+      modal.hidden = true;
+      modal.classList.remove('is-open');
+    }
+    if (markSeen) rememberCompanionPrompt();
+  }
+
+  function maybeShowCompanionInstallPrompt() {
+    if (!isWallpaperMode() || state.companionOnline !== false) return;
+    if (state.companionPromptShown || companionPromptSeen()) return;
+    // 等待壁纸完成首轮布局，避免提示和 bridge 的状态条同时抢占第一帧。
+    window.setTimeout(() => {
+      if (state.companionOnline === false) showCompanionInstallPrompt(false);
+    }, 650);
+  }
+
+  async function copyCompanionDownloadURL() {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(COMPANION_RELEASES_URL);
+      copied = true;
+    } catch (_) { /* CEF 下可能没有 clipboard 写权限 */ }
+    if (!copied) {
+      const area = document.createElement('textarea');
+      area.value = COMPANION_RELEASES_URL;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(area);
+      area.select();
+      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+      area.remove();
+    }
+    if (copied) {
+      setCompanionPromptStatus(`已复制下载地址：${COMPANION_RELEASES_URL}`, 'ok');
+      toast('下载地址已复制');
+    } else {
+      setCompanionPromptStatus(`复制失败，请手动打开：${COMPANION_RELEASES_URL}`, 'warn');
+    }
+  }
+
+  function startCompanionStatusPolling() {
+    if (!isWallpaperMode() || state.companionStatusTimer) return;
+    bindCompanionInstallPrompt();
+    void refreshCompanionStatus();
+    state.companionStatusTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void refreshCompanionStatus(false);
+    }, 12000);
   }
 
   function validHex(v) {

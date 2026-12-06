@@ -201,6 +201,14 @@ type companionGUI struct {
 	settingsSliders map[string]*widget.Slider
 	settingsValues  map[string]*widget.Label
 
+	weDebugStatus   *widget.Label
+	weDebugDetail   *widget.Label
+	weDebugStart    *widget.Button
+	weDebugOpen     *widget.Button
+	weDebugRefresh  *widget.Button
+	weDebugChecking bool
+	weDebugStarting bool
+
 	statusLabel   *widget.Label
 	sideStatus    *widget.Label
 	countLabel    *widget.Label
@@ -446,6 +454,41 @@ func (g *companionGUI) buildOverview() fyne.CanvasObject {
 		),
 	)
 
+	debugNote := widget.NewLabel("通过 Wallpaper Engine 的 CEF devtools port 在浏览器里查看真实壁纸。启动时会短暂重启 WE；WE 由系统独立拉起，companion 退出不会结束它。")
+	debugNote.Wrapping = fyne.TextWrapWord
+	debugNote.Importance = widget.LowImportance
+	g.weDebugStatus = widget.NewLabel("检测中…")
+	g.weDebugStatus.Importance = widget.LowImportance
+	g.weDebugDetail = widget.NewLabel("")
+	g.weDebugDetail.Importance = widget.LowImportance
+	g.weDebugDetail.SizeName = theme.SizeNameCaptionText
+	g.weDebugDetail.TextStyle = fyne.TextStyle{Monospace: true}
+	g.weDebugDetail.Wrapping = fyne.TextWrapWord
+	g.weDebugStart = widget.NewButtonWithIcon("以调试模式启动 WE", theme.MediaPlayIcon(), func() {
+		g.startWEDebug()
+	})
+	g.weDebugStart.Importance = widget.HighImportance
+	g.weDebugOpen = widget.NewButtonWithIcon("打开调试页", theme.ComputerIcon(), func() {
+		g.openWEDebugPage()
+	})
+	g.weDebugOpen.Importance = widget.LowImportance
+	g.weDebugOpen.Disable()
+	g.weDebugRefresh = widget.NewButton("刷新", func() {
+		g.refreshWEDebugStatus()
+	})
+	g.weDebugRefresh.Importance = widget.LowImportance
+	debugCard := g.surfaceCard(
+		"Wallpaper Engine 调试",
+		"CEF devtools port · 独立进程启动，不随 companion 退出",
+		container.NewVBox(
+			debugNote,
+			widget.NewSeparator(),
+			container.NewHBox(g.weDebugStatus, layout.NewSpacer(), g.weDebugRefresh),
+			g.weDebugDetail,
+			container.NewHBox(g.weDebugStart, g.weDebugOpen),
+		),
+	)
+
 	pluginNote := widget.NewLabel("插件安装状态由壁纸页同步到 companion。修改后重新加载壁纸页生效；删除操作会保留 tombstone，壁纸页下一次加载时移除对应卡片。")
 	pluginNote.Wrapping = fyne.TextWrapWord
 	pluginNote.Importance = widget.LowImportance
@@ -483,6 +526,8 @@ func (g *companionGUI) buildOverview() fyne.CanvasObject {
 		statusCard,
 		widget.NewSeparator(),
 		connectionCard,
+		widget.NewSeparator(),
+		debugCard,
 		widget.NewSeparator(),
 		pluginCard,
 		widget.NewSeparator(),
@@ -1461,26 +1506,190 @@ func (g *companionGUI) openServiceURL() {
 }
 
 func (g *companionGUI) startStatusLoop() {
+	g.refreshWEDebugStatus()
 	go func() {
 		ffmpeg := FindFFmpeg()
 		gpu := DetectGPU(ffmpeg)
 		ticker := time.NewTicker(3 * time.Second)
+		debugTicker := time.NewTicker(20 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			g.refreshOverview(ffmpeg, gpu)
-			g.mu.Lock()
-			last := g.lastPluginRev
-			g.mu.Unlock()
-			if g.srv != nil && g.srv.plugins != nil && g.srv.plugins.revisionValue() != last {
-				fyne.Do(func() {
-					g.refreshPlugins()
-					// pending 被页面消费后，插件市场里的“待安装”状态也要跟着消失。
-					if g.catalogBox != nil {
-						g.refreshCatalog()
-					}
-				})
+		defer debugTicker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				g.refreshOverview(ffmpeg, gpu)
+				g.mu.Lock()
+				last := g.lastPluginRev
+				g.mu.Unlock()
+				if g.srv != nil && g.srv.plugins != nil && g.srv.plugins.revisionValue() != last {
+					fyne.Do(func() {
+						g.refreshPlugins()
+						// pending 被页面消费后，插件市场里的“待安装”状态也要跟着消失。
+						if g.catalogBox != nil {
+							g.refreshCatalog()
+						}
+					})
+				}
+			case <-debugTicker.C:
+				g.refreshWEDebugStatus()
 			}
 		}
+	}()
+}
+
+func (g *companionGUI) refreshWEDebugStatus() {
+	if g.srv == nil || g.weDebugStatus == nil {
+		return
+	}
+	g.mu.Lock()
+	if g.weDebugChecking || g.weDebugStarting {
+		g.mu.Unlock()
+		return
+	}
+	g.weDebugChecking = true
+	g.mu.Unlock()
+	go func() {
+		state := g.srv.weDebugState(true)
+		fyne.Do(func() {
+			g.applyWEDebugState(state)
+			g.mu.Lock()
+			g.weDebugChecking = false
+			g.mu.Unlock()
+		})
+	}()
+}
+
+func (g *companionGUI) applyWEDebugState(state WEDebugState) {
+	if g.weDebugStatus == nil {
+		return
+	}
+	headline := ""
+	switch {
+	case !state.Supported:
+		headline = "仅 Windows 支持调试启动"
+		g.weDebugStatus.Importance = widget.LowImportance
+	case state.Ready:
+		headline = "调试端口已就绪"
+		g.weDebugStatus.Importance = widget.SuccessImportance
+	case state.Running:
+		headline = "WE 运行中，端口未就绪"
+		g.weDebugStatus.Importance = widget.WarningImportance
+	case state.Exe == "":
+		headline = "未找到 Wallpaper Engine"
+		g.weDebugStatus.Importance = widget.WarningImportance
+	default:
+		headline = "WE 未运行"
+		g.weDebugStatus.Importance = widget.LowImportance
+	}
+	g.weDebugStatus.SetText(headline)
+	if g.weDebugDetail != nil {
+		lines := []string{}
+		if state.Exe != "" {
+			lines = append(lines, "exe  "+state.Exe)
+		}
+		if state.ConfigPath != "" {
+			lines = append(lines, "cfg  "+state.ConfigPath)
+		}
+		if state.URL != "" {
+			lines = append(lines, "url  "+state.URL)
+		}
+		if state.Message != "" && state.Message != headline {
+			lines = append(lines, state.Message)
+		}
+		g.weDebugDetail.SetText(strings.Join(lines, "\n"))
+	}
+	if g.weDebugOpen != nil {
+		if state.Ready {
+			g.weDebugOpen.Enable()
+		} else {
+			g.weDebugOpen.Disable()
+		}
+	}
+	if g.weDebugStart != nil && !g.weDebugStarting {
+		if state.Supported && state.Exe != "" {
+			g.weDebugStart.Enable()
+		} else {
+			g.weDebugStart.Disable()
+		}
+	}
+}
+
+func (g *companionGUI) startWEDebug() {
+	if g.srv == nil || g.weDebugStart == nil {
+		return
+	}
+	g.mu.Lock()
+	if g.weDebugStarting {
+		g.mu.Unlock()
+		return
+	}
+	g.weDebugStarting = true
+	g.mu.Unlock()
+	g.weDebugStart.Disable()
+	g.weDebugStart.SetText("正在启动…")
+	if g.weDebugStatus != nil {
+		g.weDebugStatus.Importance = widget.LowImportance
+		g.weDebugStatus.SetText("正在重启 Wallpaper Engine…")
+	}
+	if g.weDebugDetail != nil {
+		g.weDebugDetail.SetText("关闭 WE → 写入 cefdevtoolsport → 独立启动 → 等待端口")
+	}
+	go func() {
+		state, err := g.srv.startWEDebug(0)
+		fyne.Do(func() {
+			g.mu.Lock()
+			g.weDebugStarting = false
+			g.mu.Unlock()
+			g.weDebugStart.SetText("以调试模式启动 WE")
+			if state.Supported && state.Exe != "" {
+				g.weDebugStart.Enable()
+			} else {
+				g.weDebugStart.Disable()
+			}
+			g.applyWEDebugState(state)
+			if err != nil && g.weDebugStatus != nil {
+				g.weDebugStatus.Importance = widget.WarningImportance
+				g.weDebugStatus.SetText("启动失败：" + err.Error())
+			}
+		})
+	}()
+}
+
+func (g *companionGUI) openWEDebugPage() {
+	if g.srv == nil {
+		return
+	}
+	if g.weDebugStatus != nil {
+		g.weDebugStatus.Importance = widget.LowImportance
+		g.weDebugStatus.SetText("正在检查调试端口…")
+	}
+	go func() {
+		state := g.srv.weDebugState(true)
+		if !state.Ready {
+			fyne.Do(func() {
+				g.applyWEDebugState(state)
+				if g.weDebugStatus != nil {
+					g.weDebugStatus.Importance = widget.WarningImportance
+					g.weDebugStatus.SetText("调试端口还没就绪，请先以调试模式启动 WE")
+				}
+			})
+			return
+		}
+		err := openExternalURL(state.URL)
+		fyne.Do(func() {
+			g.applyWEDebugState(state)
+			if err != nil {
+				if g.weDebugStatus != nil {
+					g.weDebugStatus.Importance = widget.WarningImportance
+					g.weDebugStatus.SetText("打开浏览器失败：" + err.Error())
+				}
+				return
+			}
+			if g.weDebugStatus != nil {
+				g.weDebugStatus.Importance = widget.SuccessImportance
+				g.weDebugStatus.SetText("已打开调试页；在列表中选择 index.html")
+			}
+		})
 	}()
 }
 

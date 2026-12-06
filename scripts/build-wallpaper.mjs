@@ -74,6 +74,8 @@ companion 目标：Windows ${companionArch}
 10. 已有工程更新（保留 project.json 和配置）：
    powershell -ExecutionPolicy Bypass -File .\\install-update.ps1 -ProjectPath "...\\projects\\myprojects\\go-homepage-wallpaper"
    更新脚本会备份旧文件、覆盖页面与 companion、写开机启动并启动新版。
+11. 调试壁纸：打开 companion 概览页 →「Wallpaper Engine 调试」→「以调试模式启动 WE」。companion 会请求 WE 退出、写入安装目录 config.json 的 general.user.cefdevtoolsport（默认 17398，原文件备份为 config.json.wallpaper_mypage.bak），再用独立进程重新启动 WE。就绪后点「打开调试页」，在 http://127.0.0.1:17398/ 的文件列表里选择 index.html 即可查看真实壁纸并打开 DevTools。WE 不是 companion 的子进程，关闭 companion 不会结束 WE。
+12. 壁纸右下角会显示 companion 连接状态；第一次在 WE 里启动且未连接时，会弹出一次安装提示，可复制 Releases 下载地址。提示只在 WE 壁纸里出现，普通浏览器预览不弹；关闭后点状态胶囊可再次打开。
 
 三、界面与背景
 - 左侧栏可收缩，页面列表支持多个主页面；设置入口在侧栏底部。

@@ -33,7 +33,7 @@ import (
 	"time"
 )
 
-const version = "0.6.1"
+const version = "0.6.2"
 
 const (
 	// 桌面变化去抖窗口：批量复制文件时合并成一次增量更新。
@@ -247,6 +247,9 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/plugins/install", s.handlePluginInstall)
 	mux.HandleFunc("/plugins/install/cancel", s.handlePluginInstallCancel)
 	mux.HandleFunc("/settings", s.handleWallpaperSettings)
+	mux.HandleFunc("/we/debug", s.handleWEDebug)
+	mux.HandleFunc("/we/debug/start", s.handleWEDebugStart)
+	mux.HandleFunc("/we/debug/open", s.handleWEDebugOpen)
 	mux.HandleFunc("/shortcuts", s.handleShortcuts)
 	mux.HandleFunc("/launch", s.handleLaunch)
 	mux.HandleFunc("/open-url", s.handleOpenURL)

@@ -48,6 +48,9 @@ for (const rel of [
   'wallpaper_mypage/companion/convert.go',
   'wallpaper_mypage/companion/convert_test.go',
   'wallpaper_mypage/companion/gui_windows.go',
+  'wallpaper_mypage/companion/we_debug.go',
+  'wallpaper_mypage/companion/we_debug_windows.go',
+  'wallpaper_mypage/companion/we_debug_other.go',
   'wallpaper_mypage/companion/gui_other.go',
   'wallpaper_mypage/companion/list-shortcuts.ps1',
   'wallpaper_mypage/install/install.ps1',
@@ -88,6 +91,7 @@ if (process.argv.includes('--built')) {
   must(html.includes('pageBg'), 'index.html 包含背景层');
   must(html.includes('cfgUiOpacity'), 'index.html 包含全局组件不透明度');
   must(html.includes('cfgIdleFade') && html.includes('cfgIdleSeconds'), 'index.html 包含待机隐藏设置');
+  must(html.includes('companionFirstRun'), 'index.html 包含 companion 首次安装提示');
   must(html.includes('cfgTaskbarInset') && html.includes('任务栏安全区'), 'index.html 包含任务栏安全区设置');
   must(html.includes('MP4') && html.includes('WebM'), 'index.html 包含视频格式说明');
   must(html.includes('bgLibraryBtn'), 'index.html 包含壁纸库选择入口');

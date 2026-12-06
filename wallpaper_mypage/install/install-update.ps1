@@ -1,5 +1,5 @@
 ﻿<#
-  wallpaper_mypage 0.6.1 更新脚本
+  wallpaper_mypage 0.6.2 更新脚本
 
   只覆盖现有 Wallpaper Engine 工程里的页面代码和 companion，
   不动 project.json、壁纸库列表和 localStorage 配置。
