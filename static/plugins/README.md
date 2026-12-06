@@ -133,13 +133,13 @@ const target = ctx.options.__payload?.id;
 
 ## 插件注册表
 
-设置里的插件目录读取同目录的 `plugins.json`，没有就用内置列表。清单是 **schema 1**：
+设置里的插件目录读取同目录的 `plugins.json`，没有就用内置列表。注册表是 **schema 2**；单个插件的 manifest 仍是 schema 1：
 
 ```json
 {
   "schema": 2,
   "name": "wallpaper_mypage 插件注册表",
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "plugins": [
     {
       "id": "github",
