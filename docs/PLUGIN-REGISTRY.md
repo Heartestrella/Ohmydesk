@@ -88,7 +88,7 @@ jsDelivr 同时给 JS 和 manifest 正确的 MIME 与 CORS 头；`raw.githubuser
 
 ## 3. 开发者发布流程
 
-1. 用 [插件模板仓库](https://github.com/Heartestrella/wallpaper-plugin-template) 的
+1. 用 [插件模板仓库](https://github.com/Heartestrella/Plugin-Template) 的
    **Use this template** 创建自己的公开仓库。
 2. 修改 `plugin.js` / `plugin.manifest.json` 的 `id`、`name`、`version`、`author`。
 3. 本地通过：
