@@ -7798,7 +7798,7 @@
     const key = pluginKey(entry.url);
     return (state.config.widgets || []).filter((w) => {
       if (w.type !== 'jsplugin') return false;
-      // pluginId 是新版稳定身份：仓库型插件升级后 URL 会变（commit 不同），
+      // pluginId 是新版稳定身份：仓库型插件升级后 URL 会变（tag 不同），
       // 不能只靠 pluginUrl 找旧卡片。旧卡片没有 pluginId 时继续按 URL 匹配。
       if (entry.id && w.options?.pluginId === entry.id) return true;
       return pluginKey(w.options?.pluginUrl) === key;
