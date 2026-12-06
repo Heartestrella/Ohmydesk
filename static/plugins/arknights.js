@@ -3,9 +3,9 @@ export const manifest = {
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟",
-  "version": "1.2.2",
+  "version": "1.3.1",
   "author": "wallpaper_mypage",
-  "description": "通过森空岛凭证查询当前理智、下一点恢复和回满时间；cred+token 可直连，ACCOUNT_TOKEN 走本机 companion",
+  "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；companion 自动换票",
   "tags": [
     "游戏与娱乐",
     "明日方舟"
@@ -24,11 +24,11 @@ export const manifest = {
   "settings": [
     {
       "key": "credential",
-      "label": "森空岛凭证",
+      "label": "森空岛凭证（长期）",
       "type": "textarea",
       "default": "",
-      "placeholder": "ACCOUNT_TOKEN，或 {\"cred\":\"...\",\"token\":\"...\"}",
-      "hint": "只写入本机组件设置；cred+token 优先直连，ACCOUNT_TOKEN 由 companion 换证"
+      "placeholder": "登录网页后打开 web-api.skland.com/account/info/hg，把 {\"content\":\"...\"} 整段粘进来",
+      "hint": "content 是长期票，companion 每次自动换短票；也兼容 {\"cred\":\"...\",\"token\":\"...\"}"
     },
     {
       "key": "role",
@@ -52,7 +52,7 @@ export const manifest = {
       "default": true
     }
   ],
-  "settingsHtml": "<p class=\"css-hint\">登录 <a href=\"https://game.skland.com\" target=\"_blank\" rel=\"noopener\">森空岛</a> 后，从浏览器 Cookie 复制 <code>ACCOUNT_TOKEN</code> 填入即可；也支持 <code>{\"cred\":\"...\",\"token\":\"...\"}</code> 直连。凭证只保存在本机，插件不会上传到其他服务器。</p>",
+  "settingsHtml": "<p class=\"css-hint\">取长期凭证：先登录 <a href=\"https://www.skland.com\" target=\"_blank\" rel=\"noopener\">www.skland.com</a>，再打开 <a href=\"https://web-api.skland.com/account/info/hg\" target=\"_blank\" rel=\"noopener\">web-api.skland.com/account/info/hg</a>，把页面上的 <code>{\"content\":\"...\"}</code> 整段粘到下面的「森空岛凭证」里。这串是长期票，改密码才会失效；正常情况下几十年不用再换。凭证只保存在本机，插件不会上传到其他服务器。</p>",
   "risk": "medium"
 };
 
@@ -78,7 +78,10 @@ function parseCredential(raw) {
   catch (_) { throw new Error('凭证 JSON 格式无效'); }
   const cred = String(obj.cred || '').trim();
   const token = String(obj.token || obj.signToken || '').trim();
-  let accountToken = String(obj.accountToken || obj.account_token || '').trim();
+  // 从 web-api.skland.com/account/info/hg 粘来的整页 JSON 是
+  // {"code":0,"data":{"content":"..."},"msg":"..."}，content 也可能在顶层。
+  const nested = obj.data && typeof obj.data === 'object' ? obj.data.content : '';
+  let accountToken = String(obj.accountToken || obj.account_token || obj.content || nested || '').trim();
   if (!accountToken && !cred && token) accountToken = token;
   return { cred, token, accountToken };
 }
@@ -659,9 +662,11 @@ function renderCard(result, options) {
     <div style="margin-top:8px;font-size:10px;line-height:1.5;color:var(--color-foreground-subtlest)">${meta.join('　·　')}</div>` : ''}
   `;
 
-  const source = result.source === 'skland-direct'
-    ? '森空岛直连'
-    : (result.source === 'skland-legacy' ? '森空岛直连·旧接口' : '森空岛 companion');
+  const source = {
+    'skland-direct': '森空岛直连',
+    'skland-legacy': '森空岛直连·旧接口',
+    'skland-account': '长期凭证·自动换票',
+  }[result.source] || '森空岛 companion';
   const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
   const hintParts = [
     source,
@@ -691,11 +696,11 @@ export default {
     if (!credential) {
       return emptyView(
         '先填写森空岛凭证',
-        '登录 game.skland.com 后从 Cookie 复制 ACCOUNT_TOKEN；也可填 {"cred":"...","token":"..."} 直连。',
+        '登录 www.skland.com 后打开 web-api.skland.com/account/info/hg，把 {"content":"..."} 整段填入设置；也兼容 {"cred":"...","token":"..."}。',
       );
     }
     if (credential.length > 16 * 1024) {
-      return emptyView('凭证过长', '请只粘贴 ACCOUNT_TOKEN 或完整的凭据 JSON。');
+      return emptyView('凭证过长', '请只粘贴 {"content":"..."}，不要带整页 HTML。');
     }
 
     const roleHint = String(options.role || '').trim();
@@ -711,23 +716,29 @@ export default {
         const reason = cleanError(err);
         return emptyView(
           '查询失败',
-          looksLikeAuthError(reason) ? '凭证可能已过期：重新从 www.skland.com 复制 cred/token' : '',
+          looksLikeAuthError(reason) ? '长期凭证可能失效（改密码会全失效）：重新打开 web-api.skland.com/account/info/hg 复制 content' : '',
           reason,
         );
       }
     }
 
     if (!result) {
+      let companionCredential = credential;
       try {
-        result = await queryCompanion(ctx, credential, roleHint, action);
+        const parsed = parseCredential(credential);
+        // 只传真正要用的那串，别把说明文案一起塞给 companion。
+        if (parsed.accountToken) companionCredential = JSON.stringify({ accountToken: parsed.accountToken });
+      } catch (_) { /* 解析失败就原样交给 companion 报错 */ }
+      try {
+        result = await queryCompanion(ctx, companionCredential, roleHint, action);
       } catch (err) {
         const reason = cleanError(err);
         return emptyView(
           '查询失败',
           looksLikeAuthError(reason)
-            ? '凭证可能已过期：重新从 www.skland.com 复制 cred/token；只填 ACCOUNT_TOKEN 时需要 companion 在跑'
+            ? '长期凭证可能失效：重新打开 web-api.skland.com/account/info/hg 复制 content；长期票需要 companion 在跑'
             : (directError && directError.code === 'DIRECT_UNAVAILABLE'
-              ? 'ACCOUNT_TOKEN 需要本机 companion；或改填 {"cred":"...","token":"..."} 直连。'
+              ? '长期票由本机 companion 换票；companion 没跑或改填 {"cred":"...","token":"..."} 可直连。'
               : ''),
           reason,
         );

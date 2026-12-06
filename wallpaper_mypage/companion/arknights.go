@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -45,9 +46,12 @@ type arknightsInput struct {
 type arknightsCredential struct {
 	AccountToken string `json:"accountToken"`
 	AccountSnake string `json:"account_token"`
-	Cred         string `json:"cred"`
-	SignToken    string `json:"signToken"`
-	Token        string `json:"token"`
+	// Content 直接对应 https://web-api.skland.com/account/info/hg 的 {"content":"..."}，
+	// 用户多半会把整页 JSON 原样粘进来，这里顺手认掉。
+	Content   string `json:"content"`
+	Cred      string `json:"cred"`
+	SignToken string `json:"signToken"`
+	Token     string `json:"token"`
 }
 
 type arknightsRole struct {
@@ -118,7 +122,9 @@ type sklandPlayerEnvelope struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Data    struct {
-		CurrentTS int64           `json:"currentTs"`
+		// 森空岛这两个时间戳在部分接口里是字符串，声明成 int64 会让整个
+		// 响应 unmarshal 失败，所以统一按原始 JSON 收再自己转。
+		CurrentTS json.RawMessage `json:"currentTs"`
 		Status    json.RawMessage `json:"status"`
 	} `json:"data"`
 }
@@ -183,12 +189,29 @@ func queryArknights(raw, roleHint, action string) (*arknightsResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if accountToken != "" {
-		cred, signToken, _, err = exchangeArknightsToken(accountToken)
-		if err != nil {
-			return nil, err
-		}
+	if accountToken == "" {
+		return queryArknightsWith(cred, signToken, roleHint, action, "skland")
 	}
+	cred, signToken, err = arknightsCachedExchange(accountToken, false)
+	if err != nil {
+		return nil, err
+	}
+	result, err := queryArknightsWith(cred, signToken, roleHint, action, "skland-account")
+	// 换来的 cred 有时会被上游提前作废（网页端重新登录、换设备都会），
+	// 这时用同一张长期票再换一次通常就恢复了，比让用户重贴 token 体验好。
+	if err != nil && isArknightsUnauthorized(err) {
+		freshCred, freshToken, refreshErr := arknightsCachedExchange(accountToken, true)
+		if refreshErr != nil {
+			return nil, refreshErr
+		}
+		return queryArknightsWith(freshCred, freshToken, roleHint, action, "skland-account")
+	}
+	return result, err
+}
+
+// queryArknightsWith 拿到可签名的 cred+token 之后的所有请求都在这里，
+// 直连短票和长期票换来的短票走同一条路。
+func queryArknightsWith(cred, signToken, roleHint, action, source string) (*arknightsResult, error) {
 	if cred == "" {
 		return nil, errors.New("森空岛凭证为空")
 	}
@@ -211,14 +234,14 @@ func queryArknights(raw, roleHint, action string) (*arknightsResult, error) {
 	if level, ok := numberValue(status["level"]); ok && level > 0 {
 		role.Level = int(level)
 	}
-	serverTS := normalizeUnix(info.Data.CurrentTS)
+	serverTS := normalizeUnix(rawInt64(info.Data.CurrentTS))
 	if serverTS == 0 {
 		serverTS = time.Now().Unix()
 	}
 	ap, _ := status["ap"].(map[string]any)
 	result := &arknightsResult{
 		OK:       true,
-		Source:   "skland",
+		Source:   source,
 		Role:     role,
 		Status:   arknightsStatusExtras(status),
 		ServerTS: serverTS,
@@ -277,7 +300,7 @@ func resolveArknightsCredential(raw string) (cred, signToken, accountToken strin
 		}
 		cred = strings.TrimSpace(payload.Cred)
 		signToken = arknightsFirstNonEmpty(payload.SignToken, payload.Token)
-		accountToken = normalizeArknightsToken(arknightsFirstNonEmpty(payload.AccountToken, payload.AccountSnake))
+		accountToken = normalizeArknightsToken(arknightsFirstNonEmpty(payload.AccountToken, payload.AccountSnake, payload.Content))
 		if cred != "" && signToken != "" {
 			return cred, signToken, "", nil
 		}
@@ -288,10 +311,85 @@ func resolveArknightsCredential(raw string) (cred, signToken, accountToken strin
 		if accountToken != "" {
 			return "", "", accountToken, nil
 		}
-		return "", "", "", errors.New("凭据 JSON 需要 cred+token 或 accountToken")
+		// 网页上复制下来的多半是整页 JSON：
+		// {"code":0,"data":{"content":"..."},"msg":"..."}，content 也可能在顶层。
+		var wrap struct {
+			Content string `json:"content"`
+			Data    struct {
+				Content string `json:"content"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(raw), &wrap) == nil {
+			accountToken = normalizeArknightsToken(arknightsFirstNonEmpty(wrap.Content, wrap.Data.Content))
+			if accountToken != "" {
+				return "", "", accountToken, nil
+			}
+		}
+		return "", "", "", errors.New("凭据 JSON 需要 cred+token、accountToken 或 content")
 	}
 	// 直接粘贴一整串时按 ACCOUNT_TOKEN 处理，这是普通用户最容易拿到的值。
 	return "", "", normalizeArknightsToken(raw), nil
+}
+
+// 换来的 cred+sign token 实测 25–35 分钟就失效，20 分钟内复用，
+// 既避免每次刷新都走两趟网络，也不会拿一张将死的票去签名。
+const arknightsCredTTL = 20 * 60
+
+type arknightsCredCache struct {
+	fingerprint string
+	cred        string
+	token       string
+	expires     int64
+}
+
+var (
+	arknightsCredMu   sync.Mutex
+	arknightsCredMemo arknightsCredCache
+)
+
+func arknightsTokenFingerprint(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:8])
+}
+
+// arknightsCachedExchange 把长期票换成可签名的 cred+token，命中缓存就不重复换。
+func arknightsCachedExchange(accountToken string, force bool) (string, string, error) {
+	fingerprint := arknightsTokenFingerprint(accountToken)
+	now := time.Now().Unix()
+	if !force {
+		arknightsCredMu.Lock()
+		if arknightsCredMemo.fingerprint == fingerprint && arknightsCredMemo.expires > now && arknightsCredMemo.cred != "" {
+			cred, token := arknightsCredMemo.cred, arknightsCredMemo.token
+			arknightsCredMu.Unlock()
+			return cred, token, nil
+		}
+		arknightsCredMu.Unlock()
+	}
+	cred, token, _, err := exchangeArknightsToken(accountToken)
+	if err != nil {
+		return "", "", err
+	}
+	arknightsCredMu.Lock()
+	arknightsCredMemo = arknightsCredCache{
+		fingerprint: fingerprint,
+		cred:        cred,
+		token:       token,
+		expires:     now + arknightsCredTTL,
+	}
+	arknightsCredMu.Unlock()
+	return cred, token, nil
+}
+
+// isArknightsUnauthorized 判断上游是不是把票判死了：401/403 或“用户未登录”。
+func isArknightsUnauthorized(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	return strings.Contains(text, "HTTP 401") ||
+		strings.Contains(text, "HTTP 403") ||
+		strings.Contains(text, "用户未登录") ||
+		strings.Contains(text, "未授权")
 }
 
 func exchangeArknightsToken(accountToken string) (cred, signToken, userID string, err error) {
@@ -328,6 +426,7 @@ func exchangeArknightsToken(accountToken string) (cred, signToken, userID string
 		"dId":          sklandDeviceID,
 		"vName":        sklandVName,
 	}
+	// 实测必须带 kind:1；只发 {"code":...} 会被判成 10001 参数错误。
 	body := map[string]any{"code": grantData.Code, "kind": 1}
 	var gen struct {
 		Code    int    `json:"code"`
@@ -519,8 +618,8 @@ type sklandAttendanceEnvelope struct {
 	Data    struct {
 		Total   int `json:"total"`
 		Records []struct {
-			GameID int   `json:"gameId"`
-			TS     int64 `json:"ts"`
+			GameID json.RawMessage `json:"gameId"`
+			TS     json.RawMessage `json:"ts"`
 		} `json:"records"`
 	} `json:"data"`
 }
@@ -539,11 +638,12 @@ func fetchArknightsAttendance(cred, signToken, uid string, serverTS int64) (*ark
 	}
 	out := &arknightsAttendance{Total: env.Data.Total}
 	for _, record := range env.Data.Records {
-		if record.TS <= 0 {
+		stamp := normalizeUnix(rawInt64(record.TS))
+		if stamp <= 0 {
 			continue
 		}
-		out.Records = append(out.Records, normalizeUnix(record.TS))
-		if sameArknightsDay(record.TS, serverTS) {
+		out.Records = append(out.Records, stamp)
+		if sameArknightsDay(stamp, serverTS) {
 			out.Today = true
 		}
 	}
@@ -757,8 +857,20 @@ func normalizeUnix(value int64) int64 {
 	return value
 }
 
-func rawJSONString(value json.RawMessage) string {
-	if len(value) == 0 {
+// rawInt64 兼容上游把时间戳写成字符串或数字两种情况。
+func rawInt64(value json.RawMessage) int64 {
+	text := strings.TrimSpace(rawJSONString(value))
+	if text == "" {
+		return 0
+	}
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return number
+}
+
+func rawJSONString(value json.RawMessage) string {	if len(value) == 0 {
 		return ""
 	}
 	var text string
