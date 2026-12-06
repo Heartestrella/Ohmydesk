@@ -488,7 +488,7 @@
       </button>
     </div>
     <h2 id="companionFirstRunTitle">连接 companion，让壁纸真正活起来</h2>
-    <p class="companion-firstrun-lead">这是壁纸第一次启动，当前还没有检测到本机 companion。安装并启动后，插件市场、壁纸设置、快捷方式和系统媒体信息才会在这里生效。</p>
+    <p class="companion-firstrun-lead">该壁纸的大部分功能依赖 companion，缺失可能导致部分功能不可用。安装并启动 companion 后，插件市场、壁纸设置、快捷方式和系统媒体信息才能正常使用。</p>
     <ol class="companion-firstrun-steps">
       <li><b>下载并解压</b><span>从 GitHub Releases 获取最新 Windows 包。</span></li>
       <li><b>启动 companion</b><span>运行 wallpaper_mypage-companion.exe，并允许开机启动。</span></li>
@@ -499,6 +499,10 @@
       <button class="btn ghost" type="button" id="companionFirstRunRetry">重新检测</button>
       <button class="btn ghost" type="button" id="companionFirstRunDismiss">稍后</button>
     </div>
+    <label class="companion-firstrun-url" for="companionFirstRunUrl">
+      <span>下载地址</span>
+      <input id="companionFirstRunUrl" type="text" readonly value="https://github.com/Heartestrella/Wallpaper-mypage/releases/latest">
+    </label>
     <p class="companion-firstrun-status" id="companionFirstRunStatus" role="status">下载地址：github.com/Heartestrella/Wallpaper-mypage/releases/latest</p>
   </div>
 </div>

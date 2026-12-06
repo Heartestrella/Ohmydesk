@@ -3996,6 +3996,12 @@
     $('#companionFirstRunDownload')?.addEventListener('click', () => {
       void copyCompanionDownloadURL();
     });
+    const urlInput = $('#companionFirstRunUrl');
+    if (urlInput) {
+      const selectAll = () => urlInput.select();
+      urlInput.addEventListener('focus', selectAll);
+      urlInput.addEventListener('click', selectAll);
+    }
     $('#companionFirstRunRetry')?.addEventListener('click', async () => {
       setCompanionPromptStatus('正在检测 companion…');
       const result = await refreshCompanionStatus(true);
@@ -4052,12 +4058,31 @@
     }, 650);
   }
 
+  function selectCompanionDownloadURL() {
+    const input = $('#companionFirstRunUrl');
+    if (!input) return false;
+    try {
+      input.focus({ preventScroll: true });
+      input.select();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function copyCompanionDownloadURL() {
     let copied = false;
-    try {
-      await navigator.clipboard.writeText(COMPANION_RELEASES_URL);
-      copied = true;
-    } catch (_) { /* CEF 下可能没有 clipboard 写权限 */ }
+    // 先走 DOM selection + copy：不依赖 companion，也不依赖 Clipboard API
+    // 权限，在 WE 的 CEF/file:// 环境里通常比 navigator.clipboard 更可靠。
+    if (selectCompanionDownloadURL()) {
+      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+    }
+    if (!copied) {
+      try {
+        await navigator.clipboard.writeText(COMPANION_RELEASES_URL);
+        copied = true;
+      } catch (_) { /* CEF 下可能没有 clipboard 写权限 */ }
+    }
     if (!copied) {
       const area = document.createElement('textarea');
       area.value = COMPANION_RELEASES_URL;
@@ -4071,9 +4096,10 @@
     if (copied) {
       setCompanionPromptStatus(`已复制下载地址：${COMPANION_RELEASES_URL}`, 'ok');
       toast('下载地址已复制');
-    } else {
-      setCompanionPromptStatus(`复制失败，请手动打开：${COMPANION_RELEASES_URL}`, 'warn');
+      return;
     }
+    selectCompanionDownloadURL();
+    setCompanionPromptStatus('浏览器阻止了自动复制，下载地址已选中，请按 Ctrl+C 复制。', 'warn');
   }
 
   function startCompanionStatusPolling() {

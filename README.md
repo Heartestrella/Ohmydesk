@@ -38,7 +38,7 @@
 - 接口层也提供 `GET /plugins/catalog`、`POST /plugins/install`、`POST /plugins/install/cancel` 和 `GET|POST /settings`（均需 token），方便后续网页端或脚本接入。
 - 概览页新增「Wallpaper Engine 调试」：点击「以调试模式启动 WE」会先请求 WE 正常退出，再写入安装目录 `config.json` 的 `general.user.cefdevtoolsport`（默认 `17398`，可用 `MYPAGE_WE_DEBUG_PORT` 覆盖），最后通过 `ShellExecuteW` / `DETACHED_PROCESS` 独立拉起 `wallpaper64.exe`。WE 不是 companion 的子进程，companion 退出不会结束 WE；就绪后可一键打开 `http://127.0.0.1:17398/`，在文件列表里选择 `index.html` 查看真实壁纸并调 DevTools。
 - 调试启动会短暂重启 WE，并把原 `config.json` 备份为 `config.json.wallpaper_mypage.bak`。如果只启动 companion 而不点调试按钮，不会改写 WE 配置。调试页的官方说明见 [Wallpaper Engine Web Wallpaper Debugging](https://docs.wallpaperengine.io/en/web/debug/debug.html)。
-- 壁纸右下角的 `#we-status` 会显示 companion 连接状态（已连接/未连接/检测中）；首次在 WE 里启动且未连接时，会弹出一次安装提示，可直接复制 Releases 下载地址。提示只在真正的 WE 壁纸里出现，普通浏览器预览不弹；关闭后会记住选择，点击状态胶囊可以再次打开。
+- 壁纸右下角的 `#we-status` 会显示 companion 连接状态（已连接/未连接/检测中）；首次在 WE 里启动且未连接时，会弹出一次安装提示，可直接复制 Releases 下载地址。提示只在真正的 WE 壁纸里出现，普通浏览器预览不弹；关闭后会记住选择，点击状态胶囊可以再次打开。提示里的下载地址不依赖 companion：优先用 DOM selection 复制，失败会自动选中地址，按 Ctrl+C 即可。
 - 调试接口：`GET /we/debug`、`POST /we/debug/start`、`POST /we/debug/open`（均需 token）。
 - Windows arm64 暂时继续使用旧 Win32/GDI 面板（Fyne 当前没有 Windows arm64 桌面工具链），不包含插件市场/壁纸设置页。
 - 从源码构建 Windows amd64 时需要 MinGW（如 `x86_64-w64-mingw32-gcc`）；`scripts/build-wallpaper.mjs` 会自动为 amd64 打开 `CGO_ENABLED=1`。

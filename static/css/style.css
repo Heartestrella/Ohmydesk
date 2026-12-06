@@ -4367,3 +4367,35 @@ html.we-browser-preview .scroll-assist { display: none !important; }
   .companion-firstrun-panel { padding: 18px; border-radius: 18px; }
   .companion-firstrun h2 { font-size: 20px; }
 }
+
+.companion-firstrun-url {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+}
+.companion-firstrun-url span {
+  flex: none;
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+.companion-firstrun-url input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  user-select: all;
+}
+.companion-firstrun-url input:focus { color: var(--color-foreground); }
