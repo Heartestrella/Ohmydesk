@@ -9,11 +9,50 @@
 第一版先把可运行骨架和核心链路搭起来：
 
 - 一个 C# / WPF 进程，内嵌 Kestrel，本地 `127.0.0.1` HTTP 服务，不再有独立 Go companion 进程。
-- 桌面覆盖层：透明、置顶、覆盖工作区；只显示 `static/index.html` 里的组件网格（`?desktop=1`）。
+- 桌面覆盖层：**注入进 explorer 的桌面窗口树**（WorkerW / Progman），默认排在桌面图标之下，等同真正的壁纸层；另有两种层级可切。
 - 点击穿透：页面把组件/弹窗矩形上报给 C#，`WM_NCHITTEST` 在空白处返回 `HTTRANSPARENT`，在组件上返回 `HTCLIENT`。
 - 控制台窗口：托盘双击打开完整现有 UI（设置、插件市场等），复用同一套 `static/`。
 - 原生能力：`/health`、`/sysinfo`、`/shortcuts`、`/clipboard`、`/open-url`、`/launch`、`/api` 已直接走 Win32/COM，不调用 PowerShell。
 - 前端注入：`window.__MYPAGE_NATIVE__` 提供本地服务地址和 token，原有 `companionBase()` 会优先使用它。
+
+## 桌面注入（本次改动）
+
+原来是「透明 + 置顶 + 前台窗口类名判断显隐」的悬浮窗，现在改成把窗口 `SetParent` 到 explorer 的桌面窗口里，成为桌面的一部分。
+
+三种层级，运行时可在托盘「桌面层级」里切换，或用环境变量 `MYPAGE_DESKTOP_LAYER` 指定：
+
+| 层级 | 父窗口 | 行为 |
+| --- | --- | --- |
+| `wallpaper`（默认） | 壁纸 WorkerW | 排在桌面图标**之下**，等于壁纸；图标、右键菜单、框选全部正常，但组件**不可点击** |
+| `desktop` | 挂着 `SHELLDLL_DefView` 的容器 | 排在图标**之上**，组件可点击，但会挡住图标、吞掉桌面鼠标 |
+| `floating` | 无（顶层） | 旧的置顶覆盖层，仅作调试兜底 |
+
+关键实现（`Native/DesktopHost.cs`）：
+
+- 用 `SendMessageTimeout(Progman, 0x052C, 0xD, ...)` 让 explorer 派生 WorkerW，再取「排在 `SHELLDLL_DefView` 之后」的那个 WorkerW 当壁纸层父窗口。
+- 挂之前必须把 WPF 的 `WS_POPUP` 改成 `WS_CHILD`（`WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN`），否则 SetParent 后仍按屏幕坐标绘制。
+- 尺寸跟随父窗口 `GetClientRect`，`WM_DISPLAYCHANGE` 时重排。
+- 800ms 看门狗：父窗口没了就重挂；窗口被系统销毁（explorer 重启会带走子窗口）就通知 App 等 shell 回来后重建。
+- 全程不向 explorer 注入 DLL，explorer 崩溃不影响本进程。
+
+调试入口：
+
+```powershell
+$token = Get-Content "$env:LOCALAPPDATA\MypageDesktop\token.txt" -Raw
+Invoke-WebRequest "http://127.0.0.1:17399/desktop/status" -Headers @{ "X-Mypage-Token" = $token.Trim() }
+Invoke-WebRequest "http://127.0.0.1:17399/desktop/layer" -Method Post `
+  -Headers @{ "X-Mypage-Token" = $token.Trim() } -ContentType "application/json" -Body '{"layer":"desktop"}'
+```
+
+日志：`%LOCALAPPDATA%\MypageDesktop\desktop-host.log`（只记挂载/丢失/重建这类事件）。
+
+### 已知限制 / 下一步
+
+1. **`desktop` 层会吞掉整块桌面的鼠标**：`WebView2CompositionControl` 底下有个 `Chrome_RenderWidgetHostHWND` 子窗口，鼠标命中最先落到它身上，所以我们自己窗口的 `WM_NCHITTEST` 根本没机会返回 `HTTRANSPARENT`。要让空白处穿透，需要 `SetWindowSubclass` 掉这个子窗口的 `WM_NCHITTEST`，按同一份 hit rect 返回穿透。
+2. **换层必须重建窗口**：实测把分层窗口 `SetParent(NULL)` 再挂回去，WPF + WebView2 就不再出画面（背景全透明），所以 `App.SetDesktopLayer()` 是销毁旧窗口重建新的。
+3. **无 GPU 的机器上 CPU 偏高**：`AllowsTransparency=True` 的分层窗口在软件合成下每帧都要整屏搬运，实测云主机（2 核、无独显）稳定吃满 1 核。真机有 GPU 会低很多；要彻底解决得改成 DComp 直合成，或在桌面被全屏窗口遮住时把 WebView2 设成不可见暂停渲染。
+4. 多显示器 / 非 100% DPI 尚未实测（当前按父窗口客户区铺满，理论上多屏也能铺满虚拟桌面）。
+
 
 ## 架构
 
@@ -34,7 +73,7 @@ Mypage.Desktop.exe
    └─ ShellExecute / CF_UNICODETEXT 剪贴板
 ```
 
-不向 `explorer.exe` 注入 DLL。覆盖层是独立顶层窗口，通过前台窗口类名判断是否在桌面；Explorer 重启不会带走应用进程。
+不向 `explorer.exe` 注入 DLL。覆盖层只是把自己的窗口 `SetParent` 成 WorkerW / Progman 的子窗口，Explorer 重启不会带走应用进程（窗口会被带走，看门狗会在 shell 回来后重建）。
 
 ## 构建
 
@@ -80,6 +119,15 @@ Linux 上交叉发布到 `win-x64` 的结果：
 3. 覆盖层是否会挡住桌面右键菜单、框选、任务栏；当前只在桌面/任务栏前台显示，其他应用前台时隐藏。
 4. 多显示器/DPI 缩放：当前只覆盖主屏工作区，后续按显示器补。
 5. WebView2 Runtime 缺失时的提示与安装引导。
+
+### 实测记录（2026-12-07，Windows Server 2022 x64 + WebView2 158）
+
+- 透明正常：`AllowsTransparency=True` + `WebView2CompositionControl` 在注入后仍能透出桌面壁纸，卡片不黑底。
+- 壁纸层：图标、右键菜单、框选全部正常；`WindowFromPoint` 在桌面任意点返回 `SysListView32`，说明确实排在图标之下。
+- 桌面层：能收到点击（`WindowFromPoint` 返回 `Chrome_RenderWidgetHostHWND`），但因此吞掉整块桌面鼠标，见上面的限制 1。
+- explorer 重启：窗口被销毁 → 检测到 shell 不在 → 等 Progman 回来后自动重建并重新挂载，全程不用重启应用。
+- 幂等：`/desktop/status` 在切换后立即返回新层级，日志有对应的 attach 记录。
+- 首次在 Windows 上跑还修了一个启动即崩的问题：`net8.0-windows` 不带 Windows SDK 版本时，`WebView2CompositionControl` 运行时找不到 `Microsoft.Windows.SDK.NET.dll`，已把 TFM 改成 `net8.0-windows10.0.19041.0`。
 
 ## 还没迁移完的能力
 

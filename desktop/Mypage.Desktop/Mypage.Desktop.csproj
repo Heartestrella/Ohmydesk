@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- WebView2 的 WPF 控件用到 Windows.UI.Composition 的 WinRT 投影，
+         必须带上 Windows SDK 版本号，否则运行时找不到 Microsoft.Windows.SDK.NET.dll。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>

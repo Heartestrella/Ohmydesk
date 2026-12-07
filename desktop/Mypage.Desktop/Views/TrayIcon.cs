@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using Mypage.Desktop;
+using Mypage.Desktop.Native;
 
 namespace Mypage.Desktop.Views;
 
@@ -12,6 +13,9 @@ public sealed class TrayIcon : IDisposable
     private readonly App _app;
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
+    private readonly ToolStripMenuItem _wallpaperItem;
+    private readonly ToolStripMenuItem _desktopItem;
+    private readonly ToolStripMenuItem _floatingItem;
 
     public TrayIcon(App app)
     {
@@ -24,13 +28,30 @@ public sealed class TrayIcon : IDisposable
         var toggle = new ToolStripMenuItem("显示 / 隐藏桌面插件");
         toggle.Click += (_, _) => OnUi(() => _app.ToggleDesktopOverlay());
 
+        _wallpaperItem = new ToolStripMenuItem("壁纸层（图标之下，不可点击）");
+        _wallpaperItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Wallpaper));
+
+        _desktopItem = new ToolStripMenuItem("桌面层（图标之上，可点击）");
+        _desktopItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Desktop));
+
+        _floatingItem = new ToolStripMenuItem("悬浮窗（置顶覆盖，旧的调试模式）");
+        _floatingItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Floating));
+
+        var layerMenu = new ToolStripMenuItem("桌面层级");
+        layerMenu.DropDownItems.Add(_wallpaperItem);
+        layerMenu.DropDownItems.Add(_desktopItem);
+        layerMenu.DropDownItems.Add(_floatingItem);
+
         var exit = new ToolStripMenuItem("退出");
         exit.Click += (_, _) => OnUi(() => _app.ExitApplication());
 
         _menu.Items.Add(open);
         _menu.Items.Add(toggle);
+        _menu.Items.Add(layerMenu);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exit);
+
+        _menu.Opening += (_, _) => SyncLayerChecks();
 
         _notifyIcon = new NotifyIcon
         {
@@ -40,6 +61,14 @@ public sealed class TrayIcon : IDisposable
             ContextMenuStrip = _menu
         };
         _notifyIcon.DoubleClick += (_, _) => OnUi(() => _app.ShowControlPanel());
+    }
+
+    private void SyncLayerChecks()
+    {
+        var current = _app.CurrentDesktopLayer;
+        _wallpaperItem.Checked = current == DesktopLayer.Wallpaper;
+        _desktopItem.Checked = current == DesktopLayer.Desktop;
+        _floatingItem.Checked = current == DesktopLayer.Floating;
     }
 
     private static void OnUi(Action action)

@@ -38,6 +38,10 @@ public sealed class NativeHostService : IDisposable
     public string BaseUrl => $"http://127.0.0.1:{Port}/";
     public string StaticRoot { get; private set; } = "";
 
+    /// <summary>桌面注入的调试钩子：由 App 在窗口建好后接上，HTTP 线程里调用会自动切回 UI 线程。</summary>
+    public Action<DesktopLayer>? RequestDesktopLayer { get; set; }
+    public Func<DesktopLayer>? ReadDesktopLayer { get; set; }
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         StaticRoot = ResolveStaticRoot();
@@ -105,6 +109,7 @@ public sealed class NativeHostService : IDisposable
                 context.Request.Path.StartsWithSegments("/clipboard") ||
                 context.Request.Path.StartsWithSegments("/open-url") ||
                 context.Request.Path.StartsWithSegments("/launch") ||
+                context.Request.Path.StartsWithSegments("/desktop") ||
                 context.Request.Path.StartsWithSegments("/ui"))
             {
                 context.Response.Headers.CacheControl = "no-store";
@@ -122,6 +127,39 @@ public sealed class NativeHostService : IDisposable
         });
 
         app.MapGet("/health", () => Results.Json(HealthPayload(), Json));
+
+        // 调试用：看/切桌面注入层级。壁纸层=图标下，桌面层=图标上可点击，悬浮窗=旧的置顶覆盖。
+        app.MapGet("/desktop/status", () =>
+        {
+            var layer = ReadDesktopLayer?.Invoke() ?? DesktopLayer.Floating;
+            return Results.Json(new { ok = true, layer = layer.ToString().ToLowerInvariant() }, Json);
+        });
+
+        app.MapPost("/desktop/layer", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<DesktopLayerRequest>(Json);
+            var raw = request?.Layer?.Trim().ToLowerInvariant() ?? "";
+            var layer = raw switch
+            {
+                "wallpaper" => DesktopLayer.Wallpaper,
+                "desktop" => DesktopLayer.Desktop,
+                "floating" => DesktopLayer.Floating,
+                _ => (DesktopLayer?)null
+            };
+
+            if (layer is null)
+                return Results.Json(new { error = "layer 只能是 wallpaper / desktop / floating" }, Json, statusCode: 400);
+
+            try
+            {
+                RequestDesktopLayer?.Invoke(layer.Value);
+                return Results.Json(new { ok = true, layer = layer.Value.ToString().ToLowerInvariant() }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, Json, statusCode: 500);
+            }
+        });
 
         app.MapGet("/sysinfo", () => Results.Json(SystemInfoReader.Read(), Json));
 
@@ -248,6 +286,7 @@ public sealed class NativeHostService : IDisposable
                path.StartsWithSegments("/clipboard") ||
                path.StartsWithSegments("/open-url") ||
                path.StartsWithSegments("/launch") ||
+               path.StartsWithSegments("/desktop") ||
                path.StartsWithSegments("/ui");
     }
 
@@ -337,4 +376,5 @@ public sealed class NativeHostService : IDisposable
 
     private sealed record OpenUrlRequest(string? Url);
     private sealed record LaunchRequest(string? Id);
+    private sealed record DesktopLayerRequest(string? Layer);
 }

@@ -1,0 +1,207 @@
+namespace Mypage.Desktop.Native;
+
+/// <summary>
+/// 覆盖层要挂到哪一层桌面上。
+/// </summary>
+public enum DesktopLayer
+{
+    /// <summary>壁纸层：作为 WorkerW 的子窗口，排在桌面图标之下，等同系统壁纸。</summary>
+    Wallpaper = 0,
+
+    /// <summary>桌面层：作为 Progman/WorkerW 的子窗口，排在桌面图标之上，可点击，但仍被普通窗口遮挡。</summary>
+    Desktop = 1,
+
+    /// <summary>旧行为：独立置顶透明窗口，靠前台窗口类名判断是否显示。</summary>
+    Floating = 2
+}
+
+/// <summary>
+/// 把 WPF 窗口「注入」进 explorer 的桌面窗口树。
+///
+/// 注意：这里不做 DLL 注入，只是 SetParent 到 Progman / WorkerW 上，
+/// 所以 explorer 崩了不会带走本进程，只需要重新挂一次。
+/// </summary>
+internal static class DesktopHost
+{
+    private const uint WM_SPAWN_WORKERW = 0x052C;
+    private const int GWL_STYLE = -16;
+
+    private const long WS_CHILD = 0x40000000L;
+    private const long WS_POPUP = unchecked((long)0x80000000);
+    private const long WS_CAPTION = 0x00C00000L;
+    private const long WS_THICKFRAME = 0x00040000L;
+    private const long WS_SYSMENU = 0x00080000L;
+    private const long WS_MINIMIZEBOX = 0x00020000L;
+    private const long WS_MAXIMIZEBOX = 0x00010000L;
+    private const long WS_VISIBLE = 0x10000000L;
+    private const long WS_CLIPCHILDREN = 0x02000000L;
+
+    public static DesktopLayer ResolveLayer()
+    {
+        var raw = Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_LAYER")?.Trim().ToLowerInvariant();
+        return raw switch
+        {
+            "floating" or "overlay" or "topmost" => DesktopLayer.Floating,
+            "desktop" or "progman" or "icons" => DesktopLayer.Desktop,
+            _ => DesktopLayer.Wallpaper
+        };
+    }
+
+    public static bool TryAttach(IntPtr hwnd, DesktopLayer layer, out IntPtr parent)
+    {
+        parent = IntPtr.Zero;
+        if (hwnd == IntPtr.Zero || layer == DesktopLayer.Floating) return false;
+
+        var progman = Win32.FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return false;
+
+        var container = FindDesktopContainer(progman);
+        if (container == IntPtr.Zero) return false;
+
+        if (layer == DesktopLayer.Desktop)
+        {
+            parent = container;
+        }
+        else
+        {
+            var wallpaper = FindWallpaperHost(progman);
+            parent = wallpaper != IntPtr.Zero ? wallpaper : container;
+        }
+
+        // WPF 建出来的是 WS_POPUP 顶层窗口，必须先改成 WS_CHILD，否则 SetParent 之后
+        // 它仍然按屏幕坐标绘制、也不会跟着父窗口裁剪。
+        var style = Win32.GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+        style &= ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+        style |= WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
+        Win32.SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
+
+        // SetParent 返回旧父窗口，顶层时也是 0，所以用 GetParent 复核结果。
+        Win32.SetParent(hwnd, parent);
+        if (Win32.GetParent(hwnd) != parent)
+        {
+            Detach(hwnd);
+            parent = IntPtr.Zero;
+            return false;
+        }
+
+        Fit(hwnd, parent, layer);
+        return true;
+    }
+
+    /// <summary>explorer 的桌面窗口在不在。资源管理器重启期间会短暂为 false。</summary>
+    public static bool IsShellAvailable() => Win32.FindWindow("Progman", null) != IntPtr.Zero;
+
+    public static bool IsAttached(IntPtr hwnd, IntPtr parent)
+    {
+        if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return false;
+        if (!Win32.IsWindow(hwnd) || !Win32.IsWindow(parent)) return false;
+        return Win32.GetParent(hwnd) == parent;
+    }
+
+    public static void Detach(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return;
+
+        Win32.SetParent(hwnd, IntPtr.Zero);
+
+        var style = Win32.GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+        style &= ~(WS_CHILD | WS_CLIPCHILDREN);
+        style |= WS_POPUP | WS_VISIBLE;
+        Win32.SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
+
+        Win32.SetWindowPos(hwnd, Win32.HWND_TOP, 0, 0, 0, 0,
+            Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
+    }
+
+    /// <summary>
+    /// 让覆盖层始终铺满父窗口；父窗口尺寸没变就不发 SetWindowPos，避免每帧 WM_SIZE。
+    /// </summary>
+    public static void Fit(IntPtr hwnd, IntPtr parent, DesktopLayer layer)
+    {
+        if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return;
+        if (!Win32.GetClientRect(parent, out var client)) return;
+
+        var width = Math.Max(1, client.Width);
+        var height = Math.Max(1, client.Height);
+
+        Win32.GetWindowRect(hwnd, out var current);
+        if (current.Width == width && current.Height == height) return;
+
+        // 壁纸层压在图标列表下面，桌面层压在图标列表上面（否则收不到鼠标）。
+        var insertAfter = layer == DesktopLayer.Wallpaper ? Win32.HWND_BOTTOM : Win32.HWND_TOP;
+        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+            Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
+    }
+
+    private static IntPtr FindDesktopContainer(IntPtr progman)
+    {
+        if (Win32.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+            return progman;
+
+        IntPtr container = IntPtr.Zero;
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (Win32.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+            {
+                container = hwnd;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        return container != IntPtr.Zero ? container : progman;
+    }
+
+    /// <summary>
+    /// 经典 WorkerW 套路：先让 Progman 派生 WorkerW（0x052C），
+    /// 再取「排在挂 SHELLDLL_DefView 的窗口之后」的那个 WorkerW —— 它才是真正画壁纸的一层。
+    /// </summary>
+    private static IntPtr FindWallpaperHost(IntPtr progman)
+    {
+        SpawnWorkerW(progman);
+
+        IntPtr container = IntPtr.Zero;
+        IntPtr worker = IntPtr.Zero;
+
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (Win32.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero)
+                return true;
+
+            container = hwnd;
+
+            // 紧接着的兄弟 WorkerW 才是壁纸层；Progman 布局下它可能是任意顶层 WorkerW。
+            var next = Win32.FindWindowEx(IntPtr.Zero, hwnd, "WorkerW", null);
+            if (next != IntPtr.Zero)
+            {
+                worker = next;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        if (worker != IntPtr.Zero) return worker;
+
+        // 兜底：任意一个不挂 SHELLDLL_DefView 的 WorkerW。
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (!string.Equals(Win32.GetClassName(hwnd), "WorkerW", StringComparison.Ordinal)) return true;
+            if (Win32.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return true;
+            worker = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return worker != IntPtr.Zero ? worker : container;
+    }
+
+    private static void SpawnWorkerW(IntPtr progman)
+    {
+        if (progman == IntPtr.Zero) return;
+
+        // 两种参数都用上：0xD/0 是 Win10 的写法，0xD/1 在部分版本上才会派生。
+        Win32.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, new IntPtr(0xD), IntPtr.Zero,
+            Win32.SMTO_NORMAL, 1000, out _);
+        Win32.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, new IntPtr(0xD), new IntPtr(0x1),
+            Win32.SMTO_NORMAL, 1000, out _);
+    }
+}
