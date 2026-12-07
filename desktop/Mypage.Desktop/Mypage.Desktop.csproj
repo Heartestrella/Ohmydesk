@@ -44,6 +44,16 @@
              Link="static\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- 原生宿主按 Wallpaper Engine 的方式注入这两个文件（桌面版壁纸覆盖 + 媒体桥），
+         单一来源仍是 wallpaper_mypage/，避免两份实现漂移。 -->
+    <Content Include="..\..\wallpaper_mypage\wallpaper.css"
+             Link="static\we\wallpaper.css"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\wallpaper_mypage\wallpaper-bridge.js"
+             Link="static\we\wallpaper-bridge.js"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

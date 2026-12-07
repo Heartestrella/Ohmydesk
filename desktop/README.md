@@ -37,12 +37,25 @@
 | 系统拓扑 | 落位方式 | 状态 |
 | --- | --- | --- |
 | Win11 24H2/25H2（`SHELLDLL_DefView` 直挂 `Progman`） | `Progman` 子窗口 + `WS_EX_NOREDIRECTIONBITMAP \| WS_EX_LAYERED`，`SetWindowPos` 插到 DefView 之后 | 已实现，待真机验证 |
-| Win10 / Server / 早期 Win11（图标在独立顶层 `WorkerW`） | 顶层窗口，`SetWindowPos(hwnd, 图标WorkerW)` 压在它下面一层 | Server 2022 (20348) 实测通过 |
+| Win10 / Server / 早期 Win11（图标在独立顶层 `WorkerW`） | 顶层窗口压在图标 WorkerW 之上（见下方限制说明） | Server 2022 (20348) 实测通过 |
 | 其它（壁纸 WorkerW 是分层窗口） | 退回 `Progman` 做父窗口 | 兜底 |
 
-- 经典拓扑下窗口压在图标 WorkerW 下面一层，实测：渲染在壁纸之上/图标之下、卡片拖拽、图标点击、组件右键菜单、Win+D 之后 z 序自动恢复都正常。
-- 默认加载**完整 UI**（左侧 rail、标题栏、时钟/日期、状态栏、组件网格），和 Wallpaper Engine 播放同一项目时的画面一致；`MYPAGE_DESKTOP_WIDGETS=1` 才切到"只有组件网格"的覆盖层模式（页面带 `?desktop=1`，`desktop-overlay.css` 会隐藏 rail/titlebar）。
+- 默认加载**完整 UI**，并按 Wallpaper Engine 同一条路径接入壁纸覆盖层：
+  - `/we/wallpaper.css`、`/we/wallpaper-bridge.js` 由构建从 `wallpaper_mypage/` 原样复制（单一来源），`NativeDesktopShell` 在 `NavigationCompleted` 后注入；
+  - 注入后 `html.we-wallpaper` 生效：隐藏标题栏/状态栏、保留左侧 rail 与组件网格；
+  - 同时把 `shortcutsurl/token` 作为 WE 用户属性交给桥接层，媒体条、大歌词、快捷方式直接读本机 `/media/status` 与 SMTC，不需要 Wallpaper Engine。
+
+> **WebView2 的硬限制（已实测，别再走弯路）**
+>
+> 1. 顶层窗口**无法**被 `SetWindowPos` 插到图标 WorkerW 之下（`HWND_BOTTOM`、插到 WorkerW 后面都被 shell 桌面带顶回来），`prev/next` 实测始终在 WorkerW 之上——所以经典拓扑下本覆盖层会盖住桌面图标。
+> 2. `Progman`/`WorkerW` 的子窗口里 WebView2 **不出画面**（`ProgmanChild`、`ProgmanChild+NRB+LAYERED`、`IconHostChild` 三种都试过，DOM 正常但整层不合成）。
+> 3. Wallpaper Engine 能做到，是因为 CEF 走**离屏渲染**（OSR），再 `UpdateLayeredWindow` 把位图画进 `Progman` 的分层子窗口；WebView2 没有等价的离屏输出，DComp 表面只能绑顶层窗口。
+>
+> 结论：要真正“图标之下”的 WebView2 覆盖层，得换成 CEF/OSR 渲染管线，或自己做截帧 + ULW 合成；现有实现只能保证画面/交互/排版与 WE 一致。
+
+- `MYPAGE_DESKTOP_WIDGETS=1` 切到"只有组件网格"的覆盖层模式（页面带 `?desktop=1`，`desktop-overlay.css` 会隐藏 rail/titlebar）。
 - `MYPAGE_DESKTOP_SHELL=native|wpf` 可强制壳；默认 `native`，`floating` 层仍走 WPF 覆盖层。
+- `MYPAGE_DESKTOP_MODE=progman|progman-nrb|iconhost|behind` 可强制落位方式，专供现场排查。
 - 尺寸按虚拟桌面（多显示器）范围铺满。
 
 ### WPF 覆盖层（回退路径）

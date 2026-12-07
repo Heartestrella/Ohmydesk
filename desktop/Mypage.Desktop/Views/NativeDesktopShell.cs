@@ -125,6 +125,10 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
                 (_noRedirectionBitmap ? WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED : 0),
                 _parent),
+            DesktopHost.NativeMode.IconHostChild => (
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                _parent),
             DesktopHost.NativeMode.BehindIcons => (
                 WS_POPUP | WS_VISIBLE,
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -151,7 +155,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         Instances[_hwnd] = this;
         DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} ({placement.Reason})");
 
-        DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer);
+        DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer, initial: true);
     }
 
     private async Task InitializeWebViewAsync()
@@ -193,6 +197,11 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
             await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(widgetsOnly));
             if (widgetsOnly) await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
+            _core.NavigationCompleted += async (_, args) =>
+            {
+                if (!args.IsSuccess) return;
+                await InjectWallpaperBridgeAsync();
+            };
             _core.Navigate(_host.BaseUrl + (widgetsOnly ? "?desktop=1" : ""));
             _controller.IsVisible = true;
 
@@ -240,6 +249,70 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
               }
               if (document.head) apply();
               else document.addEventListener('DOMContentLoaded', apply);
+            })();
+            """;
+    }
+
+    private async Task InjectWallpaperBridgeAsync()
+    {
+        try
+        {
+            await _core!.ExecuteScriptAsync(BuildWallpaperBridgeScript());
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"we bridge inject failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 和 Wallpaper Engine 播这个项目时完全同一条路径：先挂 wallpaper.css 把页面切成
+    /// 壁纸版（隐藏标题栏/状态栏，保留侧栏和组件网格），再跑 wallpaper-bridge.js
+    /// 接管媒体条、大歌词和快捷方式；属性里给的是本机内嵌服务，桥接层直接读 SMTC，
+    /// 这样没有 WE 也能出同一套歌词界面。
+    /// </summary>
+    private string BuildWallpaperBridgeScript()
+    {
+        var baseUrl = _host.BaseUrl.TrimEnd('/');
+        var token = _host.Token;
+        return $$"""
+            (function () {
+              var base = {{JsonSerializer.Serialize(baseUrl)}};
+              var token = {{JsonSerializer.Serialize(token)}};
+
+              if (!document.getElementById('we-wallpaper-css')) {
+                var link = document.createElement('link');
+                link.id = 'we-wallpaper-css';
+                link.rel = 'stylesheet';
+                link.href = base + '/we/wallpaper.css';
+                document.head.appendChild(link);
+              }
+
+              function boot() {
+                if (!window.wallpaperPropertyListener) return false;
+                window.wallpaperPropertyListener.applyUserProperties({
+                  shortcutsurl: { value: base },
+                  shortcutstoken: { value: token },
+                  showclock: { value: true },
+                  showwidgets: { value: true },
+                  showstatus: { value: true },
+                  nowplaying: { value: true },
+                  lyricsindependent: { value: true },
+                  lyricsambient: { value: true },
+                  lyricsambientseconds: { value: 10 },
+                  shortcuts: { value: true }
+                });
+                return true;
+              }
+
+              if (window.__mypageWeBooted) { boot(); return; }
+              if (boot()) { window.__mypageWeBooted = true; return; }
+
+              var script = document.createElement('script');
+              script.src = base + '/we/wallpaper-bridge.js';
+              script.onload = function () { window.__mypageWeBooted = true; boot(); };
+              script.onerror = function () { console.warn('[mypage] we bridge load failed'); };
+              document.head.appendChild(script);
             })();
             """;
     }

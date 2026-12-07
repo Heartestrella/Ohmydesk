@@ -119,7 +119,8 @@ public sealed class NativeHostService : IDisposable
 
         app.Use(async (context, next) =>
         {
-            if (IsProtectedPath(context.Request.Path) && !IsAuthorized(context.Request))
+            if (IsProtectedPath(context.Request.Path) && !IsAuthorized(context.Request) &&
+                !IsPublicStaticAsset(context.Request, staticRoot))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.Headers.CacheControl = "no-store";
@@ -990,6 +991,29 @@ public sealed class NativeHostService : IDisposable
         if (string.IsNullOrEmpty(token))
             token = request.Headers["X-Mypage-Token"].ToString();
         return string.Equals(token, Token, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 插件清单（/plugins/xxx.manifest.json）和插件脚本是前端用普通 fetch/script 加载的，
+    /// 带不上 token；这些只是静态文件，读它们不产生副作用，所以放行 GET/HEAD。
+    /// 写操作（安装/启停/删除）仍然要求 token。
+    /// </summary>
+    private static bool IsPublicStaticAsset(HttpRequest request, string staticRoot)
+    {
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return false;
+        var relative = (request.Path.Value ?? "").TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        if (relative.Length == 0) return false;
+        try
+        {
+            var root = Path.GetFullPath(staticRoot);
+            var full = Path.GetFullPath(Path.Combine(root, relative));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            return File.Exists(full);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public string BuildBootstrapScript(bool desktopOverlay)

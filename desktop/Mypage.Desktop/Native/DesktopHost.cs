@@ -58,7 +58,9 @@ internal static class DesktopHost
         /// <summary>经典布局：图标宿主是独立顶层 WorkerW，窗口作为顶层窗口压在它下面一层。</summary>
         BehindIcons = 2,
         /// <summary>兜底：挂到画壁纸的 WorkerW 下。</summary>
-        WorkerWChild = 3
+        WorkerWChild = 3,
+        /// <summary>经典布局的正解：作为图标宿主 WorkerW 的子窗口，排在 DefView（图标列表）之下。</summary>
+        IconHostChild = 4
     }
 
     public readonly record struct NativePlacement(NativeMode Mode, IntPtr Parent, bool NoRedirectionBitmap, string Reason);
@@ -83,6 +85,21 @@ internal static class DesktopHost
         var iconHost = FindIconHost();
         var iconHostIsTopLevel = iconHost != IntPtr.Zero && Win32.GetParent(iconHost) == IntPtr.Zero;
 
+        // 现场排查用的强制开关（MYPAGE_DESKTOP_MODE=progman|progman-nrb|iconhost|behind|workerw），
+        // 正式使用不设置就走下面的自动判定。
+        var forced = Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_MODE")?.Trim().ToLowerInvariant();
+        switch (forced)
+        {
+            case "progman":
+                return new NativePlacement(NativeMode.ProgmanChild, progman, false, "forced progman");
+            case "progman-nrb":
+                return new NativePlacement(NativeMode.ProgmanChild, progman, true, "forced progman-nrb");
+            case "iconhost":
+                return new NativePlacement(NativeMode.IconHostChild, iconHost, false, "forced iconhost");
+            case "behind":
+                return new NativePlacement(NativeMode.BehindIcons, iconHost, false, "forced behind");
+        }
+
         if (layer == DesktopLayer.Desktop)
         {
             var parent = defViewUnderProgman ? progman : FindDesktopContainer(progman);
@@ -98,7 +115,9 @@ internal static class DesktopHost
 
         if (iconHostIsTopLevel)
         {
-            // 经典拓扑：图标在一个独立顶层 WorkerW 里，窗口压在它下面 = 壁纸之上、图标之下。
+            // 经典拓扑：图标在一个独立顶层 WorkerW 里。子窗口方案（IconHostChild）
+            // 实测在 Server 2022 上整层不合成（WebView2 的 DComp 表面画不进桌面带），
+            // 只能退成顶层窗口压在图标宿主下面一层——图标会被盖住，但画面正常。
             return new NativePlacement(NativeMode.BehindIcons, iconHost, false,
                 $"behind-icons build={build} iconHost=0x{iconHost.ToInt64():X}");
         }
@@ -120,8 +139,13 @@ internal static class DesktopHost
             $"workerw-child build={build} defview-under-progman={defViewUnderProgman}");
     }
 
-    /// <summary>把原生窗口按模式摆到正确位置（尺寸 + z 序），看门狗每轮都会调。</summary>
-    public static void PlaceNative(IntPtr hwnd, NativeMode mode, IntPtr parent, DesktopLayer layer)
+    /// <summary>
+    /// 把原生窗口按模式摆到正确位置（尺寸 + z 序）。
+    /// 注意：SWP_FRAMECHANGED 会触发 WM_NCCALCSIZE，把 WebView2 的合成表面重置掉——
+    /// 只在第一次放置时带，之后只在尺寸或 z 序真的变了才动，否则每秒一次的"重排"
+    /// 迟早会把画面刷成白屏。
+    /// </summary>
+    public static void PlaceNative(IntPtr hwnd, NativeMode mode, IntPtr parent, DesktopLayer layer, bool initial = false)
     {
         if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return;
 
@@ -143,6 +167,11 @@ internal static class DesktopHost
             var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
             insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_TOP;
         }
+        else if (mode == NativeMode.IconHostChild)
+        {
+            var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
+            insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_TOP;
+        }
         else if (layer == DesktopLayer.Wallpaper)
         {
             insertAfter = Win32.HWND_BOTTOM;
@@ -152,8 +181,18 @@ internal static class DesktopHost
             insertAfter = Win32.HWND_TOP;
         }
 
-        Win32.SetWindowPos(hwnd, insertAfter, x, y, width, height,
-            Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER | Win32.SWP_FRAMECHANGED);
+        if (!initial &&
+            Win32.GetWindowRect(hwnd, out var current) &&
+            current.Width == width && current.Height == height &&
+            Win32.GetWindow(hwnd, Win32.GW_HWNDPREV) == insertAfter)
+        {
+            return;
+        }
+
+        var flags = Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER;
+        if (initial) flags |= Win32.SWP_FRAMECHANGED;
+
+        Win32.SetWindowPos(hwnd, insertAfter, x, y, width, height, flags);
     }
 
     public static IntPtr GetParentSafe(IntPtr hwnd) => hwnd == IntPtr.Zero ? IntPtr.Zero : Win32.GetParent(hwnd);
@@ -184,8 +223,9 @@ internal static class DesktopHost
             insertAfter = Win32.HWND_TOP;
         }
 
+        // 不带 SWP_FRAMECHANGED：它会让 WebView2 重建合成表面，每秒一次必然白屏。
         Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
-            Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
+            Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
     }
 
     public static bool TryAttach(IntPtr hwnd, DesktopLayer layer, out IntPtr parent)
