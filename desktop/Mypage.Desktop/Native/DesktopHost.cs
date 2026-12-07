@@ -104,6 +104,18 @@ internal static class DesktopHost
         }
 
         var wallpaper = FindWallpaperHost(progman);
+        if (wallpaper != IntPtr.Zero)
+        {
+            // 分层窗口（WS_EX_LAYERED）不绘制子窗口：挂上去只会得到一块永远不显示的区域。
+            // 这种版本退回 Progman 直接做父窗口。
+            var ex = Win32.GetWindowLongPtr(wallpaper, Win32.GWL_EXSTYLE).ToInt64();
+            if ((ex & Win32.WS_EX_LAYERED) != 0 || wallpaper == progman)
+            {
+                return new NativePlacement(NativeMode.ProgmanChild, progman, build >= 22000,
+                    $"layered-wallpaper-host fallback build={build}");
+            }
+        }
+
         return new NativePlacement(NativeMode.WorkerWChild, wallpaper != IntPtr.Zero ? wallpaper : progman, false,
             $"workerw-child build={build} defview-under-progman={defViewUnderProgman}");
     }
@@ -113,10 +125,11 @@ internal static class DesktopHost
     {
         if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return;
 
-        var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
-                     ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
         var width = Math.Max(1, screen.Width);
         var height = Math.Max(1, screen.Height);
+        var x = mode == NativeMode.BehindIcons ? screen.X : 0;
+        var y = mode == NativeMode.BehindIcons ? screen.Y : 0;
 
         IntPtr insertAfter;
         if (mode == NativeMode.BehindIcons)
@@ -139,7 +152,7 @@ internal static class DesktopHost
             insertAfter = Win32.HWND_TOP;
         }
 
-        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+        Win32.SetWindowPos(hwnd, insertAfter, x, y, width, height,
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER | Win32.SWP_FRAMECHANGED);
     }
 

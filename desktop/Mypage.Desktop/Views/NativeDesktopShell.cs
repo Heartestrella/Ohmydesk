@@ -23,6 +23,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private const int WS_VISIBLE = 0x10000000;
     private const int WS_CLIPSIBLINGS = 0x04000000;
     private const int WS_CLIPCHILDREN = 0x02000000;
+    private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -117,9 +118,12 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
         var (style, exStyle, parent) = placement.Mode switch
         {
+            // 对齐 Wallpaper Engine 的宿主窗口：NOACTIVATE|NOREDIRECTIONBITMAP|LAYERED。
+            // NRB 提供独立交换链，LAYERED 让 DWM 按 alpha 合成 WebView 的透明像素。
             DesktopHost.NativeMode.ProgmanChild => (
                 WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | (_noRedirectionBitmap ? WS_EX_NOREDIRECTIONBITMAP : 0),
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
+                (_noRedirectionBitmap ? WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED : 0),
                 _parent),
             DesktopHost.NativeMode.BehindIcons => (
                 WS_POPUP | WS_VISIBLE,
@@ -131,11 +135,12 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 _parent)
         };
 
-        var bounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
-                     ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var bounds = GetVirtualBounds();
+        var isTopLevel = placement.Mode == DesktopHost.NativeMode.BehindIcons;
 
         _hwnd = Win32.CreateWindowExW(exStyle, ClassName, "MypageDesktopSurface", style,
-            0, 0, bounds.Width, bounds.Height, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            isTopLevel ? bounds.X : 0, isTopLevel ? bounds.Y : 0,
+            bounds.Width, bounds.Height, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
 
         if (_hwnd == IntPtr.Zero)
         {
@@ -173,7 +178,11 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             {
                 DesktopLog.Write($"native shell webview failed: {args.ProcessFailedKind} {args.Reason}");
                 if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                {
+                    // 浏览器进程挂了：整窗重建（控制器已失效，留着只会白屏）。
                     Lost?.Invoke(this, EventArgs.Empty);
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(CloseForExit);
+                }
             };
 
             await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(true));
@@ -297,19 +306,17 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         }
     }
 
-    private int GetWidth()
+    private static System.Drawing.Rectangle GetVirtualBounds()
     {
-        var bounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
-                     ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        return bounds.Width;
+        var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
+        return screen.Width > 0 && screen.Height > 0
+            ? screen
+            : new System.Drawing.Rectangle(0, 0, 1920, 1080);
     }
 
-    private int GetHeight()
-    {
-        var bounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
-                     ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
-        return bounds.Height;
-    }
+    private int GetWidth() => GetVirtualBounds().Width;
+
+    private int GetHeight() => GetVirtualBounds().Height;
 
     private bool ForwardMouseToWebView(int msg, IntPtr wParam, IntPtr lParam)
     {
