@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mypage.Desktop.Native;
 using Mypage.Desktop.Native.Arknights;
+using Mypage.Desktop.Native.Transcode;
 using Mypage.Desktop.Native.Lyrics;
 using Mypage.Desktop.Native.Media;
 using Mypage.Desktop.Native.Plugins;
@@ -39,6 +40,7 @@ public sealed class NativeHostService : IDisposable
     private readonly ShortcutService _shortcuts = new();
     private readonly MediaStatusService _media = new();
     private readonly WallpaperLibrary _wallpapers = new();
+    private readonly ConvertService _convert = new();
     private readonly ArknightsService _arknights = new();
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
@@ -226,6 +228,7 @@ public sealed class NativeHostService : IDisposable
         MapWallpaperEndpoints(app);
         MapArknightsEndpoints(app);
         MapLyricsEndpoints(app);
+        MapConvertEndpoints(app);
 
         // 页面侧的错误上报：WebView2 的 console 在托盘进程里看不见，只能自己把它捞出来。
         app.MapPost("/client-log", async (HttpContext context) =>
@@ -860,6 +863,106 @@ public sealed class NativeHostService : IDisposable
         });
     }
 
+    private void MapConvertEndpoints(WebApplication app)
+    {
+        // 浏览器上传 → ffmpeg 任务，语义对齐 companion 的 /convert 系列。
+        app.MapPost("/convert", async (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.HasFormContentType)
+                return Results.Json(new { error = "需要 multipart/form-data 上传" }, Json, statusCode: 400);
+
+            var form = await context.Request.ReadFormAsync();
+            var file = form.Files.GetFile("file");
+            if (file is null || file.Length == 0)
+                return Results.Json(new { error = "缺少 file 上传字段" }, Json, statusCode: 400);
+            var format = ConvertService.FindFormat(form["format"].ToString());
+            if (format is null)
+                return Results.Json(new { error = "不支持的目标格式：" + form["format"] }, Json, statusCode: 400);
+
+            var crf = int.TryParse(form["crf"].ToString(), out var parsedCrf) ? parsedCrf : 0;
+            var useGpu = form["gpu"].ToString() != "0";
+
+            var job = _convert.CreateUpload(file.FileName, format.Ext);
+            var input = _convert.InputPath(job) + (Path.GetExtension(file.FileName) is { Length: > 1 and < 12 } ext ? ext : ".bin");
+            await using (var stream = File.Create(input))
+                await file.CopyToAsync(stream);
+
+            _ = Task.Run(() => _convert.RunAsync(job, input, crf, useGpu));
+            return Results.Json(new { id = job.Id, state = "running", job = "/convert/status?id=" + job.Id }, Json, statusCode: 202);
+        });
+
+        app.MapGet("/convert/status", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var job = _convert.Get(context.Request.Query["id"].ToString());
+            return job is null
+                ? Results.Json(new { error = "转换任务不存在或已过期" }, Json, statusCode: 404)
+                : Results.Json(job.Snapshot(), Json);
+        });
+
+        app.MapGet("/convert/file", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var job = _convert.Get(context.Request.Query["id"].ToString());
+            if (job is null) return Results.Json(new { error = "转换任务不存在或已过期" }, Json, statusCode: 404);
+            var (state, output, inputName, format) = job.Peek();
+            if (state != "done") return Results.Json(new { error = "转换尚未完成" }, Json, statusCode: 409);
+            if (!File.Exists(output)) return Results.Json(new { error = "输出文件不存在" }, Json, statusCode: 404);
+            var name = Path.GetFileNameWithoutExtension(inputName) + "." + format;
+            var contentType = format switch
+            {
+                "webm" => "video/webm",
+                "mp4" => "video/mp4",
+                "gif" => "image/gif",
+                "mp3" => "audio/mpeg",
+                "wav" => "audio/wav",
+                "png" => "image/png",
+                "jpg" => "image/jpeg",
+                _ => "application/octet-stream",
+            };
+            return Results.File(output, contentType, name, enableRangeProcessing: true);
+        });
+
+        // 壁纸库自动转码：把视频源转成 mypage_output.webm，供 /wallpaper-media 播放。
+        app.MapPost("/wallpaper-convert", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var id = context.Request.Query["id"].ToString();
+            var item = _wallpapers.Find(id);
+            if (item is null) return Results.Json(new { error = "壁纸不存在" }, Json, statusCode: 404);
+
+            var output = Path.Combine(item.ProjectDir, "mypage_output.webm");
+            if (item.Converted && File.Exists(output))
+                return Results.Json(new { id = "", state = "done", mediaUrl = WallpaperMediaUrl(item.Id) }, Json);
+
+            var source = item.MediaPath.Length > 0 ? item.MediaPath : item.SourcePath;
+            if (source.Length == 0 || !File.Exists(source))
+                return Results.Json(new { error = "这个壁纸没有可转码的视频源" }, Json, statusCode: 400);
+
+            var job = _convert.CreateWallpaperJob(id, Path.GetFileName(source), output);
+            _ = Task.Run(() => _convert.RunAsync(job, source, 32, false));
+            return Results.Json(new { id = job.Id, state = "running", job = "/wallpaper-convert/status?id=" + job.Id }, Json, statusCode: 202);
+        });
+
+        app.MapGet("/wallpaper-convert/status", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var job = _convert.Get(context.Request.Query["id"].ToString());
+            if (job is null) return Results.Json(new { error = "转换任务不存在或已过期" }, Json, statusCode: 404);
+            var snapshot = job.Snapshot();
+            if (snapshot["state"] as string == "done" && job.WallpaperId is { Length: > 0 } wallpaperId)
+            {
+                BuildWallpaperSnapshot(true); // 刷新缓存，让 /wallpaper-media 立刻能拿到新文件
+                snapshot["mediaUrl"] = WallpaperMediaUrl(wallpaperId);
+            }
+            return Results.Json(snapshot, Json);
+        });
+    }
+
+    private string WallpaperMediaUrl(string id) =>
+        $"{BaseUrl}wallpaper-media?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(id)}";
+
     private static bool IsProtectedPath(PathString path)
     {
         return path.StartsWithSegments("/api") ||
@@ -872,6 +975,7 @@ public sealed class NativeHostService : IDisposable
                path.StartsWithSegments("/wallpaper") ||
                path.StartsWithSegments("/arknights") ||
                path.StartsWithSegments("/lyrics") ||
+               path.StartsWithSegments("/convert") ||
                path.StartsWithSegments("/icon") ||
                path.StartsWithSegments("/clipboard") ||
                path.StartsWithSegments("/open-url") ||

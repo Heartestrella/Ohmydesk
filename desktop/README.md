@@ -141,18 +141,26 @@ Linux 上交叉发布到 `win-x64` 的结果：
 - 幂等：`/desktop/status` 在切换后立即返回新层级，日志有对应的 attach 记录。
 - 首次在 Windows 上跑还修了一个启动即崩的问题：`net8.0-windows` 不带 Windows SDK 版本时，`WebView2CompositionControl` 运行时找不到 `Microsoft.Windows.SDK.NET.dll`，已把 TFM 改成 `net8.0-windows10.0.19041.0`。
 
-## 还没迁移完的能力
+## 与 main 分支 companion 的接口对齐情况
 
-这些是下一步，不是当前骨架已实现：
+已经在本机实测通过的接口（路径、方法、返回字段都按 Go 版本语义实现）：
 
-- `/media`、`/media-file`、SMTC 媒体会话与封面。
-- `/lyrics`、`/arknights`、天气等网络聚合。
-- `/convert`、`/convert-file`、ffmpeg 子进程与 Range 流。
-- `/plugins` 安装/卸载、插件市场、插件待安装队列。
-- `/wallpapers`、`/wallpaper-*`：WE 壁纸库专属接口，独立应用应改为 Windows 壁纸库或删除。
-- 快捷方式图标提取（当前返回空 `icon`，UI 会用默认图标）。
-- 托盘图标目前是系统默认图标，后续换成项目图标。
+- `/health`、`/api`、`/ui`、`/settings`（读 + 合并写）、`/shortcuts`、`/icon/{id}`、`/clipboard`、`/sysinfo`、`/launch`、`/open-url`、`/client-log`。
+- `/http`：仅 POST、http/https、拒 credentials 与内网、15s 超时、不跟随重定向，返回 `{ok,status,body,contentType,headers,url}`。
+- `/media`、`/media/seek`、`/media/status`、`/media/cover`、`/media-file`：内嵌 `media_status_windows.ps1` 常驻 PowerShell 读 SMTC，`>2.5s` 标 stale；无 app 时用 `keybd_event` 打媒体键。
+- `/plugins` 全家桶（catalog / sync / toggle / delete / install / install 取消）：本地 `plugins.json` + revision + tombstone + 待安装队列。
+- `/wallpapers`、`/wallpaper-cover`、`/wallpaper-media`、`/wallpaper-open`：发现 Steam 的 `projects/myprojects`、`projects/431960`、`workshop/content/431960`，读 `project.json`，识别 `mypage_output.webm` 转码结果；没有 WE 时返回 `items=0` 与和 Go 同样的错误文案。
+- `/lyrics`：`resolve=1` 返回聚合对象（`found/lines/lrc/source/score/tried/latencyMs`），否则返回候选数组；来源是 LRCLIB + 网易云（含翻译合并），6 秒共同预算。
+- `/arknights`：凭证解析、长期票换短票、绑定角色、玩家信息、签到与签到记录、森空岛签名头，全部按 `arknights.go` 移植。
+- `/convert`、`/convert/status`、`/convert/file`：multipart 上传 → 任务队列 → ffmpeg 转码 → 按 id 下载；本机没有 ffmpeg 时自动下载静态构建到 `%LOCALAPPDATA%\MypageDesktop\ffmpeg`。
+- `/wallpaper-convert`、`/wallpaper-convert/status`：把壁纸库的视频源转成项目目录下的 `mypage_output.webm`，完成后 `/wallpaper-media` 直接可播。
+
+仍与 Go 版本有差距的地方：
+
+- 歌词只接了 LRCLIB + 网易云两源，QQ 音乐逐字、酷狗、汽水音乐（需要各自签名算法）未移植，`providers` 里这些值会被忽略。
+- ffmpeg 只用软件编码（libx264/libvpx-vp9），没有 NVENC/QSV/AMF 探测；本机无 GPU，硬件编码路径无从验证。
 - 单文件发布：WebView2 原生加载器对 single-file 不友好，先用文件夹发布。
+- 托盘图标目前是系统默认图标，后续换成项目图标。
 
 ## 关键取舍
 
