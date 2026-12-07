@@ -185,12 +185,18 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 }
             };
 
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(true));
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
-            _core.Navigate(_host.BaseUrl + "?desktop=1");
+            // 默认加载完整 UI（侧边栏 / 标题栏 / 时间 / 组件网格），和 Wallpaper Engine
+            // 播这个项目时的画面一致；desktop-overlay.css 会把 rail/titlebar 全隐藏，
+            // 只有明确要"纯组件网格"时才加 desktop=1。
+            var widgetsOnly = string.Equals(
+                Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_WIDGETS")?.Trim(), "1", StringComparison.Ordinal);
+
+            await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(widgetsOnly));
+            if (widgetsOnly) await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
+            _core.Navigate(_host.BaseUrl + (widgetsOnly ? "?desktop=1" : ""));
             _controller.IsVisible = true;
 
-            DesktopLog.Write($"native shell webview ready 0x{_hwnd.ToInt64():X} navigated={_host.BaseUrl}");
+            DesktopLog.Write($"native shell webview ready 0x{_hwnd.ToInt64():X} widgetsOnly={widgetsOnly} navigated={_host.BaseUrl}");
         }
         catch (Exception ex)
         {

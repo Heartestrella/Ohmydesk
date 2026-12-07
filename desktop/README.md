@@ -41,6 +41,7 @@
 | 其它（壁纸 WorkerW 是分层窗口） | 退回 `Progman` 做父窗口 | 兜底 |
 
 - 经典拓扑下窗口压在图标 WorkerW 下面一层，实测：渲染在壁纸之上/图标之下、卡片拖拽、图标点击、组件右键菜单、Win+D 之后 z 序自动恢复都正常。
+- 默认加载**完整 UI**（左侧 rail、标题栏、时钟/日期、状态栏、组件网格），和 Wallpaper Engine 播放同一项目时的画面一致；`MYPAGE_DESKTOP_WIDGETS=1` 才切到"只有组件网格"的覆盖层模式（页面带 `?desktop=1`，`desktop-overlay.css` 会隐藏 rail/titlebar）。
 - `MYPAGE_DESKTOP_SHELL=native|wpf` 可强制壳；默认 `native`，`floating` 层仍走 WPF 覆盖层。
 - 尺寸按虚拟桌面（多显示器）范围铺满。
 
