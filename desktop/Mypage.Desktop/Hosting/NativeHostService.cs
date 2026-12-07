@@ -1,7 +1,9 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mypage.Desktop.Native;
+using Mypage.Desktop.Native.Arknights;
+using Mypage.Desktop.Native.Lyrics;
 using Mypage.Desktop.Native.Media;
 using Mypage.Desktop.Native.Plugins;
 
@@ -35,6 +39,7 @@ public sealed class NativeHostService : IDisposable
     private readonly ShortcutService _shortcuts = new();
     private readonly MediaStatusService _media = new();
     private readonly WallpaperLibrary _wallpapers = new();
+    private readonly ArknightsService _arknights = new();
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
     private WallpaperSettingsService? _settings;
@@ -219,6 +224,8 @@ public sealed class NativeHostService : IDisposable
         MapPluginEndpoints(app);
         MapSettingsEndpoints(app);
         MapWallpaperEndpoints(app);
+        MapArknightsEndpoints(app);
+        MapLyricsEndpoints(app);
 
         // 页面侧的错误上报：WebView2 的 console 在托盘进程里看不见，只能自己把它捞出来。
         app.MapPost("/client-log", async (HttpContext context) =>
@@ -771,6 +778,88 @@ public sealed class NativeHostService : IDisposable
     private static IResult ApiError(string op, string error, int statusCode) =>
         Results.Json(new { ok = false, op, error }, Json, statusCode: statusCode);
 
+    private void MapArknightsEndpoints(WebApplication app)
+    {
+        // 插件专用代理：长期票换短票 + 签名查询 + 签到。语义对齐 Go companion 的 /arknights。
+        app.MapMethods("/arknights", new[] { "GET", "POST" }, async (HttpContext context) =>
+        {
+            string credential;
+            string role;
+            string action;
+
+            if (HttpMethods.IsPost(context.Request.Method))
+            {
+                // 16KB 上限：凭证 + 角色提示够用了，别让外部把内存打满。
+                using var reader = new StreamReader(context.Request.Body, System.Text.Encoding.UTF8);
+                var body = await reader.ReadToEndAsync(context.RequestAborted);
+                if (body.Length > 16 * 1024)
+                    return Results.Json(new { ok = false, error = "request too large" }, Json, statusCode: 413);
+
+                JsonObject? payload;
+                try
+                {
+                    payload = JsonNode.Parse(body) as JsonObject;
+                }
+                catch (JsonException)
+                {
+                    return Results.Json(new { ok = false, error = "invalid JSON" }, Json, statusCode: 400);
+                }
+
+                credential = payload?["credential"]?.ToString() ?? "";
+                role = payload?["role"]?.ToString() ?? "";
+                action = payload?["action"]?.ToString() ?? "";
+            }
+            else
+            {
+                credential = context.Request.Query["credential"].ToString();
+                role = context.Request.Query["role"].ToString();
+                action = context.Request.Query["action"].ToString();
+            }
+
+            if (string.IsNullOrWhiteSpace(credential))
+                return Results.Json(new { ok = false, error = "缺少森空岛凭证" }, Json, statusCode: 400);
+
+            try
+            {
+                var result = await _arknights.QueryAsync(
+                    new ArknightsService.Input(credential, role, action.Trim()), context.RequestAborted);
+                return Results.Json(result, Json);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 502);
+            }
+        });
+    }
+
+    private static void MapLyricsEndpoints(WebApplication app)
+    {
+        // 歌词代理：resolve=1 走聚合（插件 0.5.11+），否则返回候选数组（旧契约）。
+        app.MapGet("/lyrics", async (HttpContext context) =>
+        {
+            var query = context.Request.Query;
+            var title = (query["title"].ToString() ?? "").Trim();
+            if (title.Length == 0) title = (query["q"].ToString() ?? "").Trim();
+            var request = new LyricsService.Request(
+                title,
+                (query["artist"].ToString() ?? "").Trim(),
+                (query["album"].ToString() ?? "").Trim(),
+                double.TryParse(query["duration"].ToString(), out var duration) ? duration : 0,
+                (query["providers"].ToString() ?? "").Trim());
+            if (request.Title.Length == 0 && (query["q"].ToString() ?? "").Trim().Length == 0)
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Results.Json(new { error = "title required" }, Json, statusCode: 400);
+            }
+            context.Response.Headers.CacheControl = "no-store";
+            var resolve = query["resolve"].ToString() == "1";
+            var json = resolve
+                ? await LyricsService.ResolveAsync(request)
+                : await LyricsService.CandidatesAsync(request);
+            return Results.Content(json, "application/json; charset=utf-8");
+        });
+    }
+
     private static bool IsProtectedPath(PathString path)
     {
         return path.StartsWithSegments("/api") ||
@@ -781,6 +870,8 @@ public sealed class NativeHostService : IDisposable
                path.StartsWithSegments("/plugins") ||
                path.StartsWithSegments("/settings") ||
                path.StartsWithSegments("/wallpaper") ||
+               path.StartsWithSegments("/arknights") ||
+               path.StartsWithSegments("/lyrics") ||
                path.StartsWithSegments("/icon") ||
                path.StartsWithSegments("/clipboard") ||
                path.StartsWithSegments("/open-url") ||
