@@ -53,6 +53,7 @@ public partial class App : System.Windows.Application
             // HTTP 调试入口（/desktop/*）也走同一条切换逻辑。
             _host.RequestDesktopLayer = layer => Dispatcher.Invoke(() => SetDesktopLayer(layer));
             _host.ReadDesktopLayer = () => CurrentDesktopLayer;
+            _host.RequestOverlayReload = () => Dispatcher.Invoke(() => ReloadOverlay("http"));
         }
         catch (Exception ex)
         {
@@ -97,6 +98,24 @@ public partial class App : System.Windows.Application
         if (_overlay.CurrentLayer == layer) return;
 
         DesktopLog.Write($"switch layer -> {layer} (rebuild overlay)");
+
+        var old = _overlay;
+        _overlay = null;
+        var next = CreateOverlay();
+        _overlay = next;
+        next.Show();
+        old.CloseForExit();
+    }
+
+    /// <summary>
+    /// 强制重建覆盖层。分层窗口偶尔会丢失 DWM 表面（画面还在渲染、屏幕却什么都不显示），
+    /// 唯一可靠的恢复方式就是整窗重建——自愈探针和 /desktop/reload 都走这里。
+    /// </summary>
+    public void ReloadOverlay(string reason)
+    {
+        if (_overlay is null || _exitRequested) return;
+
+        DesktopLog.Write($"reload overlay ({reason})");
 
         var old = _overlay;
         _overlay = null;

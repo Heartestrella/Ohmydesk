@@ -1,0 +1,303 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Mypage.Desktop.Hosting;
+
+/// <summary>
+/// 移植自 Go companion 的 <c>http_proxy.go</c>：插件基座的通用 HTTP 代理。
+/// 浏览器直接 fetch 会被 CORS 和 Cookie 拦住，插件把请求丢给本机进程代发，
+/// 只允许 http/https、默认拒绝内网地址、不跟随重定向（避免绕过 origin 白名单）。
+/// </summary>
+internal static class HttpProxyEndpoint
+{
+    private const int MaxResponseBody = 5 << 20;
+    private const int MaxRequestBody = 2 << 20;
+    private const int MaxCookie = 16 << 10;
+    private const int MaxHeaderValue = 8 << 10;
+    private const int MaxHeaders = 32;
+    private const int DefaultTimeoutSeconds = 15;
+    private const int MaxTimeoutSeconds = 30;
+
+    private const string DefaultUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36";
+
+    private static readonly HttpClient Client = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var handler = new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.All
+        };
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    public static void Map(WebApplication app, JsonSerializerOptions json)
+    {
+        app.MapPost("/http", async (HttpContext context) =>
+        {
+            HttpProxyRequest? input;
+            try
+            {
+                input = await JsonSerializer.DeserializeAsync<HttpProxyRequest>(
+                    context.Request.Body, json, context.RequestAborted);
+            }
+            catch
+            {
+                return Results.Json(new { ok = false, error = "invalid JSON" }, json, statusCode: 400);
+            }
+
+            if (input is null || string.IsNullOrWhiteSpace(input.Url))
+                return Results.Json(new { ok = false, error = "invalid URL" }, json, statusCode: 400);
+
+            if (!TryValidateTarget(input.Url, input.AllowLocalNetwork, out var target, out var urlError))
+                return Results.Json(new { ok = false, error = urlError }, json, statusCode: 400);
+
+            var method = string.IsNullOrWhiteSpace(input.Method) ? "GET" : input.Method.Trim().ToUpperInvariant();
+            if (method is not ("GET" or "POST"))
+                return Results.Json(new { ok = false, error = "GET or POST only" }, json, statusCode: 400);
+
+            if (!string.IsNullOrEmpty(input.Cookie) &&
+                (input.Cookie.Length > MaxCookie || input.Cookie.Contains('\r') || input.Cookie.Contains('\n')))
+                return Results.Json(new { ok = false, error = "invalid cookie" }, json, statusCode: 400);
+
+            if (!string.IsNullOrEmpty(input.Body) && input.Body.Length > MaxRequestBody)
+                return Results.Json(new { ok = false, error = "request body too large" }, json, statusCode: 413);
+
+            var timeout = input.Timeout is > 0 ? Math.Min(input.Timeout, MaxTimeoutSeconds) : DefaultTimeoutSeconds;
+
+            using var request = new HttpRequestMessage(
+                method == "POST" ? HttpMethod.Post : HttpMethod.Get, target);
+
+            if (method == "POST" && !string.IsNullOrEmpty(input.Body))
+                request.Content = new StringContent(input.Body, Encoding.UTF8, "application/json");
+
+            if (!TryCopyHeaders(request, input.Headers, out var headerError))
+                return Results.Json(new { ok = false, error = headerError }, json, statusCode: 400);
+
+            if (!string.IsNullOrEmpty(input.Cookie))
+                request.Headers.TryAddWithoutValidation("Cookie", input.Cookie);
+
+            if (!request.Headers.Contains("User-Agent"))
+                request.Headers.TryAddWithoutValidation("User-Agent", DefaultUserAgent);
+            if (!request.Headers.Contains("Accept"))
+                request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+            if (method == "POST" && request.Content is not null &&
+                request.Content.Headers.ContentType is null)
+                request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(timeout));
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.Json(new { ok = false, error = "proxy request failed" }, json, statusCode: 502);
+            }
+            catch (Exception)
+            {
+                return Results.Json(new { ok = false, error = "proxy request failed" }, json, statusCode: 502);
+            }
+
+            using (response)
+            {
+                string body;
+                try
+                {
+                    await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+                    using var buffer = new MemoryStream();
+                    var chunk = new byte[64 * 1024];
+                    int read;
+                    while ((read = await stream.ReadAsync(chunk, cts.Token)) > 0)
+                    {
+                        buffer.Write(chunk, 0, read);
+                        if (buffer.Length > MaxResponseBody)
+                            return Results.Json(new { ok = false, error = "upstream response too large" }, json, statusCode: 502);
+                    }
+                    body = Encoding.UTF8.GetString(buffer.ToArray());
+                }
+                catch (Exception)
+                {
+                    return Results.Json(new { ok = false, error = "proxy read failed" }, json, statusCode: 502);
+                }
+
+                var forwarded = new Dictionary<string, string>();
+                foreach (var key in new[] { "Content-Type", "Location", "Retry-After" })
+                {
+                    if (response.Headers.TryGetValues(key, out var values) ||
+                        response.Content.Headers.TryGetValues(key, out values))
+                    {
+                        var value = values.FirstOrDefault();
+                        if (!string.IsNullOrEmpty(value)) forwarded[key] = value;
+                    }
+                }
+
+                return Results.Json(new
+                {
+                    ok = true,
+                    status = (int)response.StatusCode,
+                    body,
+                    contentType = response.Content.Headers.ContentType?.ToString() ?? "",
+                    headers = forwarded,
+                    url = target.ToString()
+                }, json);
+            }
+        });
+    }
+
+    private static bool TryValidateTarget(string raw, bool allowLocal, out Uri target, out string error)
+    {
+        target = null!;
+        error = "";
+
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var parsed) || string.IsNullOrEmpty(parsed.Host))
+        {
+            error = "invalid URL";
+            return false;
+        }
+
+        if (parsed.Scheme is not ("http" or "https"))
+        {
+            error = "only http/https URLs are allowed";
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            error = "URL must not include credentials";
+            return false;
+        }
+
+        if (!allowLocal && IsLocalHost(parsed.Host))
+        {
+            error = "local network URL requires manifest.allowLocalNetwork";
+            return false;
+        }
+
+        target = parsed;
+        return true;
+    }
+
+    private static bool IsLocalHost(string host)
+    {
+        var name = host.Trim().ToLowerInvariant().Trim('[', ']');
+
+        if (name is "localhost" || name.EndsWith(".localhost") || name.EndsWith(".local"))
+            return true;
+
+        if (IPAddress.TryParse(name, out var ip))
+            return IsLocalIp(ip);
+
+        try
+        {
+            var lookup = Dns.GetHostAddressesAsync(name);
+            if (!lookup.Wait(TimeSpan.FromSeconds(2))) return false;
+            return lookup.Result.Any(IsLocalIp);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsLocalIp(IPAddress ip)
+    {
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal) return true;
+
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var b = ip.GetAddressBytes();
+            return b[0] == 10 ||
+                   (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                   (b[0] == 192 && b[1] == 168) ||
+                   (b[0] == 169 && b[1] == 254) ||
+                   b[0] == 0;
+        }
+
+        return false;
+    }
+
+    private static bool TryCopyHeaders(HttpRequestMessage request, Dictionary<string, string>? headers, out string error)
+    {
+        error = "";
+        if (headers is null) return true;
+
+        if (headers.Count > MaxHeaders)
+        {
+            error = "too many headers";
+            return false;
+        }
+
+        foreach (var (key, value) in headers)
+        {
+            if (!IsValidHeaderName(key))
+            {
+                error = $"invalid header name: {key}";
+                return false;
+            }
+
+            if (value.Length > MaxHeaderValue || value.Contains('\r') || value.Contains('\n'))
+            {
+                error = $"invalid header value: {key}";
+                return false;
+            }
+
+            switch (key.ToLowerInvariant())
+            {
+                case "host":
+                case "cookie":
+                case "content-length":
+                case "connection":
+                case "proxy-connection":
+                case "transfer-encoding":
+                case "upgrade":
+                case "te":
+                case "trailer":
+                    continue;
+            }
+
+            request.Headers.TryAddWithoutValidation(key, value);
+        }
+
+        return true;
+    }
+
+    private static bool IsValidHeaderName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 128) return false;
+
+        foreach (var ch in name)
+        {
+            if (ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9') continue;
+            if ("!#$%&'*+-.^_`|~".IndexOf(ch) >= 0) continue;
+            return false;
+        }
+
+        return true;
+    }
+
+    private sealed class HttpProxyRequest
+    {
+        public string Url { get; set; } = "";
+        public string? Method { get; set; }
+        public Dictionary<string, string>? Headers { get; set; }
+        public string? Body { get; set; }
+        public string? Cookie { get; set; }
+        public int Timeout { get; set; }
+        public bool AllowLocalNetwork { get; set; }
+    }
+}

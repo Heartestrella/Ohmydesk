@@ -2535,6 +2535,9 @@
   // 待机隐藏：无操作 N 秒后只留背景 单击恢复
   // =========================================================
   function idleEnabled() {
+    // 桌面注入模式下鼠标被桌面图标层吃掉，页面收不到 pointermove；
+    // 一旦按 WE 的 60s 空闲淡出就会永久黑屏（只能重启），所以桌面模式强制常显。
+    if (window.__MYPAGE_DESKTOP__) return false;
     return Boolean(state.config && state.config.idleFade !== false);
   }
 

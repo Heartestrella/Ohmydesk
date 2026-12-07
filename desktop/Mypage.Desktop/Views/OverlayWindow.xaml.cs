@@ -1,4 +1,6 @@
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
@@ -18,11 +20,98 @@ public partial class OverlayWindow : Window
 {
     private readonly NativeHostService _host;
     private readonly DispatcherTimer _watchdog;
+    private readonly DispatcherTimer _probe;
     private readonly List<Rect> _hitRegions = new();
     private readonly DesktopLayer _requestedLayer;
     private IntPtr _hwnd;
     private IntPtr _desktopParent;
     private IntPtr _inputGhost;
+    private CoreWebView2CompositionController? _composition;
+    private bool _trackingLeave;
+    private DesktopHotZone? _hotZone;
+    private bool _canarySeen;
+    private int _canaryMisses;
+
+    /// <summary>
+    /// 非分层窗口不能靠"透出后面的系统壁纸"，所以把系统壁纸图自己铺上来。
+    /// 这样窗口可以不透明、走正常的 DWM 合成，画面不会冻在某一帧。
+    /// </summary>
+    private string BuildBackdropScript()
+    {
+        var wallpaper = ReadWallpaperPath();
+        var url = "";
+        if (!string.IsNullOrEmpty(wallpaper))
+        {
+            url = $"{_host.BaseUrl}media-file?token={Uri.EscapeDataString(_host.Token)}&path={Uri.EscapeDataString(wallpaper)}";
+        }
+
+        var css = url.Length > 0
+            ? $"html,body{{background:transparent url('{url}') center center / cover no-repeat fixed !important;}}"
+            : "html,body{background:radial-gradient(circle at 30% 20%, #14264a 0%, #081326 70%) !important;}";
+
+        return $$"""
+            (function () {
+              var css = {{System.Text.Json.JsonSerializer.Serialize(css)}};
+              var url = {{System.Text.Json.JsonSerializer.Serialize(url)}};
+              function apply() {
+                // 页面自己的样式表可能也用 !important，所以这里走内联 !important，
+                // 并且 html/body 都铺，避免 body 高度不足时露出黑底。
+                if (!document.head) return;
+                if (!document.getElementById('__mypage_backdrop')) {
+                  var style = document.createElement('style');
+                  style.id = '__mypage_backdrop';
+                  style.textContent = css;
+                  document.head.appendChild(style);
+                }
+                [document.documentElement, document.body].forEach(function (el) {
+                  if (!el) return;
+                  if (url) {
+                    el.style.setProperty('background-image', 'url("' + url + '")', 'important');
+                    el.style.setProperty('background-size', 'cover', 'important');
+                    el.style.setProperty('background-position', 'center center', 'important');
+                    el.style.setProperty('background-repeat', 'no-repeat', 'important');
+                    el.style.setProperty('background-attachment', 'fixed', 'important');
+                  } else {
+                    el.style.setProperty('background', 'radial-gradient(circle at 30% 20%, #14264a 0%, #081326 70%)', 'important');
+                  }
+                });
+              }
+              if (document.head) apply();
+              else document.addEventListener('DOMContentLoaded', apply);
+              window.addEventListener('load', apply);
+              setTimeout(apply, 800);
+              setTimeout(apply, 3000);
+            })();
+            """;
+    }
+
+    private static string? ReadWallpaperPath()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
+            var path = key?.GetValue("Wallpaper") as string;
+            return !string.IsNullOrWhiteSpace(path) && File.Exists(path) ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private const string CanaryScript = """
+        (function () {
+          function add() {
+            if (!document.body || document.getElementById('__mypage_canary')) return;
+            var d = document.createElement('div');
+            d.id = '__mypage_canary';
+            d.style.cssText = 'position:fixed;left:0;top:0;width:6px;height:6px;background:#ff00fe;opacity:1;pointer-events:none;z-index:2147483647';
+            document.body.appendChild(d);
+          }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, { once: true });
+          else add();
+        })();
+        """;
     private DesktopLayer _layer = DesktopLayer.Floating;
     private bool _closingForExit;
     private bool _loaded;
@@ -60,6 +149,14 @@ public partial class OverlayWindow : Window
         };
         _watchdog.Tick += (_, _) => OnWatchdogTick();
         _watchdog.Start();
+
+        // 自愈探针：分层窗口会莫名丢掉 DWM 表面，页面还在渲染但屏幕上什么都没有。
+        // 页面上有一个 6x6 的品红小方块（Canary），采样不到它连续两次就重建窗口。
+        _probe = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(7)
+        };
+        _probe.Tick += (_, _) => ProbeCanary();
     }
 
     public DesktopLayer CurrentLayer => _layer;
@@ -107,8 +204,24 @@ public partial class OverlayWindow : Window
             core.WebMessageReceived += OnWebMessageReceived;
 
             await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(true));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(CanaryScript);
+            // 透明分层窗口直接透出系统壁纸；只有非透明兜底模式才需要自己铺背景图。
+            if (!AllowsTransparency)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
             View.Source = new Uri(_host.BaseUrl + "?desktop=1");
             _webViewReady = true;
+
+            // 我们自己把鼠标事件喂给 WebView2（见 ForwardMouse），前提是能拿到它的合成控制器。
+            _composition = TryGetCompositionController(View);
+            DesktopLog.Write($"composition controller: {(_composition != null ? "ok" : "null")}");
+
+            core.ProcessFailed += OnProcessFailed;
+
+            if (_requestedLayer != DesktopLayer.Floating)
+            {
+                // 自愈探针只在注入模式下有意义。
+                _probe.Start();
+            }
 
             // WebView2 的窗口都建好了，这时候再整体注入桌面。
             if (_requestedLayer != DesktopLayer.Floating)
@@ -139,6 +252,7 @@ public partial class OverlayWindow : Window
                 {
                     _forceHit = active;
                     _forceHitAt = active ? DateTime.UtcNow : DateTime.MinValue;
+                    _hotZone?.SetForceHit(active);
                 });
                 return;
             }
@@ -169,6 +283,7 @@ public partial class OverlayWindow : Window
             {
                 _hitRegions.Clear();
                 _hitRegions.AddRange(next);
+                SyncHotZone();
             });
         }
         catch
@@ -182,6 +297,14 @@ public partial class OverlayWindow : Window
         if (msg == Win32.WM_DISPLAYCHANGE || (msg == Win32.WM_SETTINGCHANGE && wParam == IntPtr.Zero))
         {
             Dispatcher.BeginInvoke(new Action(RefreshPlacement));
+            return IntPtr.Zero;
+        }
+
+        // 注入到桌面后，WebView2 那个顶层输入窗口被我们设成了点击穿透（否则整个桌面点不动），
+        // 所以页面的鼠标事件只能由我们自己按坐标转发给它。
+        if (_layer != DesktopLayer.Floating && TryForwardMouse(msg, wParam, lParam))
+        {
+            handled = true;
             return IntPtr.Zero;
         }
 
@@ -308,14 +431,19 @@ public partial class OverlayWindow : Window
 
         DesktopHost.Fit(_hwnd, _desktopParent, _layer);
 
-        // 壁纸层不需要交互，必须把 WebView2 那个顶层输入窗口设成穿透，
-        // 否则整块桌面都点不动。它可能会被重建，所以每轮都检查一次。
-        if (_layer == DesktopLayer.Wallpaper) EnsureClickThrough();
+        // 壁纸层、桌面层都不允许 WebView2 那个顶层输入窗口抢鼠标：
+        // 穿透之后桌面图标照常可点，卡片点击由 TryForwardMouse 转发进页面。
+        EnsureClickThrough();
+        EnsureHotZone();
     }
 
     private void EnsureClickThrough()
     {
         if (_hwnd == IntPtr.Zero) return;
+
+        // 拿不到合成控制器就没法自己转发鼠标，这时候宁可让 WebView2 native 收输入，
+        // 也不要把它的输入窗口设成穿透，否则卡片就彻底点不动了。
+        if (_composition == null) return;
 
         if (_inputGhost != IntPtr.Zero && Win32.IsWindow(_inputGhost))
         {
@@ -327,6 +455,264 @@ public partial class OverlayWindow : Window
 
         var ok = DesktopHost.MakeClickThrough(_inputGhost);
         DesktopLog.Write($"webview input window 0x{_inputGhost.ToInt64():X} click-through={ok}");
+    }
+
+    private static CoreWebView2MouseEventVirtualKeys ToKeys(IntPtr wParam)
+    {
+        var flags = wParam.ToInt32();
+        var keys = CoreWebView2MouseEventVirtualKeys.None;
+        if ((flags & 0x0001) != 0) keys |= CoreWebView2MouseEventVirtualKeys.LeftButton;
+        if ((flags & 0x0002) != 0) keys |= CoreWebView2MouseEventVirtualKeys.RightButton;
+        if ((flags & 0x0004) != 0) keys |= CoreWebView2MouseEventVirtualKeys.Shift;
+        if ((flags & 0x0008) != 0) keys |= CoreWebView2MouseEventVirtualKeys.Control;
+        if ((flags & 0x0010) != 0) keys |= CoreWebView2MouseEventVirtualKeys.MiddleButton;
+        if ((flags & 0x0020) != 0) keys |= CoreWebView2MouseEventVirtualKeys.XButton1;
+        if ((flags & 0x0040) != 0) keys |= CoreWebView2MouseEventVirtualKeys.XButton2;
+        return keys;
+    }
+
+    private void SyncHotZone()
+    {
+        if (_hotZone == null) return;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _hotZone.UpdateRegions(_hitRegions, dpi.DpiScaleX, dpi.DpiScaleY);
+    }
+
+    /// <summary>
+    /// 壁纸层渲染在图标下面，鼠标命中的是桌面图标列表，页面收不到任何输入。
+    /// 这里额外挂一个透明的热区窗口在图标之上，只把卡片矩形内的点击转进页面。
+    /// </summary>
+    private void EnsureHotZone()
+    {
+        if (_composition == null || _layer != DesktopLayer.Wallpaper) return;
+
+        _hotZone ??= new DesktopHotZone((msg, wParam, lParam) => TryForwardMouse(msg, wParam, lParam, _hotZone?.Handle ?? IntPtr.Zero));
+        if (_hotZone.EnsureCreated()) SyncHotZone();
+    }
+
+    /// <summary>
+    /// 采样左上角的品红小方块，判断"页面还在渲染、但屏幕上看不到"的假死状态。
+    /// 只在桌面真的露在最前面时采样，避免被别的窗口遮挡造成误判。
+    /// </summary>
+    private void ProbeCanary()
+    {
+        if (_hwnd == IntPtr.Zero || !_webViewReady) return;
+        if (_layer == DesktopLayer.Floating) return;
+        if (!IsDesktopSurfaceExposed()) return;
+
+        var alive = false;
+        try
+        {
+            using var bitmap = new System.Drawing.Bitmap(1, 1);
+            using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+            {
+                graphics.CopyFromScreen(3, 3, 0, 0, new System.Drawing.Size(1, 1));
+            }
+
+            var color = bitmap.GetPixel(0, 0);
+            alive = color.R > 200 && color.G < 90 && color.B > 200;
+        }
+        catch
+        {
+            return;
+        }
+
+        if (alive)
+        {
+            if (!_canarySeen) DesktopLog.Write("canary visible");
+            _canarySeen = true;
+            _canaryMisses = 0;
+            return;
+        }
+
+        if (!_canarySeen) return;
+
+        _canaryMisses++;
+        DesktopLog.Write($"canary missing #{_canaryMisses}");
+
+        if (_canaryMisses < 2 || _lostReported) return;
+
+        _lostReported = true;
+        DesktopLog.Write("overlay surface lost (canary missing), asking for rebuild");
+        Lost?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool IsDesktopSurfaceExposed()
+    {
+        var foreground = Win32.GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return true;
+
+        var className = Win32.GetClassName(foreground);
+        return className is "Progman" or "WorkerW" or "SHELLDLL_DefView" or "Shell_TrayWnd" or "MypageDesktop.HotZone";
+    }
+
+    private bool TryForwardMouse(int msg, IntPtr wParam, IntPtr lParam, IntPtr source = default)
+    {
+        var cc = _composition;
+        if (cc == null) return false;
+
+        var trackHwnd = source == IntPtr.Zero ? _hwnd : source;
+
+        switch (msg)
+        {
+            case Win32.WM_MOUSEMOVE:
+                if (!_trackingLeave)
+                {
+                    var track = new Win32.TRACKMOUSEEVENT
+                    {
+                        cbSize = Marshal.SizeOf<Win32.TRACKMOUSEEVENT>(),
+                        dwFlags = Win32.TME_LEAVE,
+                        hwndTrack = trackHwnd
+                    };
+                    _trackingLeave = Win32.TrackMouseEvent(ref track);
+                }
+                return ForwardMouse(CoreWebView2MouseEventKind.Move, lParam, wParam);
+
+            case Win32.WM_MOUSELEAVE:
+                _trackingLeave = false;
+                return ForwardMouse(CoreWebView2MouseEventKind.Leave, IntPtr.Zero, IntPtr.Zero);
+
+            case Win32.WM_LBUTTONDOWN:
+                try { cc.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch { }
+                return ForwardMouse(CoreWebView2MouseEventKind.LeftButtonDown, lParam, wParam);
+            case Win32.WM_LBUTTONUP:
+                return ForwardMouse(CoreWebView2MouseEventKind.LeftButtonUp, lParam, wParam);
+            case Win32.WM_LBUTTONDBLCLK:
+                return ForwardMouse(CoreWebView2MouseEventKind.LeftButtonDoubleClick, lParam, wParam);
+            case Win32.WM_RBUTTONDOWN:
+                return ForwardMouse(CoreWebView2MouseEventKind.RightButtonDown, lParam, wParam);
+            case Win32.WM_RBUTTONUP:
+                return ForwardMouse(CoreWebView2MouseEventKind.RightButtonUp, lParam, wParam);
+            case Win32.WM_RBUTTONDBLCLK:
+                return ForwardMouse(CoreWebView2MouseEventKind.RightButtonDoubleClick, lParam, wParam);
+            case Win32.WM_MBUTTONDOWN:
+                return ForwardMouse(CoreWebView2MouseEventKind.MiddleButtonDown, lParam, wParam);
+            case Win32.WM_MBUTTONUP:
+                return ForwardMouse(CoreWebView2MouseEventKind.MiddleButtonUp, lParam, wParam);
+            case Win32.WM_MOUSEWHEEL:
+            case Win32.WM_MOUSEHWHEEL:
+                return ForwardWheel(msg, wParam, lParam);
+            case Win32.WM_XBUTTONDOWN:
+            case Win32.WM_XBUTTONUP:
+            {
+                var button = (uint)((wParam.ToInt64() >> 16) & 0xFFFF);
+                var kind = msg == Win32.WM_XBUTTONDOWN
+                    ? CoreWebView2MouseEventKind.XButtonDown
+                    : CoreWebView2MouseEventKind.XButtonUp;
+                return ForwardMouse(kind, lParam, wParam, button);
+            }
+            default:
+                return false;
+        }
+    }
+
+    private bool ForwardMouse(CoreWebView2MouseEventKind kind, IntPtr lParam, IntPtr wParam, uint mouseData = 0)
+    {
+        if (_composition == null) return false;
+
+        var value = lParam.ToInt64();
+        var clientX = unchecked((short)(value & 0xFFFF));
+        var clientY = unchecked((short)((value >> 16) & 0xFFFF));
+        var dpi = VisualTreeHelper.GetDpi(this);
+
+        var dip = new System.Drawing.Point(
+            (int)Math.Round(clientX / dpi.DpiScaleX),
+            (int)Math.Round(clientY / dpi.DpiScaleY));
+        try
+        {
+            _composition.SendMouseInput(kind, ToKeys(wParam), mouseData, dip);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"SendMouseInput({kind}) 失败: {ex.GetType().Name} {ex.Message}");
+            return false;
+        }
+        return true;
+    }
+
+    private bool ForwardWheel(int msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (_composition == null) return false;
+
+        var value = lParam.ToInt64();
+        var screenX = unchecked((short)(value & 0xFFFF));
+        var screenY = unchecked((short)((value >> 16) & 0xFFFF));
+
+        System.Drawing.Point dip;
+        try
+        {
+            var raw = PointFromScreen(new Point(screenX, screenY));
+            dip = new System.Drawing.Point((int)Math.Round(raw.X), (int)Math.Round(raw.Y));
+        }
+        catch
+        {
+            return false;
+        }
+
+        var delta = unchecked((uint)((wParam.ToInt64() >> 16) & 0xFFFF));
+        var kind = msg == Win32.WM_MOUSEHWHEEL
+            ? CoreWebView2MouseEventKind.HorizontalWheel
+            : CoreWebView2MouseEventKind.Wheel;
+
+        try
+        {
+            _composition.SendMouseInput(kind, ToKeys(wParam), delta, dip);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"SendMouseInput(wheel) 失败: {ex.GetType().Name} {ex.Message}");
+            return false;
+        }
+        return true;
+    }
+
+    private static CoreWebView2CompositionController? TryGetCompositionController(FrameworkElement view)
+    {
+        object probe = view;
+        var baseField = view.GetType().GetField("m_webview2Base",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        if (baseField?.GetValue(view) is { } inner) probe = inner;
+
+        for (var type = probe.GetType(); type != null; type = type.BaseType)
+        {
+            var property = type.GetProperty("CoreWebView2Controller",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (property == null) continue;
+
+            object? value;
+            try { value = property.GetValue(probe); }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"取 controller 抛异常: {ex.GetType().Name} {ex.Message}");
+                continue;
+            }
+
+            DesktopLog.Write($"controller probe: {type.Name}.{property.Name} -> {value?.GetType().FullName ?? "null"}");
+            if (value is CoreWebView2CompositionController controller) return controller;
+        }
+
+        return null;
+    }
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        DesktopLog.Write($"webview process failed: {e.ProcessFailedKind} {e.Reason}");
+
+        if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+        {
+            // 渲染进程挂了只会白屏/透明，窗口还在。重载一次页面比整窗重建快得多。
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { View.CoreWebView2?.Reload(); }
+                catch (Exception ex) { DesktopLog.Write($"reload 失败: {ex.Message}"); }
+            }));
+            return;
+        }
+
+        // 浏览器进程没了就没法救，交给 App 重建整个覆盖层。
+        Dispatcher.BeginInvoke(new Action(() => Lost?.Invoke(this, EventArgs.Empty)));
     }
 
     private void TryInjectOrFallback(DesktopLayer? forced = null)
@@ -341,6 +727,8 @@ public partial class OverlayWindow : Window
             Topmost = false;
             _forceVisibleUntil = DateTime.MinValue;
             SyncWpfBounds();
+            EnsureClickThrough();
+            EnsureHotZone();
             DesktopLog.Write($"attached as {layer} -> parent=0x{parent.ToInt64():X} ({Win32.GetClassName(parent)})");
             return;
         }
@@ -417,6 +805,15 @@ public partial class OverlayWindow : Window
         _watchdog.Stop();
         try
         {
+            _hotZone?.Dispose();
+            _hotZone = null;
+        }
+        catch
+        {
+            // 退出阶段忽略。
+        }
+        try
+        {
             if (_hwnd != IntPtr.Zero) DesktopHost.Detach(_hwnd);
         }
         catch
@@ -440,6 +837,7 @@ public partial class OverlayWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _watchdog.Stop();
+        _probe.Stop();
         SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
         try { View.Dispose(); } catch { }
         base.OnClosed(e);
@@ -462,6 +860,25 @@ internal static class WebViewEnvironment
             "MypageDesktop",
             "WebView2");
         Directory.CreateDirectory(dataFolder);
-        return CoreWebView2Environment.CreateAsync(null, dataFolder);
+
+        // 调试开关：MYPAGE_WEBVIEW_DEBUG_PORT=9222 时开 CDP，
+        // 这样可以直接用 http://127.0.0.1:9222/json 看页面 DOM/console。
+        // 关键：覆盖层永远是"被桌面图标列表盖住"的窗口，Chromium 的原生遮挡检测
+        // 会把它判定为 occluded 然后停掉合成，于是画面冻结在最初那一帧（只剩 canary）：
+        // 现象就是"进程活着、窗口在、屏幕空白"。必须把这几项后台/遮挡优化全关掉。
+        var args = "--disable-features=CalculateNativeWinOcclusion " +
+                   "--disable-backgrounding-occluded-windows " +
+                   "--disable-renderer-backgrounding " +
+                   "--disable-background-timer-throttling";
+
+        var options = new CoreWebView2EnvironmentOptions(args);
+        var port = Environment.GetEnvironmentVariable("MYPAGE_WEBVIEW_DEBUG_PORT");
+        if (!string.IsNullOrWhiteSpace(port))
+        {
+            options.AdditionalBrowserArguments =
+                options.AdditionalBrowserArguments + $" --remote-debugging-port={port.Trim()} --remote-allow-origins=*";
+        }
+
+        return CoreWebView2Environment.CreateAsync(null, dataFolder, options);
     }
 }

@@ -28,7 +28,7 @@ public sealed class TrayIcon : IDisposable
         var toggle = new ToolStripMenuItem("显示 / 隐藏桌面插件");
         toggle.Click += (_, _) => OnUi(() => _app.ToggleDesktopOverlay());
 
-        _wallpaperItem = new ToolStripMenuItem("壁纸层（图标之下，不可点击）");
+        _wallpaperItem = new ToolStripMenuItem("壁纸层（图标之下，卡片可点）");
         _wallpaperItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Wallpaper));
 
         _desktopItem = new ToolStripMenuItem("桌面层（图标之上，可点击）");
@@ -42,12 +42,16 @@ public sealed class TrayIcon : IDisposable
         layerMenu.DropDownItems.Add(_desktopItem);
         layerMenu.DropDownItems.Add(_floatingItem);
 
+        var reload = new ToolStripMenuItem("重载壁纸层（画面不显示时用）");
+        reload.Click += (_, _) => OnUi(() => _app.ReloadOverlay("tray"));
+
         var exit = new ToolStripMenuItem("退出");
         exit.Click += (_, _) => OnUi(() => _app.ExitApplication());
 
         _menu.Items.Add(open);
         _menu.Items.Add(toggle);
         _menu.Items.Add(layerMenu);
+        _menu.Items.Add(reload);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exit);
 

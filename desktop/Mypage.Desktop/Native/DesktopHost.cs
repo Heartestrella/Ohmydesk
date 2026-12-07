@@ -43,6 +43,8 @@ internal static class DesktopHost
         {
             "floating" or "overlay" or "topmost" => DesktopLayer.Floating,
             "desktop" or "progman" or "icons" => DesktopLayer.Desktop,
+            // 默认壁纸层：渲染在图标之下（图标永远压在上面，最像壁纸），
+            // 交互由 DesktopHotZone 那个透明热区窗口补上。
             _ => DesktopLayer.Wallpaper
         };
     }
@@ -90,6 +92,27 @@ internal static class DesktopHost
 
     /// <summary>explorer 的桌面窗口在不在。资源管理器重启期间会短暂为 false。</summary>
     public static bool IsShellAvailable() => Win32.FindWindow("Progman", null) != IntPtr.Zero;
+
+    /// <summary>
+    /// 装桌面图标的那个 WorkerW（SHELLDLL_DefView 的父窗口）。
+    /// 想压在图标上面、又不想浮在普通窗口之上，就得把热区挂到它下面。
+    /// </summary>
+    public static IntPtr FindIconHost()
+    {
+        var result = IntPtr.Zero;
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (!string.Equals(Win32.GetClassName(hwnd), "WorkerW", StringComparison.Ordinal))
+                return true;
+            if (Win32.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero)
+                return true;
+
+            result = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return result;
+    }
 
     /// <summary>
     /// WebView2 视觉托管会额外建一个**顶层**输入窗口（Chrome_WidgetWin_1，铺满整个控件），
@@ -190,6 +213,21 @@ internal static class DesktopHost
         }, IntPtr.Zero);
 
         return container != IntPtr.Zero ? container : progman;
+    }
+
+    /// <summary>桌面图标列表（SysListView32），用来取每项矩形，命中测试时给图标让路。</summary>
+    public static IntPtr FindDesktopListView()
+    {
+        var progman = Win32.FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return IntPtr.Zero;
+
+        var container = FindDesktopContainer(progman);
+        if (container == IntPtr.Zero) return IntPtr.Zero;
+
+        var defView = Win32.FindWindowEx(container, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (defView == IntPtr.Zero) return IntPtr.Zero;
+
+        return Win32.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null);
     }
 
     /// <summary>

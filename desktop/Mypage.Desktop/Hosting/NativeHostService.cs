@@ -11,6 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Mypage.Desktop.Native;
+using Mypage.Desktop.Native.Media;
+using Mypage.Desktop.Native.Plugins;
 
 namespace Mypage.Desktop.Hosting;
 
@@ -31,6 +33,11 @@ public sealed class NativeHostService : IDisposable
     };
 
     private readonly ShortcutService _shortcuts = new();
+    private readonly MediaStatusService _media = new();
+    private readonly WallpaperLibrary _wallpapers = new();
+    private PluginRegistry? _plugins;
+    private PluginCatalogService? _catalog;
+    private WallpaperSettingsService? _settings;
     private WebApplication? _app;
 
     public string Token { get; private set; } = "";
@@ -41,6 +48,7 @@ public sealed class NativeHostService : IDisposable
     /// <summary>桌面注入的调试钩子：由 App 在窗口建好后接上，HTTP 线程里调用会自动切回 UI 线程。</summary>
     public Action<DesktopLayer>? RequestDesktopLayer { get; set; }
     public Func<DesktopLayer>? ReadDesktopLayer { get; set; }
+    public Action? RequestOverlayReload { get; set; }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -55,6 +63,7 @@ public sealed class NativeHostService : IDisposable
                 Port = port;
                 _app = BuildApplication(port, StaticRoot);
                 await _app.StartAsync(cancellationToken);
+                _media.Start();
                 return;
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException)
@@ -71,6 +80,15 @@ public sealed class NativeHostService : IDisposable
 
     private WebApplication BuildApplication(int port, string staticRoot)
     {
+        var dataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MypageDesktop");
+        Directory.CreateDirectory(dataDir);
+
+        _plugins ??= new PluginRegistry(Path.Combine(dataDir, "plugins.json"));
+        _catalog ??= new PluginCatalogService(staticRoot);
+        _settings ??= new WallpaperSettingsService(dataDir);
+
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(NativeHostService).Assembly.GetName().Name,
@@ -119,6 +137,20 @@ public sealed class NativeHostService : IDisposable
         });
 
         var fileProvider = new PhysicalFileProvider(staticRoot);
+        // 前端是随程序分发的本地文件，改一行就要重启生效；
+        // 让 WebView2 每次都回源，避免"改了 JS 但页面还是旧逻辑"。
+        app.Use(async (context, next) =>
+        {
+            var path = context.Request.Path.Value ?? "";
+            if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/js/", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/css/", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            }
+            await next();
+        });
+
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
         app.UseStaticFiles(new StaticFileOptions
         {
@@ -134,6 +166,9 @@ public sealed class NativeHostService : IDisposable
             var layer = ReadDesktopLayer?.Invoke() ?? DesktopLayer.Floating;
             return Results.Json(new { ok = true, layer = layer.ToString().ToLowerInvariant() }, Json);
         });
+
+        // 调试用：桌面图标矩形（命中测试给图标让路的依据）。
+        app.MapGet("/desktop/icons", () => Results.Json(DesktopIcons.DebugSnapshot(), Json));
 
         app.MapPost("/desktop/layer", async (HttpContext context) =>
         {
@@ -161,8 +196,41 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        app.MapGet("/sysinfo", () => Results.Json(SystemInfoReader.Read(), Json));
+        // 壁纸层的 DWM 表面偶发失效（窗口还在、画面没了），重建窗口是唯一可靠的恢复手段。
+        app.MapPost("/desktop/reload", () =>
+        {
+            if (RequestOverlayReload is null)
+                return Results.Json(new { error = "reload 不可用" }, Json, statusCode: 503);
 
+            try
+            {
+                RequestOverlayReload();
+                return Results.Json(new { ok = true }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, Json, statusCode: 500);
+            }
+        });
+
+        HttpProxyEndpoint.Map(app, Json);
+
+        MapMediaEndpoints(app);
+        MapPluginEndpoints(app);
+        MapSettingsEndpoints(app);
+        MapWallpaperEndpoints(app);
+
+        // 页面侧的错误上报：WebView2 的 console 在托盘进程里看不见，只能自己把它捞出来。
+        app.MapPost("/client-log", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            var body = await reader.ReadToEndAsync();
+            if (body.Length > 4000) body = body[..4000];
+            DesktopLog.Write("[client] " + body);
+            return Results.Json(new { ok = true }, Json);
+        });
+
+        app.MapGet("/sysinfo", () => Results.Json(SystemInfoReader.Read(), Json));
         app.MapGet("/clipboard", () =>
         {
             var text = ClipboardReader.ReadText();
@@ -172,8 +240,16 @@ public sealed class NativeHostService : IDisposable
         app.MapGet("/shortcuts", (HttpRequest request) =>
         {
             var refresh = request.Query["refresh"].ToString() == "1";
-            var snapshot = _shortcuts.GetSnapshot(refresh);
-            return Results.Json(snapshot, Json);
+            try
+            {
+                var snapshot = _shortcuts.GetSnapshot(refresh);
+                return Results.Json(snapshot, Json);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"/shortcuts 失败: {ex.GetType().Name} {ex.Message}");
+                return Results.Json(new { error = ex.Message, items = Array.Empty<object>() }, Json, statusCode: 500);
+            }
         });
 
         app.MapPost("/open-url", async (HttpContext context) =>
@@ -228,6 +304,8 @@ public sealed class NativeHostService : IDisposable
                 "sysinfo" => ApiOk(op, SystemInfoReader.Read()),
                 "shortcuts" => ApiOk(op, _shortcuts.GetSnapshot(context.Request.Query["refresh"].ToString() == "1")),
                 "clipboard" => ApiOk(op, new { ok = true, text = ClipboardReader.ReadText() }),
+                "media-status" => ApiOk(op, BuildMediaStatus()),
+                "wallpapers" => ApiOk(op, BuildWallpaperSnapshot(context.Request.Query["refresh"].ToString() == "1")),
                 _ => ApiError(op, "unsupported op", StatusCodes.Status400BadRequest)
             };
         });
@@ -258,6 +336,421 @@ public sealed class NativeHostService : IDisposable
         return app;
     }
 
+    private void MapMediaEndpoints(WebApplication app)
+    {
+        app.MapGet("/media/status", () => Results.Json(BuildMediaStatus(), Json));
+
+        app.MapGet("/media/cover", (HttpContext context) =>
+        {
+            var version = context.Request.Query["v"].ToString();
+            var (data, type) = _media.Cover(version);
+            if (data.Length == 0) return Results.NotFound();
+
+            context.Response.Headers.CacheControl = "public, max-age=86400, immutable";
+            return Results.File(data, type.Length == 0 ? "image/jpeg" : type);
+        });
+
+        app.MapPost("/media", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<MediaActionRequest>(Json);
+            var action = (request?.Action ?? "").Trim().ToLowerInvariant();
+            var target = (request?.App ?? "").Trim();
+            if (target.Length > 512)
+                return Results.Json(new { error = "app too long" }, Json, statusCode: 400);
+
+            try
+            {
+                if (target.Length > 0)
+                    MediaControl.SendActionForApp(action, target);
+                else
+                    MediaControl.SendAction(action);
+
+                return Results.Json(new { ok = true, action }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, Json, statusCode: 400);
+            }
+        });
+
+        app.MapPost("/media/seek", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<MediaSeekRequest>(Json);
+            var seconds = request?.Seconds ?? -1;
+            if (seconds < 0 || seconds > 86400)
+                return Results.Json(new { error = "seconds out of range" }, Json, statusCode: 400);
+
+            var target = (request?.App ?? "").Trim();
+            if (target.Length > 512)
+                return Results.Json(new { error = "app too long" }, Json, statusCode: 400);
+
+            try
+            {
+                MediaControl.Seek(seconds, target);
+                return Results.Json(new { ok = true, seconds }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, Json, statusCode: 502);
+            }
+        });
+
+        // 页面把本地壁纸/封面文件绝对路径交给这里代理，避免 WebView2 直接读 file://。
+        string[] allowedExt = { ".webm", ".ogv", ".ogg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".svg" };
+        var contentTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [".webm"] = "video/webm",
+            [".ogv"] = "video/ogg",
+            [".ogg"] = "video/ogg",
+            [".png"] = "image/png",
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".gif"] = "image/gif",
+            [".webp"] = "image/webp",
+            [".avif"] = "image/avif",
+            [".bmp"] = "image/bmp",
+            [".svg"] = "image/svg+xml"
+        };
+
+        app.MapGet("/media-file", (HttpContext context) =>
+        {
+            var raw = (context.Request.Query["path"].ToString() ?? "").Trim();
+            if (raw.Length == 0 || raw.Length > 4096)
+                return Results.Json(new { error = "path required" }, Json, statusCode: 400);
+            if (!Path.IsPathFullyQualified(raw) || raw.StartsWith(@"\\"))
+                return Results.Json(new { error = "absolute path required" }, Json, statusCode: 400);
+
+            var ext = Path.GetExtension(raw);
+            if (!allowedExt.Contains(ext, StringComparer.OrdinalIgnoreCase) ||
+                !contentTypes.TryGetValue(ext, out var contentType))
+                return Results.Json(new { error = "unsupported media type" }, Json, statusCode: 403);
+
+            if (!File.Exists(raw))
+                return Results.Json(new { error = "file not found" }, Json, statusCode: 404);
+
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.File(raw, contentType, enableRangeProcessing: true);
+        });
+    }
+
+    private void MapPluginEndpoints(WebApplication app)
+    {
+        app.MapGet("/plugins", () => Results.Json(_plugins!.Snapshot(), Json));
+
+        app.MapPost("/plugins/sync", async (HttpContext context) =>
+        {
+            PluginSyncRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<PluginSyncRequest>(Json);
+            }
+            catch (JsonException)
+            {
+                return Results.Json(new { ok = false, error = "bad json" }, Json, statusCode: 400);
+            }
+
+            try
+            {
+                var state = _plugins!.Sync(request?.Plugins ?? new List<InstalledPlugin>(),
+                    request?.Authoritative ?? false);
+                return Results.Json(state, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 500);
+            }
+        });
+
+        app.MapPost("/plugins/toggle", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<PluginToggleRequest>(Json);
+            try
+            {
+                return Results.Json(_plugins!.SetEnabled((request?.Id ?? "").Trim(), request?.Enabled ?? false), Json);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 404);
+            }
+        });
+
+        app.MapPost("/plugins/delete", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<PluginIdRequest>(Json);
+            try
+            {
+                return Results.Json(_plugins!.Remove((request?.Id ?? "").Trim()), Json);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 404);
+            }
+        });
+
+        app.MapGet("/plugins/catalog", () => Results.Json(_catalog!.Load(), Json));
+
+        app.MapPost("/plugins/install", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<PluginIdRequest>(Json);
+            var id = (request?.Id ?? "").Trim();
+            var catalog = _catalog!.Load();
+            if (!catalog.Ok)
+                return Results.Json(new { ok = false, error = catalog.Error }, Json, statusCode: 400);
+
+            var entry = catalog.Plugins.FirstOrDefault(p => p.Id == id);
+            if (entry is null)
+                return Results.Json(new { ok = false, error = $"插件不存在：{id}" }, Json, statusCode: 400);
+            if (!entry.Installable)
+                return Results.Json(new { ok = false, error = string.IsNullOrEmpty(entry.Note) ? "插件不可安装" : entry.Note },
+                    Json, statusCode: 400);
+
+            var state = _plugins!.Queue(new PendingPlugin
+            {
+                Id = entry.Id,
+                Name = entry.Name,
+                Version = entry.Version,
+                Description = entry.Description,
+                Source = entry.Source,
+                Entry = entry.Entry,
+                ManifestUrl = entry.ManifestUrl,
+                Repo = entry.Repo,
+                Icon = entry.Icon,
+                Size = entry.Size,
+                Tags = entry.Tags,
+                Options = entry.Options,
+                Official = entry.Official
+            });
+            return Results.Json(state, Json);
+        });
+
+        app.MapPost("/plugins/install/cancel", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<PluginIdRequest>(Json);
+            try
+            {
+                return Results.Json(_plugins!.CancelPending((request?.Id ?? "").Trim()), Json);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 404);
+            }
+        });
+    }
+
+    private void MapSettingsEndpoints(WebApplication app)
+    {
+        app.MapGet("/settings", () =>
+            Results.Json(new { ok = true, settings = _settings!.Read() }, Json));
+
+        app.MapPost("/settings", async (HttpContext context) =>
+        {
+            // 以当前值为底再合并，允许只提交部分字段。
+            var current = _settings!.Read();
+            try
+            {
+                var body = await JsonSerializer.DeserializeAsync<WallpaperSettings>(
+                    context.Request.Body, Json);
+                if (body is null)
+                    return Results.Json(new { ok = false, error = "bad json", settings = current }, Json, statusCode: 400);
+
+                current.Theme = body.Theme;
+                current.Showclock = body.Showclock;
+                current.Showwidgets = body.Showwidgets;
+                current.Showstatus = body.Showstatus;
+                current.Accentcolor = body.Accentcolor;
+                current.Cardopacity = body.Cardopacity;
+                current.Visualizer = body.Visualizer;
+                current.Nowplaying = body.Nowplaying;
+                current.Lyricsindependent = body.Lyricsindependent;
+                current.Lyricsambient = body.Lyricsambient;
+                current.Lyricsambientseconds = body.Lyricsambientseconds;
+                current.Shortcuts = body.Shortcuts;
+                current.Shortcutlimit = body.Shortcutlimit;
+                current.Backgroundtype = body.Backgroundtype;
+                current.Backgroundurl = body.Backgroundurl;
+                current.Backgroundopacity = body.Backgroundopacity;
+                current.Backgroundblur = body.Backgroundblur;
+                current.Backgrounddim = body.Backgrounddim;
+
+                var saved = _settings.Save(current);
+                return Results.Json(new { ok = true, settings = saved, applied = true, message = "已保存" }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message, settings = current }, Json);
+            }
+        });
+
+        // 页面也可以用 /icon/{id} 直接取 PNG，而不是把 base64 塞进 JSON。
+        app.MapGet("/icon/{id}", (string id) =>
+        {
+            var item = _shortcuts.Find(id);
+            var icon = item?.Icon ?? "";
+            const string prefix = "data:image/png;base64,";
+            if (!icon.StartsWith(prefix, StringComparison.Ordinal)) return Results.NotFound();
+
+            try
+            {
+                var data = Convert.FromBase64String(icon[prefix.Length..]);
+                return Results.File(data, "image/png");
+            }
+            catch (FormatException)
+            {
+                return Results.NotFound();
+            }
+        });
+    }
+
+    private WallpaperSnapshot BuildWallpaperSnapshot(bool refresh)
+    {
+        var snapshot = _wallpapers.Get(refresh);
+        foreach (var item in snapshot.Items)
+        {
+            if (item.PreviewPath.Length > 0)
+                item.CoverUrl = $"{BaseUrl}wallpaper-cover?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(item.Id)}";
+            if (item.MediaPath.Length > 0)
+                item.MediaUrl = $"{BaseUrl}wallpaper-media?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(item.Id)}";
+        }
+
+        return snapshot;
+    }
+
+    private MediaStatusInfo BuildMediaStatus()
+    {
+        var status = _media.Snapshot();
+        string Url(string version) =>
+            version.Length == 0
+                ? ""
+                : $"{BaseUrl}media/cover?token={Uri.EscapeDataString(Token)}&v={Uri.EscapeDataString(version)}";
+
+        status.Thumbnail = Url(_media.CoverVersion(""));
+        if (status.Sessions != null)
+        {
+            foreach (var session in status.Sessions)
+                session.Cover = Url(_media.CoverVersion(session.App));
+        }
+
+        return status;
+    }
+
+    private void MapWallpaperEndpoints(WebApplication app)
+    {
+        string AssetUrl(string endpoint, string id) =>
+            $"{BaseUrl}{endpoint}?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(id)}";
+
+        app.MapGet("/wallpapers", (HttpContext context) =>
+        {
+            var refresh = context.Request.Query["refresh"].ToString() == "1";
+            return Results.Json(BuildWallpaperSnapshot(refresh), Json);
+        });
+
+        IResult ServeAsset(HttpContext context, bool media)
+        {
+            var item = _wallpapers.Find(context.Request.Query["id"].ToString());
+            if (item is null) return Results.NotFound();
+
+            var path = media ? item.MediaPath : item.PreviewPath;
+            if (path.Length == 0 || !File.Exists(path)) return Results.NotFound();
+            if (!media && !IsWithin(item.ProjectDir, path)) return Results.NotFound();
+
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            var contentType = ext switch
+            {
+                ".webm" => "video/webm",
+                ".ogv" or ".ogg" => "video/ogg",
+                ".mp4" or ".m4v" => "video/mp4",
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".gif" => "image/gif",
+                ".webp" => "image/webp",
+                ".avif" => "image/avif",
+                ".bmp" => "image/bmp",
+                _ => "application/octet-stream"
+            };
+
+            context.Response.Headers.CacheControl = "private, max-age=600";
+            return Results.File(path, contentType, enableRangeProcessing: true);
+        }
+
+        app.MapGet("/wallpaper-cover", (HttpContext context) => ServeAsset(context, false));
+        app.MapGet("/wallpaper-media", (HttpContext context) => ServeAsset(context, true));
+
+        // Scene 壁纸没法嵌进 Web 页，只能交给已安装的 Wallpaper Engine 打开。
+        app.MapPost("/wallpaper-open", (HttpContext context) =>
+        {
+            var id = context.Request.Query["id"].ToString().Trim();
+            var item = _wallpapers.Find(id);
+            if (item is null)
+                return Results.Json(new { error = "壁纸不存在或列表已刷新" }, Json, statusCode: 404);
+            if (!string.Equals(item.Type, "scene", StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "只有 Scene 壁纸需要交给 Wallpaper Engine 打开" }, Json, statusCode: 400);
+
+            var project = Path.Combine(item.ProjectDir, "project.json");
+            if (!File.Exists(project))
+                return Results.Json(new { error = "Scene 项目的 project.json 不存在" }, Json, statusCode: 404);
+
+            var exe = FindWallpaperEngineExe(item.ProjectDir);
+            if (exe is null)
+                return Results.Json(new { error = "没有找到 wallpaper64.exe，请确认 Wallpaper Engine 已安装" }, Json, statusCode: 404);
+
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(exe)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                foreach (var arg in new[] { "-control", "openWallpaper", "-file", project }) psi.ArgumentList.Add(arg);
+                System.Diagnostics.Process.Start(psi);
+                return Results.Json(new { ok = true, id, engine = exe }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = "启动 Wallpaper Engine 失败：" + ex.Message }, Json, statusCode: 500);
+            }
+        });
+    }
+
+    private static bool IsWithin(string baseDir, string target)
+    {
+        var rel = Path.GetRelativePath(baseDir, target);
+        return rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static string? FindWallpaperEngineExe(string projectDir)
+    {
+        string[] names = { "wallpaper64.exe", "wallpaper32.exe" };
+
+        static string? Check(string dir, string[] names)
+        {
+            foreach (var name in names)
+            {
+                var path = Path.Combine(dir, name);
+                if (File.Exists(path)) return path;
+            }
+            return null;
+        }
+
+        var current = Path.GetFullPath(projectDir);
+        while (true)
+        {
+            var exe = Check(current, names);
+            if (exe != null) return exe;
+
+            if (string.Equals(Path.GetFileName(current), "steamapps", StringComparison.OrdinalIgnoreCase))
+            {
+                exe = Check(Path.Combine(current, "common", "wallpaper_engine"), names);
+                if (exe != null) return exe;
+            }
+
+            var parent = Path.GetDirectoryName(current);
+            if (parent is null || parent == current) break;
+            current = parent;
+        }
+
+        return null;
+    }
+
     private object HealthPayload() => new
     {
         ok = true,
@@ -265,7 +758,7 @@ public sealed class NativeHostService : IDisposable
         count = _shortcuts.Count,
         error = "",
         media = true,
-        mediaStatus = false,
+        mediaStatus = _media.IsRunning,
         clipboard = true,
         sysinfo = true,
         ffmpeg = (object?)null,
@@ -281,8 +774,14 @@ public sealed class NativeHostService : IDisposable
     private static bool IsProtectedPath(PathString path)
     {
         return path.StartsWithSegments("/api") ||
+               path.StartsWithSegments("/http") ||
                path.StartsWithSegments("/sysinfo") ||
                path.StartsWithSegments("/shortcuts") ||
+               path.StartsWithSegments("/media") ||
+               path.StartsWithSegments("/plugins") ||
+               path.StartsWithSegments("/settings") ||
+               path.StartsWithSegments("/wallpaper") ||
+               path.StartsWithSegments("/icon") ||
                path.StartsWithSegments("/clipboard") ||
                path.StartsWithSegments("/open-url") ||
                path.StartsWithSegments("/launch") ||
@@ -309,7 +808,37 @@ public sealed class NativeHostService : IDisposable
             token = Token,
             version = Version
         };
-        return $"window.__MYPAGE_NATIVE__ = {JsonSerializer.Serialize(config, Json)};";
+        var script = $"window.__MYPAGE_NATIVE__ = {JsonSerializer.Serialize(config, Json)};";
+        // 把页面里的报错回传到进程日志，否则桌面注入模式下前端出错完全没有痕迹。
+        script += """
+            ;(function(){
+              if (window.__mypageLogHooked) return; window.__mypageLogHooked = true;
+              var base = window.__MYPAGE_NATIVE__.companionUrl;
+              var token = window.__MYPAGE_NATIVE__.token;
+              function send(kind, text){
+                try{
+                  fetch(base + 'client-log?token=' + encodeURIComponent(token), {
+                    method:'POST', headers:{'Content-Type':'text/plain'},
+                    body: '[' + kind + '] ' + text
+                  });
+                }catch(e){}
+              }
+              window.addEventListener('error', function(e){
+                send('error', (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0));
+              });
+              window.addEventListener('unhandledrejection', function(e){
+                var r = e.reason; send('reject', (r && (r.stack || r.message)) || String(r));
+              });
+              var origError = console.error.bind(console);
+              console.error = function(){
+                send('console', Array.prototype.map.call(arguments, function(a){
+                  return (a && a.stack) || (typeof a === 'object' ? JSON.stringify(a) : String(a));
+                }).join(' '));
+                origError.apply(console, arguments);
+              };
+            })();
+            """;
+        return script;
     }
 
     private static string ResolveStaticRoot()
@@ -361,6 +890,7 @@ public sealed class NativeHostService : IDisposable
 
     public void Dispose()
     {
+        _media.Dispose();
         if (_app is null) return;
         try
         {
@@ -377,4 +907,9 @@ public sealed class NativeHostService : IDisposable
     private sealed record OpenUrlRequest(string? Url);
     private sealed record LaunchRequest(string? Id);
     private sealed record DesktopLayerRequest(string? Layer);
+    private sealed record MediaActionRequest(string? Action, string? App);
+    private sealed record MediaSeekRequest(double Seconds, string? App);
+    private sealed record PluginSyncRequest(List<InstalledPlugin>? Plugins, bool? Authoritative);
+    private sealed record PluginToggleRequest(string? Id, bool? Enabled);
+    private sealed record PluginIdRequest(string? Id);
 }
