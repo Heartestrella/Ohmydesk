@@ -16,7 +16,7 @@ using Mypage.Desktop.Native;
 
 namespace Mypage.Desktop.Views;
 
-public partial class OverlayWindow : Window
+public partial class OverlayWindow : Window, IDesktopOverlay
 {
     private readonly NativeHostService _host;
     private readonly DispatcherTimer _watchdog;

@@ -49,6 +49,132 @@ internal static class DesktopHost
         };
     }
 
+    /// <summary>原生宿主窗口的落位方案（必须在建窗口之前就算好，NRB 无法事后补）。</summary>
+    public enum NativeMode
+    {
+        Unavailable = 0,
+        /// <summary>Progman 的子窗口（24H2+ 带 NRB；Desktop 层也走这个）。</summary>
+        ProgmanChild = 1,
+        /// <summary>经典布局：图标宿主是独立顶层 WorkerW，窗口作为顶层窗口压在它下面一层。</summary>
+        BehindIcons = 2,
+        /// <summary>兜底：挂到画壁纸的 WorkerW 下。</summary>
+        WorkerWChild = 3
+    }
+
+    public readonly record struct NativePlacement(NativeMode Mode, IntPtr Parent, bool NoRedirectionBitmap, string Reason);
+
+    /// <summary>
+    /// 跨版本挑宿主：
+    ///  Win11 24H2/25H2：SHELLDLL_DefView 直接挂在 Progman 下，Progman 本体参与合成，
+    ///                    壁纸要画成 Progman 的子窗口，且**创建时**带 WS_EX_NOREDIRECTIONBITMAP，
+    ///                    再用 SetWindowPos 插到 DefView 后面（= 图标下方）。
+    ///  Win10/Server/早期 Win11：图标宿主是顶层 WorkerW（1920x1080），
+    ///                    建一个顶层窗口放在它下面一层即可，父窗口给 0。
+    ///  其它：退回挂壁纸 WorkerW。
+    /// </summary>
+    public static NativePlacement ResolveNativePlacement(DesktopLayer layer)
+    {
+        var progman = Win32.FindWindow("Progman", null);
+        if (progman == IntPtr.Zero)
+            return new NativePlacement(NativeMode.Unavailable, IntPtr.Zero, false, "no-progman");
+
+        var build = Environment.OSVersion.Version.Build;
+        var defViewUnderProgman = Win32.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero;
+        var iconHost = FindIconHost();
+        var iconHostIsTopLevel = iconHost != IntPtr.Zero && Win32.GetParent(iconHost) == IntPtr.Zero;
+
+        if (layer == DesktopLayer.Desktop)
+        {
+            var parent = defViewUnderProgman ? progman : FindDesktopContainer(progman);
+            return new NativePlacement(NativeMode.ProgmanChild, parent, build >= 22000,
+                $"desktop build={build} defview-under-progman={defViewUnderProgman}");
+        }
+
+        if (build >= 22000 && defViewUnderProgman)
+        {
+            // 24H2+ 新拓扑：没有全屏 WorkerW，壁纸与图标都住在 Progman 里。
+            return new NativePlacement(NativeMode.ProgmanChild, progman, true, $"progman-nrb build={build}");
+        }
+
+        if (iconHostIsTopLevel)
+        {
+            // 经典拓扑：图标在一个独立顶层 WorkerW 里，窗口压在它下面 = 壁纸之上、图标之下。
+            return new NativePlacement(NativeMode.BehindIcons, iconHost, false,
+                $"behind-icons build={build} iconHost=0x{iconHost.ToInt64():X}");
+        }
+
+        var wallpaper = FindWallpaperHost(progman);
+        return new NativePlacement(NativeMode.WorkerWChild, wallpaper != IntPtr.Zero ? wallpaper : progman, false,
+            $"workerw-child build={build} defview-under-progman={defViewUnderProgman}");
+    }
+
+    /// <summary>把原生窗口按模式摆到正确位置（尺寸 + z 序），看门狗每轮都会调。</summary>
+    public static void PlaceNative(IntPtr hwnd, NativeMode mode, IntPtr parent, DesktopLayer layer)
+    {
+        if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return;
+
+        var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
+                     ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var width = Math.Max(1, screen.Width);
+        var height = Math.Max(1, screen.Height);
+
+        IntPtr insertAfter;
+        if (mode == NativeMode.BehindIcons)
+        {
+            var iconHost = FindIconHost();
+            if (iconHost == IntPtr.Zero) return;
+            insertAfter = iconHost;
+        }
+        else if (mode == NativeMode.ProgmanChild && layer == DesktopLayer.Wallpaper)
+        {
+            var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
+            insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_TOP;
+        }
+        else if (layer == DesktopLayer.Wallpaper)
+        {
+            insertAfter = Win32.HWND_BOTTOM;
+        }
+        else
+        {
+            insertAfter = Win32.HWND_TOP;
+        }
+
+        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+            Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER | Win32.SWP_FRAMECHANGED);
+    }
+
+    public static IntPtr GetParentSafe(IntPtr hwnd) => hwnd == IntPtr.Zero ? IntPtr.Zero : Win32.GetParent(hwnd);
+
+    /// <summary>
+    /// 无条件重排（尺寸 + z 序）。看门狗每轮调用：explorer 刷新、Win+D、换分辨率都会把 z 序打乱，
+    /// 只补尺寸不补 z 序的话窗口可能被壁纸 WorkerW 盖住。
+    /// </summary>
+    public static void Reassert(IntPtr hwnd, IntPtr parent, DesktopLayer layer)
+    {
+        if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return;
+        if (!Win32.IsWindow(hwnd) || !Win32.IsWindow(parent)) return;
+        if (!Win32.GetClientRect(parent, out var client)) return;
+
+        var width = Math.Max(1, client.Width);
+        var height = Math.Max(1, client.Height);
+
+        IntPtr insertAfter;
+        if (layer == DesktopLayer.Wallpaper)
+        {
+            // Progman 布局下必须压在 SHELLDLL_DefView 正下方：放 HWND_BOTTOM 会沉到壁纸 WorkerW 底下。
+            var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
+            insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_BOTTOM;
+            if (defView == IntPtr.Zero) insertAfter = Win32.HWND_TOP;
+        }
+        else
+        {
+            insertAfter = Win32.HWND_TOP;
+        }
+
+        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+            Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
+    }
+
     public static bool TryAttach(IntPtr hwnd, DesktopLayer layer, out IntPtr parent)
     {
         parent = IntPtr.Zero;

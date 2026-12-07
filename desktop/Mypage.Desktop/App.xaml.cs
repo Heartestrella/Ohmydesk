@@ -12,7 +12,7 @@ public partial class App : System.Windows.Application
 {
     private Mutex? _singleInstance;
     private NativeHostService? _host;
-    private OverlayWindow? _overlay;
+    private IDesktopOverlay? _overlay;
     private ControlPanelWindow? _controlPanel;
     private TrayIcon? _tray;
     private bool _exitRequested;
@@ -128,9 +128,43 @@ public partial class App : System.Windows.Application
     /// <summary>
     /// 注入模式下窗口是 explorer 桌面的子窗口，explorer 重启会把窗口一起销毁。
     /// 这里等 shell 回来再重建，避免没有 Progman 时每 0.8 秒重建一次的抖动。
+    ///
+    /// 壳的选择：
+    ///   build >= 22000（Win11 24H2/25H2 的新 Progman 拓扑）→ 原生宿主（创建期带 NRB，WPF 补不上）
+    ///   其余 → WPF 覆盖层（一直在用、已验证）
+    /// 可用 MYPAGE_DESKTOP_SHELL=wpf|native 强制指定，方便出问题时回退。
     /// </summary>
-    private OverlayWindow CreateOverlay()
+    private IDesktopOverlay CreateOverlay()
     {
+        var shell = Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_SHELL")?.Trim().ToLowerInvariant();
+        var build = Environment.OSVersion.Version.Build;
+
+        // 默认走原生宿主：自建 HWND + CoreWebView2Controller，和 Wallpaper Engine 同一层做法。
+        // Floating 层（独立悬浮窗）和显式 MYPAGE_DESKTOP_SHELL=wpf 时回退到 WPF 覆盖层。
+        var useNative = _desiredLayer != DesktopLayer.Floating && shell != "wpf";
+
+        DesktopLog.Write($"create overlay: shell={(useNative ? "native" : "wpf")} build={build} forced={shell ?? "-"} layer={_desiredLayer}");
+
+        if (useNative)
+        {
+            var native = new NativeDesktopShell(_host!, _desiredLayer);
+            native.Lost += (_, _) =>
+            {
+                if (_exitRequested || !ReferenceEquals(_overlay, native)) return;
+                _overlay = null;
+                QueueOverlayRebuild(0);
+            };
+            native.Closed += (_, _) =>
+            {
+                if (_exitRequested) return;
+                if (!ReferenceEquals(_overlay, native)) return;
+
+                _overlay = null;
+                QueueOverlayRebuild(0);
+            };
+            return native;
+        }
+
         var overlay = new OverlayWindow(_host!, _desiredLayer);
         overlay.Lost += (_, _) =>
         {
