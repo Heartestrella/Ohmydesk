@@ -27,6 +27,25 @@
 | `desktop` | 挂着 `SHELLDLL_DefView` 的容器 | 排在图标**之上**，组件可点击，但会挡住图标、吞掉桌面鼠标 |
 | `floating` | 无（顶层） | 旧的置顶覆盖层，仅作调试兜底 |
 
+### 原生宿主（当前默认）
+
+`Views/NativeDesktopShell.cs`：不再用 WPF 窗口去 `SetParent`，而是用 `CreateWindowEx` 建一个原生 HWND，WebView2 用 `CoreWebView2Controller` 直接挂在上面——和 Wallpaper Engine 的 CEF 宿主是同一层做法。
+
+- 窗口样式与父窗口在**创建期**决定：`WS_EX_NOREDIRECTIONBITMAP` 是创建期样式，窗口跑起来以后再 `SetWindowLongPtr` 补是无效的（系统静默忽略）。
+- 三种拓扑自动选择（`DesktopHost.ResolveNativePlacement`）：
+
+| 系统拓扑 | 落位方式 | 状态 |
+| --- | --- | --- |
+| Win11 24H2/25H2（`SHELLDLL_DefView` 直挂 `Progman`） | `Progman` 子窗口 + `WS_EX_NOREDIRECTIONBITMAP \| WS_EX_LAYERED`，`SetWindowPos` 插到 DefView 之后 | 已实现，待真机验证 |
+| Win10 / Server / 早期 Win11（图标在独立顶层 `WorkerW`） | 顶层窗口，`SetWindowPos(hwnd, 图标WorkerW)` 压在它下面一层 | Server 2022 (20348) 实测通过 |
+| 其它（壁纸 WorkerW 是分层窗口） | 退回 `Progman` 做父窗口 | 兜底 |
+
+- 经典拓扑下窗口压在图标 WorkerW 下面一层，实测：渲染在壁纸之上/图标之下、卡片拖拽、图标点击、组件右键菜单、Win+D 之后 z 序自动恢复都正常。
+- `MYPAGE_DESKTOP_SHELL=native|wpf` 可强制壳；默认 `native`，`floating` 层仍走 WPF 覆盖层。
+- 尺寸按虚拟桌面（多显示器）范围铺满。
+
+### WPF 覆盖层（回退路径）
+
 关键实现（`Native/DesktopHost.cs`）：
 
 - 用 `SendMessageTimeout(Progman, 0x052C, 0xD, ...)` 让 explorer 派生 WorkerW，再取「排在 `SHELLDLL_DefView` 之后」的那个 WorkerW 当壁纸层父窗口。
@@ -60,10 +79,10 @@ Invoke-WebRequest "http://127.0.0.1:17399/desktop/layer" -Method Post `
 
 ### 已知限制 / 下一步
 
-1. **`desktop` 层仍然会吞掉整块桌面的鼠标**：它需要接收卡片点击，而上面那个影子输入窗口是整块铺满的，给了 `WS_EX_TRANSPARENT` 就连卡片也点不到。要让"空白处穿透、卡片可点"，得自己用 `CoreWebView2CompositionController` + DComp 建视觉，或 `SetWindowSubclass` 子窗口按 hit rect 分流。
-2. **换层必须重建窗口**：实测把分层窗口 `SetParent(NULL)` 再挂回去，WPF + WebView2 就不再出画面（背景全透明），所以 `App.SetDesktopLayer()` 是销毁旧窗口重建新的。
-3. **无 GPU 的机器上 CPU 偏高**：`AllowsTransparency=True` 的分层窗口在软件合成下每帧都要整屏搬运，实测云主机（2 核、无独显）稳定吃满 1 核。真机有 GPU 会低很多；要彻底解决得改成 DComp 直合成，或在桌面被全屏窗口遮住时把 WebView2 设成不可见暂停渲染。
-4. 多显示器 / 非 100% DPI 尚未实测（当前按父窗口客户区铺满，理论上多屏也能铺满虚拟桌面）。
+1. **`desktop` 层仍然会吞掉整块桌面的鼠标**：它需要接收卡片点击，而上面那个影子输入窗口是整块铺满的，给了 `WS_EX_TRANSPARENT` 就连卡片也点不到。原生宿主在经典拓扑下已经是"图标区域归图标、空白处归页面"，`desktop` 层保持旧行为。
+2. **换层必须重建窗口**：实测把分层窗口 `SetParent(NULL)` 再挂回去，WPF + WebView2 就不再出画面（背景全透明），所以 `App.SetDesktopLayer()` 是销毁旧窗口重建新的；原生宿主同样按"关旧建新"处理。
+3. **无 GPU 的机器上 CPU 偏高**：WPF 回退路径的分层窗口在软件合成下每帧整屏搬运，实测云主机（2 核、无独显）稳定吃满 1 核；原生宿主 + `CoreWebView2Controller` 路径开销更低，仍未做桌面被完全遮挡时的暂停。
+4. **24H2/25H2 的 NRB 路径尚未真机验证**：代码按 Wallpaper Engine 的窗口树对齐（Progman 子窗口、创建期 NRB、`Chrome_WidgetWin_1` 子窗口），但只在 Server 2022 的经典拓扑上跑过实测；Win11 新拓扑需要拿真机过一遍。
 
 
 ## 架构
