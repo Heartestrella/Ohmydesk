@@ -771,7 +771,7 @@ public sealed class NativeHostService : IDisposable
         mediaStatus = _media.IsRunning,
         clipboard = true,
         sysinfo = true,
-        ffmpeg = (object?)null,
+        ffmpeg = ConvertService.ExistingFfmpeg(),
         native = true
     };
 
