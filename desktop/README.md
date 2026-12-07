@@ -46,9 +46,21 @@ Invoke-WebRequest "http://127.0.0.1:17399/desktop/layer" -Method Post `
 
 日志：`%LOCALAPPDATA%\MypageDesktop\desktop-host.log`（只记挂载/丢失/重建这类事件）。
 
+### 踩坑：壁纸层必须给 WebView2 的"影子输入窗口"加穿透
+
+`WebView2CompositionControl` 除了往我们的窗口里合成画面，还会**另外建一个顶层窗口**收输入，特征是：
+
+- 类名 `Chrome_WidgetWin_1`，父窗口为空（top-level），不属于我们的进程（`msedgewebview2.exe`）
+- 尺寸和位置与我们铺满后完全一致，`WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE`
+- 它排在 z 序最上面，**所有鼠标命中最先被它吃掉**
+
+窗口一旦被 `SetParent` 到 WorkerW 下面，这个顶层窗口就成了"盖住整个屏幕的隐形玻璃"：壁纸层的 `WM_NCHITTEST` 返回 `HTTRANSPARENT` 完全没用（命中根本到不了我们的窗口），桌面图标点不动、右键也弹不出来。日志里表现为组件照常在渲染、但整块桌面失灵。
+
+修法：找到它，加 `WS_EX_TRANSPARENT`（`DesktopHost.FindWebViewInputWindow` + `MakeClickThrough`，在崩溃看门狗里每 800ms 复查一次，防止 WebView2 重建）。`SetParent` 到我们的窗口是行不通的——跨进程 `SetParent` 会立刻被系统打回 top-level，实测无效。
+
 ### 已知限制 / 下一步
 
-1. **`desktop` 层会吞掉整块桌面的鼠标**：`WebView2CompositionControl` 底下有个 `Chrome_RenderWidgetHostHWND` 子窗口，鼠标命中最先落到它身上，所以我们自己窗口的 `WM_NCHITTEST` 根本没机会返回 `HTTRANSPARENT`。要让空白处穿透，需要 `SetWindowSubclass` 掉这个子窗口的 `WM_NCHITTEST`，按同一份 hit rect 返回穿透。
+1. **`desktop` 层仍然会吞掉整块桌面的鼠标**：它需要接收卡片点击，而上面那个影子输入窗口是整块铺满的，给了 `WS_EX_TRANSPARENT` 就连卡片也点不到。要让"空白处穿透、卡片可点"，得自己用 `CoreWebView2CompositionController` + DComp 建视觉，或 `SetWindowSubclass` 子窗口按 hit rect 分流。
 2. **换层必须重建窗口**：实测把分层窗口 `SetParent(NULL)` 再挂回去，WPF + WebView2 就不再出画面（背景全透明），所以 `App.SetDesktopLayer()` 是销毁旧窗口重建新的。
 3. **无 GPU 的机器上 CPU 偏高**：`AllowsTransparency=True` 的分层窗口在软件合成下每帧都要整屏搬运，实测云主机（2 核、无独显）稳定吃满 1 核。真机有 GPU 会低很多；要彻底解决得改成 DComp 直合成，或在桌面被全屏窗口遮住时把 WebView2 设成不可见暂停渲染。
 4. 多显示器 / 非 100% DPI 尚未实测（当前按父窗口客户区铺满，理论上多屏也能铺满虚拟桌面）。

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MessageBox = System.Windows.MessageBox;
 using Microsoft.Web.WebView2.Core;
@@ -21,6 +22,7 @@ public partial class OverlayWindow : Window
     private readonly DesktopLayer _requestedLayer;
     private IntPtr _hwnd;
     private IntPtr _desktopParent;
+    private IntPtr _inputGhost;
     private DesktopLayer _layer = DesktopLayer.Floating;
     private bool _closingForExit;
     private bool _loaded;
@@ -34,6 +36,17 @@ public partial class OverlayWindow : Window
         _host = host;
         _requestedLayer = layer ?? DesktopHost.ResolveLayer();
         InitializeComponent();
+
+        // 注入要等 WebView2 起来之后再做：WebView2 视觉托管会自己建一个输入窗口，
+        // 先把窗口保持为顶层，它才会好好挂在我们下面；挂完再整体 SetParent 进桌面。
+        if (_requestedLayer != DesktopLayer.Floating)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -20000;
+            Top = -20000;
+            Width = 400;
+            Height = 300;
+        }
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -67,8 +80,7 @@ public partial class OverlayWindow : Window
         source?.AddHook(WndProc);
         ApplyToolWindowStyle();
 
-        // 先决定层级再决定尺寸：注入模式下由父窗口决定大小。
-        TryInjectOrFallback();
+        if (_requestedLayer == DesktopLayer.Floating) TryInjectOrFallback();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -97,6 +109,10 @@ public partial class OverlayWindow : Window
             await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(true));
             View.Source = new Uri(_host.BaseUrl + "?desktop=1");
             _webViewReady = true;
+
+            // WebView2 的窗口都建好了，这时候再整体注入桌面。
+            if (_requestedLayer != DesktopLayer.Floating)
+                TryInjectOrFallback();
         }
         catch (Exception ex)
         {
@@ -226,6 +242,23 @@ public partial class OverlayWindow : Window
         UpdateBounds();
     }
 
+    /// <summary>
+    /// 挂进桌面后要让 WPF 自己的 Left/Top/Width/Height 和实际子窗口位置一致，
+    /// 否则下一次布局 WPF 会把子窗口按屏幕坐标搬回那个「屏幕外的小窗口」位置。
+    /// </summary>
+    private void SyncWpfBounds()
+    {
+        if (_desktopParent == IntPtr.Zero) return;
+        if (!Win32.GetClientRect(_desktopParent, out var client)) return;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = 0;
+        Top = 0;
+        Width = Math.Max(1, client.Width / dpi.DpiScaleX);
+        Height = Math.Max(1, client.Height / dpi.DpiScaleY);
+    }
+
     private void UpdateBounds()
     {
         if (_layer != DesktopLayer.Floating) return;
@@ -274,6 +307,26 @@ public partial class OverlayWindow : Window
         }
 
         DesktopHost.Fit(_hwnd, _desktopParent, _layer);
+
+        // 壁纸层不需要交互，必须把 WebView2 那个顶层输入窗口设成穿透，
+        // 否则整块桌面都点不动。它可能会被重建，所以每轮都检查一次。
+        if (_layer == DesktopLayer.Wallpaper) EnsureClickThrough();
+    }
+
+    private void EnsureClickThrough()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+
+        if (_inputGhost != IntPtr.Zero && Win32.IsWindow(_inputGhost))
+        {
+            if (DesktopHost.MakeClickThrough(_inputGhost)) return;
+        }
+
+        _inputGhost = DesktopHost.FindWebViewInputWindow(_hwnd);
+        if (_inputGhost == IntPtr.Zero) return;
+
+        var ok = DesktopHost.MakeClickThrough(_inputGhost);
+        DesktopLog.Write($"webview input window 0x{_inputGhost.ToInt64():X} click-through={ok}");
     }
 
     private void TryInjectOrFallback(DesktopLayer? forced = null)
@@ -287,6 +340,7 @@ public partial class OverlayWindow : Window
             _desktopParent = parent;
             Topmost = false;
             _forceVisibleUntil = DateTime.MinValue;
+            SyncWpfBounds();
             DesktopLog.Write($"attached as {layer} -> parent=0x{parent.ToInt64():X} ({Win32.GetClassName(parent)})");
             return;
         }

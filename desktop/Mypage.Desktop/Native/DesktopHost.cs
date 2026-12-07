@@ -91,6 +91,46 @@ internal static class DesktopHost
     /// <summary>explorer 的桌面窗口在不在。资源管理器重启期间会短暂为 false。</summary>
     public static bool IsShellAvailable() => Win32.FindWindow("Progman", null) != IntPtr.Zero;
 
+    /// <summary>
+    /// WebView2 视觉托管会额外建一个**顶层**输入窗口（Chrome_WidgetWin_1，铺满整个控件），
+    /// 它排在所有窗口之上、替页面收鼠标。窗口被塞进桌面以后，这个顶层窗口会把整个桌面的
+    /// 点击全部吃掉（图标点不动、右键菜单弹不出来），所以必须找到它并设成点击穿透。
+    /// </summary>
+    public static IntPtr FindWebViewInputWindow(IntPtr overlayHwnd)
+    {
+        if (!Win32.GetWindowRect(overlayHwnd, out var target)) return IntPtr.Zero;
+
+        var found = IntPtr.Zero;
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (!string.Equals(Win32.GetClassName(hwnd), "Chrome_WidgetWin_1", StringComparison.Ordinal))
+                return true;
+            if (!Win32.IsWindowVisible(hwnd)) return true;
+            if (Win32.GetParent(hwnd) != IntPtr.Zero) return true;
+            if (!Win32.GetWindowRect(hwnd, out var rect)) return true;
+            if (rect.Left != target.Left || rect.Top != target.Top ||
+                rect.Width != target.Width || rect.Height != target.Height)
+                return true;
+
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return found;
+    }
+
+    /// <summary>给窗口加 WS_EX_TRANSPARENT：鼠标事件直接穿过去，交给下面的桌面图标层。</summary>
+    public static bool MakeClickThrough(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return false;
+
+        var ex = Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE).ToInt64();
+        if ((ex & Win32.WS_EX_TRANSPARENT) != 0) return true;
+
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, new IntPtr(ex | Win32.WS_EX_TRANSPARENT));
+        return (Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE).ToInt64() & Win32.WS_EX_TRANSPARENT) != 0;
+    }
+
     public static bool IsAttached(IntPtr hwnd, IntPtr parent)
     {
         if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return false;
