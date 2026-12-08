@@ -1075,7 +1075,10 @@ public sealed class NativeHostService : IDisposable
             'html, body { background: transparent !important; }',
             'html.we-wallpaper, html.we-wallpaper body { background: transparent !important; }',
             'html body::before { display: none !important; }',
-            '.page-bg { display: none !important; }',
+            // 只留 .page-bg-scrim（与 WE 里跑同一份页面时的暗化/渐变一致），
+            // 视频/场景/图片层全部不渲染，背景由下层 WE 壁纸提供。
+            '.page-bg { background: transparent !important; }',
+            '.page-bg-media, .page-bg-video, .page-bg-scene { display: none !important; }',
             '.app, .workspace, .main { background: transparent !important; }'
           ].join('\n');
           function apply() {
