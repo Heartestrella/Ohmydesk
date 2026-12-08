@@ -338,7 +338,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 var readable = document.createElement('link');
                 readable.id = 'mypage-readable-css';
                 readable.rel = 'stylesheet';
-                readable.href = base + '/css/wallpaper-readable.css?v=0.7.2';
+                readable.href = base + '/css/wallpaper-readable.css?v=0.7.3';
                 document.head.appendChild(readable);
               }
 
