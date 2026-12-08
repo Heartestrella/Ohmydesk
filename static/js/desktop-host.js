@@ -32,6 +32,13 @@
     '.search *',
     '.titlebar',
     '.titlebar *',
+    // 主页面条（含“新页面”按钮）和右上角设置窗都是 body 直属层，
+    // 不覆盖的话设置面板里的按钮全部会被 WM_NCHITTEST 判成穿透。
+    '.page-strip',
+    '.page-strip *',
+    '.editor',
+    '.settings-window',
+    '.companion-firstrun',
     '.modal',
     '.modal *',
     '.toast',

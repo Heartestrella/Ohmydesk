@@ -84,6 +84,11 @@ public sealed class WallpaperLibrary
 
     public WallpaperItem? Find(string id)
     {
+        // 页面恢复上次的“背景=视频”配置时，会在任何 /wallpapers 请求之前
+        // 直接打 /wallpaper-media?id=…；此时快照还没建，Find 会误报 404，
+        // WebView2 拿到 MEDIA_ELEMENT_ERROR: Format error。这里先保证扫过一轮。
+        if (_snapshot.Items.Count == 0) Get(false);
+
         lock (_gate)
         {
             return _snapshot.Items.FirstOrDefault(i => i.Id == id) is { } item ? Clone(item) : null;
