@@ -168,20 +168,19 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         }
 
         Instances[_hwnd] = this;
+        DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} ({placement.Reason})");
+
+        DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer, initial: true);
 
         // WorkerWChild 的 WS_EX_LAYERED 窗口如果没显式设置 layered 属性，DWM 会按
         // “白底 + straight alpha”合成 WebView 的半透明像素：45% 深色玻璃会被洗成浅灰、
         // 白字发灰。alpha=255 表示整窗不额外衰减，逐像素 alpha 交给 WebView 的交换链。
-        // ProgmanChild 在 Win11 上本来就能正确合成，不动它，避免影响 WE 宿主行为。
+        // 必须放在 PlaceNative 之后：SetParent/SetWindowPos 会重置 layered 状态。
         if (_mode == DesktopHost.NativeMode.WorkerWChild && (exStyle & WS_EX_LAYERED) != 0)
         {
             if (!Win32.SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA))
                 DesktopLog.Write($"native shell: SetLayeredWindowAttributes failed err={Marshal.GetLastWin32Error()}");
         }
-
-        DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} ({placement.Reason})");
-
-        DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer, initial: true);
     }
 
     private async Task InitializeWebViewAsync()
@@ -339,7 +338,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 var readable = document.createElement('link');
                 readable.id = 'mypage-readable-css';
                 readable.rel = 'stylesheet';
-                readable.href = base + '/css/wallpaper-readable.css?v=0.7.1';
+                readable.href = base + '/css/wallpaper-readable.css?v=0.7.2';
                 document.head.appendChild(readable);
               }
 

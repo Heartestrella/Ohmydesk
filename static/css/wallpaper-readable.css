@@ -49,6 +49,57 @@ html.we-wallpaper .rail .rail-foot {
   color: rgba(255, 255, 255, 0.78) !important;
 }
 
+/* 页头/时钟/搜索框同样浮在壁纸上，不能继续用 light 主题的深色字。 */
+html.we-wallpaper .page-strip .page-kicker,
+html.we-wallpaper .page-strip h1,
+html.we-wallpaper .page-strip .page-meta,
+html.we-wallpaper .page-strip .page-add-quick,
+html.we-wallpaper .hero .clock-time,
+html.we-wallpaper .hero .clock-meta,
+html.we-wallpaper .hero .clock-sep {
+  color: #fff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90), 0 0 10px rgba(0, 0, 0, 0.65);
+}
+
+html.we-wallpaper .page-strip .page-kicker,
+html.we-wallpaper .page-strip .page-meta {
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+
+html.we-wallpaper .search {
+  background: rgba(18, 18, 18, 0.55) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html.we-wallpaper .search input {
+  color: #fff !important;
+}
+
+html.we-wallpaper .search input::placeholder {
+  color: rgba(255, 255, 255, 0.62) !important;
+}
+
+html.we-wallpaper .search-prefix,
+html.we-wallpaper .search .kbd,
+html.we-wallpaper .search-engine {
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+
+html.we-wallpaper .search .kbd {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html.we-wallpaper .search-engine option {
+  color: #171717;
+  background: #fff;
+}
+
+html.we-wallpaper .search-go {
+  color: #fff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
 /* 状态栏/播放条里的次级信息保持足够对比。 */
 html.we-wallpaper .statusbar,
 html.we-wallpaper .statusbar *,
