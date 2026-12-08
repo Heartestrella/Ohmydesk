@@ -176,13 +176,13 @@ internal sealed class KeyboardForwarder : IDisposable
         if (vk is VK_SHIFT or VK_CONTROL or VK_MENU ||
             vk is 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5)
         {
-            // 这些键会被吞掉，系统的全局键状态不会更新，必须自己维护，
-            // 否则后面的 Ctrl+C / Shift+A 读不到修饰键。
+            // 修饰键本身不产生字符，放给系统更新全局键状态，Alt+Tab / Ctrl+Esc
+            // 这类系统组合键才能正常工作；普通按键仍然由下面吞掉后注入页面。
             if (vk is VK_SHIFT or 0xA0 or 0xA1) _shiftDown = isDown;
             else if (vk is VK_CONTROL or 0xA2 or 0xA3) _ctrlDown = isDown;
             else if (vk is VK_MENU or 0xA4 or 0xA5) _altDown = isDown;
             if (isUp) _pressed.Remove(vk);
-            return new IntPtr(1);
+            return CallNextHookEx(_hook, nCode, wParam, lParam);
         }
 
         // Win 组合键、Alt+Tab、Alt+F4、Ctrl+Esc 留给系统，否则用户切不出去。
