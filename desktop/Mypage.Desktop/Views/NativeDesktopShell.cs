@@ -44,6 +44,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _core;
     private DesktopHotZone? _hotZone;
+    private KeyboardForwarder? _keyboard;
+    private DispatcherTimer? _keyboardGuard;
     private bool _closing;
     private bool _webViewReady;
 
@@ -61,6 +63,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         _watchdog = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
         _watchdog.Tick += (_, _) => OnWatchdogTick();
         _watchdog.Start();
+
+        _keyboardGuard = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+        _keyboardGuard.Tick += (_, _) => OnKeyboardGuardTick();
     }
 
     public void Show()
@@ -86,6 +91,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     {
         _closing = true;
         _watchdog.Stop();
+        _keyboardGuard?.Stop();
+        _keyboard?.Dispose();
+        _keyboard = null;
         _hotZone?.Dispose();
         _hotZone = null;
 
@@ -176,6 +184,14 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             _core.Settings.IsStatusBarEnabled = false;
             _core.Settings.AreDevToolsEnabled = true;
             _core.Settings.IsSwipeNavigationEnabled = false;
+
+            _keyboard ??= new KeyboardForwarder();
+            _keyboard.Key -= ForwardKeyToWebView;
+            _keyboard.Key += ForwardKeyToWebView;
+            _keyboard.Deactivated -= OnKeyboardDeactivated;
+            _keyboard.Deactivated += OnKeyboardDeactivated;
+            _keyboard.MouseDown -= OnGlobalMouseDown;
+            _keyboard.MouseDown += OnGlobalMouseDown;
 
             _core.WebMessageReceived += OnWebMessageReceived;
             _core.ProcessFailed += (_, args) =>
@@ -351,6 +367,18 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 return;
             }
 
+            if (kind == "mypage.keyboard")
+            {
+                var active = root.TryGetProperty("active", out var kv) && kv.ValueKind == JsonValueKind.True;
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    _keyboard?.SetActive(active);
+                    if (active) _keyboardGuard?.Start(); else _keyboardGuard?.Stop();
+                    DesktopLog.Write($"native keyboard {(active ? "armed" : "released")}");
+                });
+                return;
+            }
+
             if (kind != "mypage.hit" || !root.TryGetProperty("rects", out var rects) ||
                 rects.ValueKind != JsonValueKind.Array) return;
 
@@ -376,6 +404,110 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         {
             // 页面消息格式异常时保留上一轮命中区域。
         }
+    }
+
+    private void ForwardKeyToWebView(KeyStroke stroke)
+    {
+        var core = _core;
+        if (core is null) return;
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = stroke.Type,
+            key = stroke.Key,
+            code = stroke.Code,
+            windowsVirtualKeyCode = (int)stroke.VirtualKey,
+            nativeVirtualKeyCode = (int)stroke.VirtualKey,
+            modifiers = stroke.Modifiers,
+            text = stroke.Text,
+            unmodifiedText = stroke.Text,
+            autoRepeat = stroke.AutoRepeat,
+            location = stroke.Code.StartsWith("Numpad", StringComparison.Ordinal) ? 3 : 0,
+            isKeypad = stroke.Code.StartsWith("Numpad", StringComparison.Ordinal)
+        });
+
+        try
+        {
+            _ = core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", payload)
+                .ContinueWith(t => DesktopLog.Write($"cdp key failed: {t.Exception?.GetBaseException().Message}"),
+                    TaskContinuationOptions.OnlyOnFaulted);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"cdp key exception: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private void OnKeyboardDeactivated()
+    {
+        try
+        {
+            _ = _core?.ExecuteScriptAsync("window.__mypageKeyboardReset && window.__mypageKeyboardReset();");
+        }
+        catch
+        {
+            // 页面正在重建时忽略。
+        }
+    }
+
+    /// <summary>
+    /// 键盘钩子处于接管状态时每 150ms 检查一次：切到别的程序，或者鼠标按下
+    /// 的位置不在任何上报的 UI 命中区里（点到桌面空白/图标），立刻释放，
+    /// 防止页面虽然还留着 DOM 焦点、全局按键却被一直吞掉。
+    /// </summary>
+    private void OnKeyboardGuardTick()
+    {
+        if (_keyboard is null || !_keyboard.IsActive)
+        {
+            _keyboardGuard?.Stop();
+            return;
+        }
+
+        if (!_keyboard.IsForegroundActive)
+        {
+            _keyboard.Release();
+            _keyboardGuard?.Stop();
+            return;
+        }
+
+        var down = (NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0 ||
+                   (NativeMethods.GetAsyncKeyState(0x02) & 0x8000) != 0;
+        if (!down) return;
+        if (CursorInsideRegions()) return;
+
+        _keyboard.Release();
+        _keyboardGuard?.Stop();
+    }
+
+    private void OnGlobalMouseDown(int screenX, int screenY)
+    {
+        if (_keyboard is null || !_keyboard.IsActive) return;
+        if (CursorInsideRegions(screenX, screenY)) return;
+        _keyboard.Release();
+        _keyboardGuard?.Stop();
+    }
+
+    private bool CursorInsideRegions()
+    {
+        if (!NativeMethods.GetCursorPos(out var point)) return true;
+        return CursorInsideRegions(point.X, point.Y);
+    }
+
+    private bool CursorInsideRegions(int screenX, int screenY)
+    {
+        if (_hitRegions.Count == 0) return false;
+
+        var scale = GetDpiScale();
+        if (scale <= 0) scale = 1;
+        var x = screenX / scale;
+        var y = screenY / scale;
+        foreach (var rect in _hitRegions)
+        {
+            if (x >= rect.X - 4 && x <= rect.X + rect.Width + 4 &&
+                y >= rect.Y - 4 && y <= rect.Y + rect.Height + 4)
+                return true;
+        }
+        return false;
     }
 
     private void EnsureHotZone()
@@ -662,4 +794,17 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int nVirtKey);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out POINT point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
 }

@@ -570,6 +570,14 @@ html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* 钉住的组件没有缩放手柄，标题前给一个明确标记，避免被当成“拖不动”的 bug。 */
+.card[data-pinned="1"] .card-title::before {
+  content: "📌";
+  margin-right: 4px;
+  font-size: 10px;
+  opacity: .75;
+  vertical-align: 1px;
+}
 .card-title-input {
   flex: 1;
   min-width: 0;

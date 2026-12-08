@@ -3911,8 +3911,14 @@
     applyWallpaperHost(event.detail);
   }
 
+  // 原生桌面宿主（C#）本身就是“壁纸层”，不再走 Wallpaper Engine 的注入模式，
+  // 但任务栏占位、可用区裁剪这些壁纸专属布局逻辑同样适用。
   function isWallpaperMode() {
-    return Boolean(state.wallpaperHost?.isWallpaper);
+    return Boolean(
+      state.wallpaperHost?.isWallpaper ||
+      window.__MYPAGE_NATIVE__?.weBackdrop ||
+      window.__MYPAGE_NATIVE__?.desktopOverlay,
+    );
   }
 
   // =========================================================
@@ -4590,10 +4596,22 @@
   }
 
   function raiseWindowCard(card) {
-    state.windowZ = Math.max(40, Number(state.windowZ) || 40) + 1;
+    // 重新渲染后 state.windowZ 可能还是旧的 40，而卡片已经带着保存的
+    // z=70 回来了；只按 state.windowZ 自增会把卡片“抬起”到更低的层级。
+    let top = Math.max(40, Number(state.windowZ) || 40);
+    $$('.card').forEach((item) => {
+      top = Math.max(top, Number(item.style.zIndex) || 0);
+    });
+    state.windowZ = top + 1;
     card.style.zIndex = String(state.windowZ);
     const w = freeWidget(card.dataset.id);
     if (w) w.z = state.windowZ;
+  }
+
+  // 任务栏区域不可交互，自由布局的窗口也不该滑进去（原生宿主没有
+  // Wallpaper Engine 的 --we-safe-bottom，需要自己按可用区算）。
+  function windowVisibleBottom() {
+    return Math.max(220, window.innerHeight - taskbarInsetPx());
   }
 
   function startFreeWindowMove(e, card) {
@@ -4608,6 +4626,7 @@
     const rect = card.getBoundingClientRect();
     const start = { fx: rect.left - gridRect.left, fy: rect.top - gridRect.top };
     const maxX = Math.max(0, gridRect.width - rect.width);
+    const maxY = Math.max(0, windowVisibleBottom() - gridRect.top - rect.height);
     const sx = e.clientX;
     const sy = e.clientY;
     let moved = false;
@@ -4624,7 +4643,7 @@
         document.body.classList.add('win-busy');
       }
       const fx = clamp(start.fx + dx, 0, maxX);
-      const fy = Math.max(0, start.fy + dy);
+      const fy = clamp(start.fy + dy, 0, maxY);
       card.style.left = `${fx}px`;
       card.style.top = `${fy}px`;
     };
@@ -4664,13 +4683,14 @@
     card.style.animation = 'none';
     card.classList.add('win-resizing');
     document.body.classList.add('win-busy');
+    const maxH = Math.max(FREE_MIN_H, windowVisibleBottom() - gridRect.top - start.fy);
 
     const onMove = (ev) => {
       const dx = ev.clientX - sx;
       const dy = ev.clientY - sy;
       let fx = start.fx, fy = start.fy, fw = start.fw, fh = start.fh;
       if (dir.includes('e')) fw = clamp(start.fw + dx, FREE_MIN_W, Math.max(FREE_MIN_W, gridRect.width - start.fx));
-      if (dir.includes('s')) fh = Math.max(FREE_MIN_H, start.fh + dy);
+      if (dir.includes('s')) fh = clamp(start.fh + dy, FREE_MIN_H, maxH);
       if (dir.includes('w')) {
         fw = clamp(start.fw - dx, FREE_MIN_W, start.fx + start.fw);
         fx = start.fx + start.fw - fw;
@@ -4914,7 +4934,30 @@
       }
     }, true);
 
-    // 双击也用捕获：插件内部的 click/dblclick 处理器不能把“打开内容”吃掉。
+    // 自由布局允许重叠，被盖住的卡片连四角缩放手柄都会点不到。
+    // 鼠标进入任意可见区域就先抬到最上层，手柄随后就能正常命中。
+    grid.addEventListener('pointerover', (e) => {
+      if (document.documentElement.dataset.windows !== 'on') return;
+      if (state.config?.layoutMode !== 'free') return;
+      const card = e.target.closest('.card');
+      if (!card || card.dataset.topmost === '1') return;
+      if ((Number(card.style.zIndex) || 0) >= (Number(state.windowZ) || 0)) return;
+      raiseWindowCard(card);
+    });
+
+    // 另一个卡片压住缩放角时，elementsFromPoint 仍能拿到下面的手柄。
+    // 光标一进入这种“被盖住的手柄”，先把所属卡片抬起来，随后按下才能命中。
+    grid.addEventListener('pointermove', (e) => {
+      if (document.documentElement.dataset.windows !== 'on') return;
+      if (state.config?.layoutMode !== 'free') return;
+      const stack = document.elementsFromPoint(e.clientX, e.clientY);
+      for (const el of stack) {
+        if (!el.classList?.contains('win-handle')) continue;
+        const card = el.closest('.card');
+        if (card) raiseWindowCard(card);
+        break;
+      }
+    }, true);
     grid.addEventListener('dblclick', (e) => {
       if (document.documentElement.dataset.windows !== 'on') return;
       const card = e.target.closest('.card');

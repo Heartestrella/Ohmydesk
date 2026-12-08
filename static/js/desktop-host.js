@@ -106,6 +106,56 @@
   window.addEventListener('pointercancel', endCapture, true);
   window.addEventListener('blur', endCapture, true);
 
+  // 键盘转发：宿主窗口拿不到原生焦点，只有页面正在编辑文本时才让 C# 用
+  // 低级键盘钩子接管。输入框失焦 / 点到空白 / 点到任务栏都要立刻释放，
+  // 否则用户在其他程序里打字会被吞掉。
+  var keyboardActive = false;
+  function reportKeyboard(active) {
+    if (keyboardActive === active) return;
+    keyboardActive = active;
+    webview.postMessage({ type: 'mypage.keyboard', active: active });
+  }
+
+  function isEditable(el) {
+    if (!(el instanceof Element)) return false;
+    if (el.tagName === 'IFRAME') return true;
+    if (el.isContentEditable) return true;
+    return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'));
+  }
+
+  function refreshKeyboard() {
+    reportKeyboard(isEditable(document.activeElement));
+  }
+
+  document.addEventListener('focusin', function (event) {
+    reportKeyboard(isEditable(event.target));
+  }, true);
+
+  document.addEventListener('focusout', function () {
+    // DOM 的 activeElement 在 focusout 派发时还没更新，等一拍再判断。
+    setTimeout(refreshKeyboard, 0);
+  }, true);
+
+  document.addEventListener('pointerdown', function (event) {
+    var target = event.target;
+    if (!(target instanceof Element)) return;
+    // 插件 iframe 内部有没有输入框父页面看不到；点到 iframe 就先接管，
+    // 由 iframe 自己的焦点决定按键落到哪里。
+    if (target.tagName === 'IFRAME' || target.closest('iframe')) {
+      reportKeyboard(true);
+      return;
+    }
+    if (!isEditable(target)) reportKeyboard(false);
+  }, true);
+
+  window.__mypageKeyboardReset = function () {
+    try {
+      var el = document.activeElement;
+      if (el && el !== document.body && typeof el.blur === 'function') el.blur();
+    } catch (_) { /* ignore */ }
+    reportKeyboard(false);
+  };
+
   function boot() {
     schedule();
     setTimeout(schedule, 250);
