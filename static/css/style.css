@@ -2848,6 +2848,14 @@ html[data-windows="on"] .card:hover .win-handle[data-dir="se"]::after { opacity:
   background: var(--color-menu-hover);
   outline: none;
 }
+.ctx-hint {
+  max-width: 240px;
+  padding: 6px 10px 5px;
+  color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-xs);
+  line-height: 1.45;
+  white-space: normal;
+}
 .ctx-item.danger { color: var(--color-destructive); }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--color-border); }
 @keyframes ctx-menu-in {

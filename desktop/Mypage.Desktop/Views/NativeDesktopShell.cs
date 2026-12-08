@@ -24,6 +24,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private const int WS_CLIPSIBLINGS = 0x04000000;
     private const int WS_CLIPCHILDREN = 0x02000000;
     private const int WS_EX_LAYERED = 0x00080000;
+    private const int LWA_ALPHA = 0x00000002;
     private const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
@@ -133,6 +134,12 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
                 (_noRedirectionBitmap ? WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED : 0),
                 _parent),
+            // WorkerWChild 也走 NRB+LAYERED：否则 WebView 的半透明像素会被
+            // 窗口的白底按 straight-alpha 合成，45% 深色玻璃会变成浅灰。
+            DesktopHost.NativeMode.WorkerWChild => (
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
+                _parent),
             DesktopHost.NativeMode.IconHostChild => (
                 WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -161,6 +168,17 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         }
 
         Instances[_hwnd] = this;
+
+        // WorkerWChild 的 WS_EX_LAYERED 窗口如果没显式设置 layered 属性，DWM 会按
+        // “白底 + straight alpha”合成 WebView 的半透明像素：45% 深色玻璃会被洗成浅灰、
+        // 白字发灰。alpha=255 表示整窗不额外衰减，逐像素 alpha 交给 WebView 的交换链。
+        // ProgmanChild 在 Win11 上本来就能正确合成，不动它，避免影响 WE 宿主行为。
+        if (_mode == DesktopHost.NativeMode.WorkerWChild && (exStyle & WS_EX_LAYERED) != 0)
+        {
+            if (!Win32.SetLayeredWindowAttributes(_hwnd, 0, 255, LWA_ALPHA))
+                DesktopLog.Write($"native shell: SetLayeredWindowAttributes failed err={Marshal.GetLastWin32Error()}");
+        }
+
         DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} ({placement.Reason})");
 
         DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer, initial: true);
@@ -180,7 +198,10 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             _controller.Bounds = new System.Drawing.Rectangle(0, 0, GetWidth(), GetHeight());
 
             _core = _controller.CoreWebView2;
-            _core.Settings.AreDefaultContextMenusEnabled = false;
+            // 关闭默认菜单时，input/button/侧栏这些区域右键会“什么都不弹”。
+            // 打开默认菜单后，输入框/链接直接走系统原版菜单；页面自己的
+            // contextmenu 处理只接管非编辑区域，并允许 Shift+右键强制原版菜单。
+            _core.Settings.AreDefaultContextMenusEnabled = true;
             _core.Settings.IsStatusBarEnabled = false;
             _core.Settings.AreDevToolsEnabled = true;
             _core.Settings.IsSwipeNavigationEnabled = false;
@@ -211,7 +232,12 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             var widgetsOnly = string.Equals(
                 Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_WIDGETS")?.Trim(), "1", StringComparison.Ordinal);
 
-            var hitTest = _mode == DesktopHost.NativeMode.ProgmanChild && _layer == DesktopLayer.Wallpaper;
+            // 壁纸层（ProgmanChild / WorkerWChild）都在图标层之下，点击会先被
+            // DefView 接走；页面必须持续上报交互区域，由热区窗口转发。
+            // WorkerWChild 是 Server 2022 等经典拓扑下唯一能正常合成的壁纸层。
+            var hitTest = _layer == DesktopLayer.Wallpaper &&
+                (_mode == DesktopHost.NativeMode.ProgmanChild ||
+                 _mode == DesktopHost.NativeMode.WorkerWChild);
             // 真注入（Progman 子窗口）时背景交给 Wallpaper Engine 的壁纸层，
             // 页面只画 UI；hitTest 正好等价于这个模式。
             await _core.AddScriptToExecuteOnDocumentCreatedAsync(
@@ -306,6 +332,15 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 link.rel = 'stylesheet';
                 link.href = base + '/we/wallpaper.css';
                 document.head.appendChild(link);
+              }
+              // 可读性补丁必须排在 wallpaper.css 后面：WE 那份 .rail{display:flex!important}
+              // 和半透明卡片会把深色主题的文字压没，后加载才能覆盖。
+              if (!document.getElementById('mypage-readable-css')) {
+                var readable = document.createElement('link');
+                readable.id = 'mypage-readable-css';
+                readable.rel = 'stylesheet';
+                readable.href = base + '/css/wallpaper-readable.css?v=0.7.1';
+                document.head.appendChild(readable);
               }
 
               function boot() {

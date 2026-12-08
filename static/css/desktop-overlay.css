@@ -24,6 +24,18 @@ html.desktop-overlay .app {
   box-shadow: none !important;
 }
 
+/* WE 的 wallpaper.css 在桌面版之后加载，并且用
+ * html.we-wallpaper .rail { display:flex !important } 强行保留侧栏。
+ * 这里用更高优先级把纯组件模式的外壳真正关掉，否则 .main 会被侧栏
+ * 顶到第二屏，只有底部播放条露出来。 */
+html.we-wallpaper.desktop-overlay .rail,
+html.we-wallpaper.desktop-overlay .titlebar,
+html.we-wallpaper.desktop-overlay .statusbar,
+html.we-wallpaper.desktop-overlay .page-strip,
+html.we-wallpaper.desktop-overlay .hero {
+  display: none !important;
+}
+
 html.desktop-overlay .workspace {
   display: block !important;
   height: 100vh !important;

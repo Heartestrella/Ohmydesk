@@ -115,9 +115,17 @@ internal static class DesktopHost
 
         if (iconHostIsTopLevel)
         {
-            // 经典拓扑：图标在一个独立顶层 WorkerW 里。子窗口方案（IconHostChild）
-            // 实测在 Server 2022 上整层不合成（WebView2 的 DComp 表面画不进桌面带），
-            // 只能退成顶层窗口压在图标宿主下面一层——图标会被盖住，但画面正常。
+            // 经典拓扑：图标在一个独立顶层 WorkerW 里。IconHostChild 在 Server 2022
+            // 上整层不合成（WebView2 的 DComp 表面画不进桌面带），但挂到
+            // **壁纸 WorkerW** 下可以正常合成：壁纸 WorkerW 在图标 WorkerW 之下，
+            // 所以画面在壁纸之上、图标之下，正好是想要的那一层。
+            var wallpaperHost = FindWallpaperHost(progman);
+            if (wallpaperHost != IntPtr.Zero && wallpaperHost != iconHost)
+            {
+                return new NativePlacement(NativeMode.WorkerWChild, wallpaperHost, false,
+                    $"workerw-child build={build} iconHost=0x{iconHost.ToInt64():X} wallpaper=0x{wallpaperHost.ToInt64():X}");
+            }
+            // 极端兜底：找不到独立壁纸 WorkerW 时，只能压在图标宿主下面一层。
             return new NativePlacement(NativeMode.BehindIcons, iconHost, false,
                 $"behind-icons build={build} iconHost=0x{iconHost.ToInt64():X}");
         }

@@ -4997,6 +4997,13 @@
         menu.appendChild(sep);
         return;
       }
+      if (item.hint) {
+        const hint = document.createElement('div');
+        hint.className = 'ctx-hint';
+        hint.textContent = item.hint;
+        menu.appendChild(hint);
+        return;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `ctx-item${item.danger ? ' danger' : ''}`;
@@ -5062,25 +5069,38 @@
       { label: '添加组件', run: openAddModal },
       { sep: true },
       { label: '删除组件', danger: true, run: () => removeWidget(id) },
+      { sep: true },
+      { hint: 'Shift + 右键：浏览器原版菜单' },
     );
     showContextMenu(e.clientX, e.clientY, items);
   }
 
   function bindContextMenus() {
     document.addEventListener('contextmenu', (e) => {
-      if (e.target.closest('input, textarea, select, button, .rail, .titlebar, .statusbar, .editor')) return;
+      // Shift+右键：完全不拦，交给 WebView2 的原版菜单（复制/粘贴/检查元素等）。
+      if (e.shiftKey) return;
+
+      // 输入框、下拉框、可编辑区域、链接、图片：交给原版菜单。
+      // 这样输入框里剪切/复制/粘贴/全选一定有，不会出现“右键没反应”。
+      if (e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], a[href], img')) return;
+
       const card = e.target.closest('.card');
       if (card) {
         e.preventDefault();
         openCardContextMenu(e, card);
         return;
       }
+
+      // 其余所有区域（侧栏、标题栏、状态栏、编辑器空白、页面空白）统一弹页面菜单，
+      // 不再像以前那样直接 return 导致“有些地方能右键、有些地方不能”。
       e.preventDefault();
       showContextMenu(e.clientX, e.clientY, [
         { label: '添加组件', run: openAddModal },
         { label: '整理窗口', run: resetWindowLayout },
         { sep: true },
         { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
+        { sep: true },
+        { hint: 'Shift + 右键：浏览器原版菜单' },
       ]);
     });
     document.addEventListener('pointerdown', (e) => {
