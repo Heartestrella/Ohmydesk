@@ -1071,14 +1071,26 @@ public sealed class NativeHostService : IDisposable
     /// </summary>
     private static string BuildWeBackdropScript() => """
         ;(function(){
+          // 桌面宿主首次接管背景时，把“全局组件不透明度”默认压到 45%；
+          // 只做一次，之后用户在设置里改成多少就保留多少。
+          try {
+            var key = 'wallpaper_mypage-config-v1';
+            if (localStorage.getItem('mypage-desktop-opacity-45') !== '1') {
+              var cfg = JSON.parse(localStorage.getItem(key) || '{}');
+              if (!cfg || typeof cfg !== 'object') cfg = {};
+              cfg.componentOpacity = 0.45;
+              localStorage.setItem(key, JSON.stringify(cfg));
+              localStorage.setItem('mypage-desktop-opacity-45', '1');
+            }
+          } catch (_) { }
+
           var css = [
             'html, body { background: transparent !important; }',
             'html.we-wallpaper, html.we-wallpaper body { background: transparent !important; }',
             'html body::before { display: none !important; }',
-            // 只留 .page-bg-scrim（与 WE 里跑同一份页面时的暗化/渐变一致），
-            // 视频/场景/图片层全部不渲染，背景由下层 WE 壁纸提供。
-            '.page-bg { background: transparent !important; }',
-            '.page-bg-media, .page-bg-video, .page-bg-scene { display: none !important; }',
+            // 背景层完全透明：连 .page-bg 的底色和 scrim 都不画，
+            // 整块桌面只剩悬浮组件，壁纸由下层 Wallpaper Engine 提供。
+            '.page-bg { display: none !important; }',
             '.app, .workspace, .main { background: transparent !important; }'
           ].join('\n');
           function apply() {
