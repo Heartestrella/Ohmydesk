@@ -1016,7 +1016,7 @@ public sealed class NativeHostService : IDisposable
         }
     }
 
-    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false)
+    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false, bool weBackdrop = false)
     {
         var config = new
         {
@@ -1060,8 +1060,47 @@ public sealed class NativeHostService : IDisposable
               };
             })();
             """;
-        return script;
+        return script + (weBackdrop ? BuildWeBackdropScript() : "");
     }
+
+    /// <summary>
+    /// 真注入桌面时背景交给 Wallpaper Engine（或 Windows 壁纸）自己渲染，
+    /// 页面只保留 UI：html/body 透明、隐藏 .page-bg，并阻止页面里的背景视频播放，
+    /// 否则 WebView2 会在 UI 下面再解码一份 webm（双份 GPU/CPU，还会盖住 WE 层）。
+    /// 只在 ProgmanChild + Wallpaper 模式注入，浮窗/覆盖层模式仍有自己的不透明背景。
+    /// </summary>
+    private static string BuildWeBackdropScript() => """
+        ;(function(){
+          var css = [
+            'html, body { background: transparent !important; }',
+            'html.we-wallpaper, html.we-wallpaper body { background: transparent !important; }',
+            'html body::before { display: none !important; }',
+            '.page-bg { display: none !important; }',
+            '.app, .workspace, .main { background: transparent !important; }'
+          ].join('\n');
+          function apply() {
+            if (!document.head) return;
+            var style = document.getElementById('mypage-we-backdrop');
+            if (!style) {
+              style = document.createElement('style');
+              style.id = 'mypage-we-backdrop';
+              document.head.appendChild(style);
+            }
+            style.textContent = css;
+          }
+          if (document.head) apply();
+          else document.addEventListener('DOMContentLoaded', apply);
+
+          // 页面 applyBackground() 之后还会尝试 play()；捕获阶段直接按停，
+          // 不改页面配置，之后用户切回 WE 里跑时行为不变。
+          document.addEventListener('play', function (event) {
+            var video = event.target;
+            if (video && video.id === 'pageBgVideo') {
+              try { video.pause(); } catch (_) { }
+            }
+          }, true);
+        })();
+        """;
 
     private static string ResolveStaticRoot()
     {

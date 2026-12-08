@@ -196,7 +196,10 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_WIDGETS")?.Trim(), "1", StringComparison.Ordinal);
 
             var hitTest = _mode == DesktopHost.NativeMode.ProgmanChild && _layer == DesktopLayer.Wallpaper;
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(widgetsOnly, hitTest));
+            // 真注入（Progman 子窗口）时背景交给 Wallpaper Engine 的壁纸层，
+            // 页面只画 UI；hitTest 正好等价于这个模式。
+            await _core.AddScriptToExecuteOnDocumentCreatedAsync(
+                _host.BuildBootstrapScript(widgetsOnly, hitTest, weBackdrop: hitTest));
             if (widgetsOnly) await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
             _core.NavigationCompleted += async (_, args) =>
             {
