@@ -6,39 +6,190 @@ using System.Text;
 namespace Mypage.Desktop.Native;
 
 /// <summary>
-/// 用 IShellLink/IPersistFile 读桌面和开始菜单快捷方式，替代原 companion 的 PowerShell 扫描。
+/// 对齐 companion 的 list-shortcuts.ps1：扫桌面目录第一层（用户/公共/OneDrive），
+/// .lnk/.url 用 IShellLink/IPersistFile 解析，文件夹与普通文件也作为条目。
 /// 图标用 SHGetFileInfo 取大图标再转成 data:image/png;base64（和 companion 输出一致）。
 /// </summary>
 public sealed class ShortcutService
 {
+    private sealed class CacheItem
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Target { get; set; } = "";
+        public string Args { get; set; } = "";
+        public string WorkingDir { get; set; } = "";
+        public string Url { get; set; } = "";
+        public string Source { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public string Icon { get; set; } = "";
+        public string Path { get; set; } = "";
+    }
+
+    private sealed class CacheFile
+    {
+        public DateTime Stamp { get; set; }
+        public List<CacheItem> Items { get; set; } = new();
+    }
+
     private readonly object _lock = new();
-    private static readonly Dictionary<string, (DateTime Stamp, string Icon)> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string Icon)> IconCache = new(StringComparer.OrdinalIgnoreCase);
     private List<ShortcutItem> _items = new();
     private DateTime _lastScan = DateTime.MinValue;
     private string _lastError = "";
+    private bool _cacheLoaded;
+    private bool _scanning;
+
+    private static string CachePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MypageDesktop", "shortcuts-cache.json");
 
     public int Count
     {
         get { lock (_lock) return _items.Count; }
     }
 
+    public ShortcutService()
+    {
+        // 冷启动预热：WebView2 初始化 + 页面脚本加载要好几秒，让扫描和它并行跑，
+        // 等页面第一次请求 /shortcuts 时缓存基本已经落盘，避 5s 超时。
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                GetSnapshot(false);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"shortcuts warmup failed: {ex.GetType().Name} {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// 和 companion 一样先给磁盘缓存，再后台刷新：
+    /// 首屏请求永远不会等整轮图标扫描，否则页面 2.5s 后接 WE 桥会重跑插件、
+    /// AbortController 把还在飞的请求打断，卡片上就永久留着
+    /// “companion 未连接：signal is aborted without reason”。
+    /// </summary>
     public ShortcutSnapshot GetSnapshot(bool refresh)
     {
         lock (_lock)
         {
-            if (refresh || _lastScan == DateTime.MinValue ||
-                DateTime.UtcNow - _lastScan > TimeSpan.FromSeconds(5))
+            if (!_cacheLoaded)
+            {
+                _cacheLoaded = true;
+                if (!TryLoadCacheLocked())
+                {
+                    // 第一次装：没有缓存只能同步扫一轮，之后都走缓存。
+                    ScanLocked();
+                    SaveCacheLocked();
+                }
+            }
+
+            if (refresh)
             {
                 ScanLocked();
+                SaveCacheLocked();
+            }
+            else if (DateTime.UtcNow - _lastScan > TimeSpan.FromSeconds(5) && !_scanning)
+            {
+                _scanning = true;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        lock (_lock)
+                        {
+                            ScanLocked();
+                            SaveCacheLocked();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        DesktopLog.Write($"shortcuts background scan failed: {ex.GetType().Name} {ex.Message}");
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref _scanning, false);
+                    }
+                });
             }
 
             return new ShortcutSnapshot
             {
                 UpdatedAt = _lastScan.ToString("O"),
                 Items = _items.Select(ClonePublic).ToList(),
-                Error = _lastError,
-                Refreshing = false
+                Error = "",
+                Refreshing = refresh || _scanning
             };
+        }
+    }
+
+    private bool TryLoadCacheLocked()
+    {
+        try
+        {
+            if (!File.Exists(CachePath)) return false;
+            var cache = System.Text.Json.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(CachePath));
+            if (cache?.Items is null || cache.Items.Count == 0) return false;
+
+            _items = cache.Items.Select(x => new ShortcutItem
+            {
+                Id = x.Id,
+                Name = x.Name,
+                Target = x.Target,
+                Args = x.Args,
+                WorkingDir = x.WorkingDir,
+                Url = x.Url,
+                Source = x.Source,
+                Kind = x.Kind,
+                Icon = x.Icon,
+                Path = x.Path
+            }).ToList();
+            _lastScan = cache.Stamp == default ? DateTime.UtcNow : cache.Stamp;
+            _lastError = "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"shortcuts cache load failed: {ex.GetType().Name} {ex.Message}");
+            return false;
+        }
+    }
+
+    private void SaveCacheLocked()
+    {
+        try
+        {
+            var cache = new CacheFile
+            {
+                Stamp = _lastScan,
+                Items = _items.Select(x => new CacheItem
+                {
+                    Id = x.Id,
+                    Name = x.Name,
+                    Target = x.Target,
+                    Args = x.Args,
+                    WorkingDir = x.WorkingDir,
+                    Url = x.Url,
+                    Source = x.Source,
+                    Kind = x.Kind,
+                    Icon = x.Icon,
+                    Path = x.Path
+                }).ToList()
+            };
+
+            var dir = System.IO.Path.GetDirectoryName(CachePath)!;
+            Directory.CreateDirectory(dir);
+            var tmp = CachePath + ".tmp";
+            File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(cache));
+            File.Copy(tmp, CachePath, true);
+            File.Delete(tmp);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"shortcuts cache save failed: {ex.GetType().Name} {ex.Message}");
         }
     }
 
@@ -76,34 +227,44 @@ public sealed class ShortcutService
 
     private void ScanLocked()
     {
+        var startedAt = Environment.TickCount64;
         var items = new List<ShortcutItem>();
         var errors = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var roots = new (string Path, string Source)[]
+        // 和 companion/list-shortcuts.ps1 完全对齐：只扫桌面目录的“第一层”，
+        // 既包含 .lnk/.url，也包含文件夹和普通文件；不递归（用户桌面可能有十几万文件的工程目录），
+        // 也不扫开始菜单（WE 版 companion 本来就不含开始菜单，之前多出来的 74 项是两边不一致的根源）。
+        var candidates = new List<(string Path, string Source)>
         {
-            (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "desktop"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "startmenu"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "startmenu")
+            (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "用户桌面"),
+            (Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "公共桌面")
         };
 
-        foreach (var (root, source) in roots)
+        var publicDir = Environment.GetEnvironmentVariable("PUBLIC");
+        if (!string.IsNullOrWhiteSpace(publicDir))
+            candidates.Add((Path.Combine(publicDir, "Desktop"), "公共桌面"));
+
+        var oneDrive = Environment.GetEnvironmentVariable("OneDrive");
+        if (!string.IsNullOrWhiteSpace(oneDrive))
+            candidates.Add((Path.Combine(oneDrive, "Desktop"), "OneDrive"));
+
+        var oneDriveWork = Environment.GetEnvironmentVariable("OneDriveCommercial");
+        if (!string.IsNullOrWhiteSpace(oneDriveWork))
+            candidates.Add((Path.Combine(oneDriveWork, "Desktop"), "OneDrive 工作"));
+
+        foreach (var (root, source) in candidates)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            if (!seenDirs.Add(root.TrimEnd('\\'))) continue;
 
-            IEnumerable<string> files;
+            IEnumerable<string> entries;
             try
             {
-                files = Directory.EnumerateFiles(root, "*.*", new EnumerationOptions
-                    {
-                        RecurseSubdirectories = true,
-                        IgnoreInaccessible = true,
-                        AttributesToSkip = FileAttributes.System
-                    })
-                    .Where(x => x.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ||
-                                x.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
-                    // 枚举是惰性的，必须在这里落成列表：否则权限异常会在下面的 foreach 里抛。
+                entries = Directory.EnumerateFileSystemEntries(root)
+                    .Where(x => !string.Equals(Path.GetFileName(x), "desktop.ini", StringComparison.OrdinalIgnoreCase))
+                    // 枚举是惰性的，先落成列表，权限异常在下面统一接住。
                     .ToList();
             }
             catch (Exception ex)
@@ -112,30 +273,100 @@ public sealed class ShortcutService
                 continue;
             }
 
-            foreach (var file in files)
+            foreach (var entry in entries)
             {
-                if (!seen.Add(file)) continue;
+                if (!seen.Add(entry)) continue;
+
                 try
                 {
-                    var item = file.EndsWith(".url", StringComparison.OrdinalIgnoreCase)
-                        ? ReadInternetShortcut(file, source)
-                        : ReadShellLink(file, source);
+                    FileAttributes attributes;
+                    try
+                    {
+                        attributes = File.GetAttributes(entry);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+
+                    var isDir = (attributes & FileAttributes.Directory) != 0;
+                    ShortcutItem? item;
+
+                    if (isDir)
+                    {
+                        item = new ShortcutItem
+                        {
+                            Id = IdFor(entry),
+                            Name = Path.GetFileName(entry.TrimEnd('\\')),
+                            Target = entry,
+                            Source = source,
+                            Kind = "folder",
+                            Icon = "",
+                            Path = entry
+                        };
+                    }
+                    else if (entry.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item = ReadShellLink(entry, source);
+                    }
+                    else if (entry.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item = ReadInternetShortcut(entry, source);
+                    }
+                    else
+                    {
+                        var extension = Path.GetExtension(entry);
+                        var name = Path.GetFileNameWithoutExtension(entry);
+                        item = new ShortcutItem
+                        {
+                            Id = IdFor(entry),
+                            Name = string.IsNullOrEmpty(name) ? Path.GetFileName(entry) : name,
+                            Target = entry,
+                            Source = source,
+                            Kind = string.IsNullOrEmpty(extension) ? "file" : extension.TrimStart('.').ToLowerInvariant(),
+                            Icon = "",
+                            Path = entry
+                        };
+                    }
+
                     if (item is not null && !string.IsNullOrWhiteSpace(item.Name))
+                    {
                         items.Add(item);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                    errors.Add($"{Path.GetFileName(entry)}: {ex.Message}");
                 }
             }
         }
 
+        var metaMs = Environment.TickCount64 - startedAt;
+
+        // companion 的顺序：文件夹优先，其余按名称（小写）排。
         _items = items
-            .OrderBy(x => x.Source == "desktop" ? 0 : 1)
-            .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(x => x.Kind == "folder" ? 0 : 1)
+            .ThenBy(x => x.Name.ToLowerInvariant(), StringComparer.Ordinal)
             .ToList();
+
+        // 图标是整轮扫描里最贵的部分（逐个 SHGetFileInfo + PNG 编码）。
+        // 串行 + 每个都切回 WPF UI 线程要 9s，首屏请求 5s 就超时；这里改用 GDI+ 在本线程取，
+        // 单轮 ~1s，且不再依赖 Dispatcher。注意不能并行：SHGetFileInfo 并发取文件夹图标
+        // 会随机失败（实测桌面文件夹 50/64 拿不到图标），串行后稳定。
+        foreach (var item in _items)
+        {
+            if (item.Path.Length > 0)
+            {
+                item.Icon = IconDataUrl(item.Path);
+            }
+        }
+
+        var iconMs = Environment.TickCount64 - startedAt - metaMs;
         _lastScan = DateTime.UtcNow;
         _lastError = string.Join("; ", errors.Take(6));
+        DesktopLog.Write($"shortcuts scan {Environment.TickCount64 - startedAt}ms (meta={metaMs}ms icons={iconMs}ms) items={_items.Count} errors={errors.Count}");
     }
 
     private static ShortcutItem? ReadShellLink(string path, string source)
@@ -162,7 +393,7 @@ public sealed class ShortcutService
             WorkingDir = workingDir.ToString(),
             Source = source,
             Kind = "lnk",
-            Icon = IconDataUrl(path),
+            Icon = "",
             Path = path
         };
     }
@@ -190,7 +421,7 @@ public sealed class ShortcutService
             Url = url,
             Source = source,
             Kind = "url",
-            Icon = IconDataUrl(path),
+            Icon = "",
             Path = path
         };
     }
@@ -207,22 +438,13 @@ public sealed class ShortcutService
             stamp = DateTime.MinValue;
         }
 
-        lock (IconCache)
-        {
-            if (IconCache.TryGetValue(path, out var cached) && cached.Stamp == stamp)
-                return cached.Icon;
+        if (IconCache.TryGetValue(path, out var cached) && cached.Stamp == stamp)
+            return cached.Icon;
 
-            // WPF 的位图对象要在 STA 线程建，这里同步回 UI 线程取图标。
-            var app = System.Windows.Application.Current;
-            string icon;
-            if (app is not null && !app.Dispatcher.CheckAccess())
-                icon = app.Dispatcher.Invoke(() => ExtractIcon(path));
-            else
-                icon = ExtractIcon(path);
-
-            IconCache[path] = (stamp, icon);
-            return icon;
-        }
+        var icon = ExtractIcon(path);
+        // 只缓存成功结果：失败（比如 OneDrive 占位文件）下次刷新还有机会补上。
+        if (icon.Length > 0) IconCache[path] = (stamp, icon);
+        return icon;
     }
 
     private static string ExtractIcon(string path)
@@ -235,21 +457,17 @@ public sealed class ShortcutService
 
         try
         {
-            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
-                info.hIcon,
-                System.Windows.Int32Rect.Empty,
-                System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
-
-            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
-
+            // 走 GDI+ 而不是 WPF Imaging：任意线程都能调用，不用 Dispatcher 往返。
+            using var icon = System.Drawing.Icon.FromHandle(info.hIcon);
+            using var bitmap = icon.ToBitmap();
             using var stream = new MemoryStream();
-            encoder.Save(stream);
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
             if (stream.Length is 0 or > 262144) return "";
             return "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
         }
-        catch
+        catch (Exception ex)
         {
+            DesktopLog.Write($"icon fail [{path}]: {ex.GetType().Name} {ex.Message}");
             return "";
         }
         finally
@@ -280,8 +498,10 @@ public sealed class ShortcutService
 
     private static string IdFor(string path)
     {
+        // 必须和 companion 的 stableID 完全一致：sha1(小写路径) 前 12 位十六进制。
+        // 位数不同的话，WE 里保存的“显示与排序”勾选在原生宿主里全部对不上。
         var hash = SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()));
-        return Convert.ToHexString(hash)[..16].ToLowerInvariant();
+        return Convert.ToHexString(hash)[..12].ToLowerInvariant();
     }
 
     [ComImport]

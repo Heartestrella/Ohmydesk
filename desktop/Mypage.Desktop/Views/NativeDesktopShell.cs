@@ -309,11 +309,21 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
               if (window.__mypageWeBooted) { boot(); return; }
               if (boot()) { window.__mypageWeBooted = true; return; }
 
-              var script = document.createElement('script');
-              script.src = base + '/we/wallpaper-bridge.js';
-              script.onload = function () { window.__mypageWeBooted = true; boot(); };
-              script.onerror = function () { console.warn('[mypage] we bridge load failed'); };
-              document.head.appendChild(script);
+              // 等首轮插件跑完再挂桥：桥一加载 applyProperties 会立刻 scheduleShortcuts(0)，
+              // 正好撞上首屏的 shortcuts 请求，fetch 被 AbortController 打断，卡片上会留下
+              // “companion 未连接：signal is aborted without reason”。
+              // 现在扫描只扫桌面第一层 + 图标并行 GDI+，冷启动 ~1.2s，而且宿主启动时已在
+              // 后台预热缓存；2.5s 接桥足够，不会再把大歌词等 WE 桥功能拖到 6s 后才出现。
+              function loadBridge() {
+                if (window.__mypageWeBooted) return;
+                var script = document.createElement('script');
+                script.src = base + '/we/wallpaper-bridge.js';
+                script.onload = function () { window.__mypageWeBooted = true; boot(); };
+                script.onerror = function () { console.warn('[mypage] we bridge load failed'); };
+                document.head.appendChild(script);
+              }
+
+              setTimeout(loadBridge, 2500);
             })();
             """;
     }

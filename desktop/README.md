@@ -191,6 +191,7 @@ Linux 上交叉发布到 `win-x64` 的结果：
 已经在本机实测通过的接口（路径、方法、返回字段都按 Go 版本语义实现）：
 
 - `/health`、`/api`、`/ui`、`/settings`（读 + 合并写）、`/shortcuts`、`/icon/{id}`、`/clipboard`、`/sysinfo`、`/launch`、`/open-url`、`/client-log`。
+- `/shortcuts` 与 companion `list-shortcuts.ps1` 对齐：只扫桌面目录第一层（用户/公共/OneDrive/OneDrive 工作，去重），文件夹与普通文件也作为条目，`id=sha1(小写路径)[:12]`、文件夹优先排序；磁盘缓存 + 启动预热，冷启动 ~2.4s、有缓存秒回。
 - `/http`：仅 POST、http/https、拒 credentials 与内网、15s 超时、不跟随重定向，返回 `{ok,status,body,contentType,headers,url}`。
 - `/media`、`/media/seek`、`/media/status`、`/media/cover`、`/media-file`：内嵌 `media_status_windows.ps1` 常驻 PowerShell 读 SMTC，`>2.5s` 标 stale；无 app 时用 `keybd_event` 打媒体键。
 - `/plugins` 全家桶（catalog / sync / toggle / delete / install / install 取消）：本地 `plugins.json` + revision + tombstone + 待安装队列。
