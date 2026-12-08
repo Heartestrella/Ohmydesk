@@ -3419,6 +3419,31 @@
     const video = $('#pageBgVideo');
     const sceneBox = $('#pageBgScene');
     if (!pageBg || !media || !video) return;
+    // 真注入桌面：背景画面由 Wallpaper Engine 的壁纸层渲染，
+    // 页面不设置任何背景媒体，避免再下载/解码一份 webm。
+    if (window.__MYPAGE_NATIVE__?.weBackdrop) {
+      cancelBackgroundRetry();
+      cancelVideoBackgroundRetry();
+      releaseBgObjectUrl();
+      pageBg.hidden = true;
+      video.pause();
+      video.hidden = true;
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      media.hidden = true;
+      media.style.backgroundImage = '';
+      state.bgVideoUrl = '';
+      if (sceneBox) sceneBox.hidden = true;
+      if (state.scenePlayer) {
+        try { state.scenePlayer.dispose(); } catch (_) { /* ignore */ }
+        state.scenePlayer = null;
+        state.sceneKey = '';
+      }
+      state.bgAppliedKey = 'we-backdrop';
+      return null;
+    }
     const hasMedia = ((bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url))
       || bg.mode === 'scene';
     const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');

@@ -1026,6 +1026,8 @@ public sealed class NativeHostService : IDisposable
             // 真注入（Progman 子窗口）时窗口在图标层下面，点击会先被 DefView 接走；
             // 页面要持续上报交互区域，热区窗口才能把鼠标转发进来。
             hitTest,
+            // 真注入时页面不加载任何背景媒体，壁纸由下层 Wallpaper Engine 提供。
+            weBackdrop,
             companionUrl = BaseUrl,
             token = Token,
             version = Version
