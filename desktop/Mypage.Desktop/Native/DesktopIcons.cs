@@ -69,6 +69,10 @@ internal static class DesktopIcons
         var listView = DesktopHost.FindDesktopListView();
         if (listView == IntPtr.Zero) return result;
 
+        // 图标列表被隐藏时（用户"显示桌面图标"关掉），桌面上没有任何图标可点，
+        // 这块区域应当整体让给壁纸，否则点击仍然会被当成"点在图标上"而穿过去。
+        if (!Win32.IsWindowVisible(listView)) return result;
+
         var count = Win32.SendMessageW(listView, LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
         if (count <= 0 || count > 4096) return result;
 

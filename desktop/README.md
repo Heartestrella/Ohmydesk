@@ -36,7 +36,7 @@
 
 | 系统拓扑 | 落位方式 | 状态 |
 | --- | --- | --- |
-| Win11 24H2/25H2（`SHELLDLL_DefView` 直挂 `Progman`） | `Progman` 子窗口 + `WS_EX_NOREDIRECTIONBITMAP \| WS_EX_LAYERED`，`SetWindowPos` 插到 DefView 之后 | 已实现，待真机验证 |
+| Win11 25H2（`26200`，`SHELLDLL_DefView` 直挂 `Progman`） | `Progman` 子窗口 + `WS_EX_NOREDIRECTIONBITMAP \| WS_EX_LAYERED`，`SetWindowPos` 插到 DefView 之后 | **真机实测通过**：画面正常、z 序为 DefView → 壁纸 → WorkerW，图标压在壁纸之上 |
 | Win10 / Server / 早期 Win11（图标在独立顶层 `WorkerW`） | 顶层窗口压在图标 WorkerW 之上（见下方限制说明） | Server 2022 (20348) 实测通过 |
 | 其它（壁纸 WorkerW 是分层窗口） | 退回 `Progman` 做父窗口 | 兜底 |
 
@@ -48,10 +48,22 @@
 > **WebView2 的硬限制（已实测，别再走弯路）**
 >
 > 1. 顶层窗口**无法**被 `SetWindowPos` 插到图标 WorkerW 之下（`HWND_BOTTOM`、插到 WorkerW 后面都被 shell 桌面带顶回来），`prev/next` 实测始终在 WorkerW 之上——所以经典拓扑下本覆盖层会盖住桌面图标。
-> 2. `Progman`/`WorkerW` 的子窗口里 WebView2 **不出画面**（`ProgmanChild`、`ProgmanChild+NRB+LAYERED`、`IconHostChild` 三种都试过，DOM 正常但整层不合成）。
-> 3. Wallpaper Engine 能做到，是因为 CEF 走**离屏渲染**（OSR），再 `UpdateLayeredWindow` 把位图画进 `Progman` 的分层子窗口；WebView2 没有等价的离屏输出，DComp 表面只能绑顶层窗口。
+> 2. `Progman`/`WorkerW` 的子窗口里 WebView2 是否出画面，**取决于系统版本**：
+>    - Server 2022 (20348)：`ProgmanChild`、`ProgmanChild+NRB+LAYERED`、`IconHostChild` 三种都试过，DOM 正常但整层不合成（空白）；
+>    - Win11 25H2 (26200)：`ProgmanChild + 创建期 NRB|LAYERED` **正常渲染**，这是目前唯一能“真进桌面”的组合。
+> 3. Wallpaper Engine 在旧系统也能做到，是因为 CEF 走**离屏渲染**（OSR），再 `UpdateLayeredWindow` 把位图画进 `Progman` 的分层子窗口；WebView2 没有等价的离屏输出，DComp 表面只能绑顶层窗口。
 >
-> 结论：要真正“图标之下”的 WebView2 覆盖层，得换成 CEF/OSR 渲染管线，或自己做截帧 + ULW 合成；现有实现只能保证画面/交互/排版与 WE 一致。
+> 结论：经典拓扑下要“图标之下”的 WebView2 覆盖层，得换成 CEF/OSR 渲染管线；25H2 起可以直接真注入，画面/交互/排版与 WE 一致。
+
+### 真注入下的交互（25H2）
+
+壁纸层在图标下面，鼠标默认被 `SHELLDLL_DefView` 吃掉，所以另建了一张 **`MypageDesktop.HotZone` 透明热区窗口**：
+
+- 经典拓扑挂到图标 `WorkerW` 下；25H2 没有图标 WorkerW，回退挂到 `Progman` 下并置顶（`alpha=1` 的 layered 子窗口，肉眼不可见）。
+- `WM_NCHITTEST`：落在卡片 / 侧栏 / 搜索框 / 弹窗矩形里返回 `HTCLIENT`，其余返回 `HTTRANSPARENT`，点击继续落到下面的 `DefView`。
+- 图标可见时，用 `LVM_GETITEMRECT`（`VirtualAllocEx` + `SendMessageTimeout` 读 explorer 内存，只读不改状态）取每个图标的屏幕矩形，**图标上的点击一律让路**——实测点“此电脑”能正常选中；图标列表隐藏时跳过这一步，整块区域都让给壁纸。
+- 热区收到的真实鼠标消息不走 `PostMessage`（实测 Chromium 会丢弃，点击/拖拽/右键全无反应），而是翻译成 `CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", ...)`，hover、按下、拖动、右键菜单和真鼠标一致。
+- 页面侧（`static/js/desktop-host.js`）上报的交互矩形覆盖组件卡片、卡片内控件、左侧 rail、搜索框、标题栏和弹窗。
 
 - `MYPAGE_DESKTOP_WIDGETS=1` 切到"只有组件网格"的覆盖层模式（页面带 `?desktop=1`，`desktop-overlay.css` 会隐藏 rail/titlebar）。
 - `MYPAGE_DESKTOP_SHELL=native|wpf` 可强制壳；默认 `native`，`floating` 层仍走 WPF 覆盖层。

@@ -7,9 +7,12 @@
 
   var native = window.__MYPAGE_NATIVE__ || {};
   var isOverlay = new URLSearchParams(location.search).get('desktop') === '1' || native.desktopOverlay === true;
-  if (!isOverlay) return;
+  // 真注入模式（窗口在图标层下面）不隐藏外壳，但必须上报交互矩形，
+  // 否则 DefView 会先吃掉点击，组件根本点不到。
+  var hitOnly = !isOverlay && native.hitTest === true;
+  if (!isOverlay && !hitOnly) return;
 
-  document.documentElement.classList.add('desktop-overlay');
+  if (isOverlay) document.documentElement.classList.add('desktop-overlay');
   window.__MYPAGE_DESKTOP__ = true;
 
   var webview = window.chrome && window.chrome.webview;
@@ -22,6 +25,13 @@
     '.grid input',
     '.grid select',
     '.grid textarea',
+    // 真注入时这些区域也在壁纸层上，得一起上报，否则侧栏翻页、搜索框点不动。
+    '.rail',
+    '.rail *',
+    '.search',
+    '.search *',
+    '.titlebar',
+    '.titlebar *',
     '.modal',
     '.modal *',
     '.toast',

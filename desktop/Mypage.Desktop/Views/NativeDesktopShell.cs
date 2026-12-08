@@ -195,7 +195,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             var widgetsOnly = string.Equals(
                 Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_WIDGETS")?.Trim(), "1", StringComparison.Ordinal);
 
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(widgetsOnly));
+            var hitTest = _mode == DesktopHost.NativeMode.ProgmanChild && _layer == DesktopLayer.Wallpaper;
+            await _core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(widgetsOnly, hitTest));
             if (widgetsOnly) await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
             _core.NavigationCompleted += async (_, args) =>
             {
@@ -397,24 +398,150 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
     private int GetHeight() => GetVirtualBounds().Height;
 
+    private long _lastClickTicks;
+    private int _lastClickX = -10000;
+    private int _lastClickY = -10000;
+    private int _clickCount;
+
+    /// <summary>
+    /// 把热区窗口收到的真实鼠标消息翻译成 CDP Input.dispatchMouseEvent 交给 WebView。
+    ///
+    /// 直接 PostMessage 给 WebView2 的 Chrome_WidgetWin 子窗口，Chromium 大多会丢弃
+    /// （它只认自己消息循环里带着正确 capture 状态的输入），实测点击、拖拽、右键全无反应；
+    /// 走 CDP 就是浏览器自己注入输入的那条通道，hover / 按下 / 拖动 / 右键菜单都和真鼠标一致。
+    /// </summary>
     private bool ForwardMouseToWebView(int msg, IntPtr wParam, IntPtr lParam)
     {
-        if (_hwnd == IntPtr.Zero) return false;
-
-        var target = FindChromeChild(_hwnd);
-        if (target == IntPtr.Zero) return false;
+        if (_core is null || _hwnd == IntPtr.Zero) return false;
 
         var value = lParam.ToInt64();
-        var point = new Win32.POINT
-        {
-            X = unchecked((short)(value & 0xFFFF)),
-            Y = unchecked((short)((value >> 16) & 0xFFFF))
-        };
-        if (msg != Win32.WM_MOUSEWHEEL && msg != Win32.WM_MOUSEHWHEEL)
-            Win32.ScreenToClient(_hwnd, ref point);
+        var screenX = unchecked((short)(value & 0xFFFF));
+        var screenY = unchecked((short)((value >> 16) & 0xFFFF));
 
-        var packed = new IntPtr((point.Y << 16) | (point.X & 0xFFFF));
-        return Win32.PostMessageW(target, (uint)msg, wParam, packed);
+        var scale = GetDpiScale();
+        if (scale <= 0) scale = 1;
+        var x = Math.Round(screenX / scale, 1);
+        var y = Math.Round(screenY / scale, 1);
+
+        var w = wParam.ToInt64();
+        var buttons = 0;
+        if ((w & 0x0001) != 0) buttons |= 1;  // MK_LBUTTON
+        if ((w & 0x0002) != 0) buttons |= 2;  // MK_RBUTTON
+        if ((w & 0x0010) != 0) buttons |= 4;  // MK_MBUTTON
+
+        var modifiers = 0;
+        var keys = System.Windows.Input.Keyboard.Modifiers;
+        if ((keys & System.Windows.Input.ModifierKeys.Alt) != 0) modifiers |= 1;
+        if ((keys & System.Windows.Input.ModifierKeys.Control) != 0) modifiers |= 2;
+        if ((keys & System.Windows.Input.ModifierKeys.Windows) != 0) modifiers |= 4;
+        if ((keys & System.Windows.Input.ModifierKeys.Shift) != 0) modifiers |= 8;
+
+        string type;
+        var button = "none";
+        var clickCount = 0;
+        var deltaY = 0.0;
+
+        switch (msg)
+        {
+            case Win32.WM_MOUSEMOVE:
+                type = "mouseMoved";
+                break;
+
+            case Win32.WM_LBUTTONDOWN:
+                type = "mousePressed";
+                button = "left";
+                buttons |= 1;
+                clickCount = NextClickCount(screenX, screenY);
+                break;
+
+            case Win32.WM_LBUTTONUP:
+                type = "mouseReleased";
+                button = "left";
+                buttons &= ~1;
+                clickCount = _clickCount;
+                break;
+
+            case Win32.WM_LBUTTONDBLCLK:
+                type = "mousePressed";
+                button = "left";
+                buttons |= 1;
+                clickCount = 2;
+                break;
+
+            case Win32.WM_RBUTTONDOWN:
+                type = "mousePressed";
+                button = "right";
+                buttons |= 2;
+                clickCount = 1;
+                break;
+
+            case Win32.WM_RBUTTONUP:
+                type = "mouseReleased";
+                button = "right";
+                buttons &= ~2;
+                clickCount = 1;
+                break;
+
+            case Win32.WM_MBUTTONDOWN:
+                type = "mousePressed";
+                button = "middle";
+                buttons |= 4;
+                clickCount = 1;
+                break;
+
+            case Win32.WM_MBUTTONUP:
+                type = "mouseReleased";
+                button = "middle";
+                buttons &= ~4;
+                clickCount = 1;
+                break;
+
+            case Win32.WM_MOUSEWHEEL:
+            case Win32.WM_MOUSEHWHEEL:
+                type = "mouseWheel";
+                var delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+                deltaY = msg == Win32.WM_MOUSEWHEEL ? -(delta / 120.0) * 100 : 0;
+                if (msg == Win32.WM_MOUSEHWHEEL)
+                {
+                    // 横向滚轮：CDP 用 deltaX，这里借用 deltaY 字段传负值。
+                    deltaY = 0;
+                }
+                break;
+
+            default:
+                return false;
+        }
+
+        var payload =
+            $"{{\"type\":\"{type}\",\"x\":{x.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"\"y\":{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"\"button\":\"{button}\",\"buttons\":{buttons},\"clickCount\":{clickCount}," +
+            $"\"modifiers\":{modifiers},\"deltaY\":{deltaY.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"\"deltaX\":0}}";
+
+        try
+        {
+            _ = _core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", payload)
+                .ContinueWith(t => DesktopLog.Write($"cdp input failed: {t.Exception?.GetBaseException().Message}"),
+                    TaskContinuationOptions.OnlyOnFaulted);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"cdp input exception: {ex.GetType().Name} {ex.Message}");
+            return false;
+        }
+    }
+
+    private int NextClickCount(int x, int y)
+    {
+        var now = Environment.TickCount64;
+        var near = Math.Abs(x - _lastClickX) <= 4 && Math.Abs(y - _lastClickY) <= 4;
+        _clickCount = now - _lastClickTicks <= 500 && near ? _clickCount + 1 : 1;
+        _lastClickTicks = now;
+        _lastClickX = x;
+        _lastClickY = y;
+        return _clickCount;
     }
 
     private static IntPtr FindChromeChild(IntPtr parent)

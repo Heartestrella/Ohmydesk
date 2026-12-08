@@ -272,6 +272,9 @@ internal static class DesktopHost
     /// <summary>explorer 的桌面窗口在不在。资源管理器重启期间会短暂为 false。</summary>
     public static bool IsShellAvailable() => Win32.FindWindow("Progman", null) != IntPtr.Zero;
 
+    /// <summary>桌面根窗口 Progman。25H2 起 DefView 直接挂在它下面，热区也挂这里。</summary>
+    public static IntPtr FindProgman() => Win32.FindWindow("Progman", null);
+
     /// <summary>
     /// 装桌面图标的那个 WorkerW（SHELLDLL_DefView 的父窗口）。
     /// 想压在图标上面、又不想浮在普通窗口之上，就得把热区挂到它下面。

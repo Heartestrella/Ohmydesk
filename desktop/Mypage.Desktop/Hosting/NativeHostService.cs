@@ -1016,13 +1016,16 @@ public sealed class NativeHostService : IDisposable
         }
     }
 
-    public string BuildBootstrapScript(bool desktopOverlay)
+    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false)
     {
         var config = new
         {
             embedded = true,
             native = true,
             desktopOverlay,
+            // 真注入（Progman 子窗口）时窗口在图标层下面，点击会先被 DefView 接走；
+            // 页面要持续上报交互区域，热区窗口才能把鼠标转发进来。
+            hitTest,
             companionUrl = BaseUrl,
             token = Token,
             version = Version

@@ -38,10 +38,19 @@ internal sealed class DesktopHotZone : IDisposable
 
     public IntPtr Handle => _hwnd;
 
-    /// <summary>把窗口挂到图标宿主 WorkerW 的上面一层。窗口被 explorer 带走后会重新创建。</summary>
+    /// <summary>
+    /// 把窗口挂到「图标之上、普通窗口之下」的那一层。窗口被 explorer 带走后会重新创建。
+    ///
+    /// 两种拓扑：
+    ///  * 经典（Win10/Server 2022）：SHELLDLL_DefView 挂在顶层 WorkerW 里，热区挂到那个 WorkerW 下；
+    ///  * 25H2（26200）及以后：DefView 直接是 Progman 的子窗口，没有图标 WorkerW，
+    ///    热区只能挂到 Progman 下、并置顶（DefView 之上）。因为热区是 alpha=1 的透明层，
+    ///    视觉上无感；非卡片区域一律 HTTRANSPARENT，点击会继续落到下面的 DefView / 图标上。
+    /// </summary>
     public bool EnsureCreated()
     {
         var host = DesktopHost.FindIconHost();
+        if (host == IntPtr.Zero) host = DesktopHost.FindProgman();
         if (host == IntPtr.Zero) return false;
 
         if (!Win32.GetClientRect(host, out var client)) return false;
@@ -78,7 +87,7 @@ internal sealed class DesktopHotZone : IDisposable
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
 
         Instances[_hwnd] = this;
-        DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X} {client.Width}x{client.Height}");
+        DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X}({Win32.GetClassName(host)}) {client.Width}x{client.Height}");
         return true;
     }
 
