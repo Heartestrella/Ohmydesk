@@ -11,8 +11,7 @@ html.desktop-overlay .rail,
 html.desktop-overlay .statusbar,
 html.desktop-overlay .page-strip,
 html.desktop-overlay .hero,
-html.desktop-overlay .settings-window,
-html.desktop-overlay .companion-firstrun {
+html.desktop-overlay .settings-window {
   display: none !important;
 }
 

@@ -26,6 +26,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="8.0.20" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2957.106" />
   </ItemGroup>
 
@@ -40,20 +41,7 @@
 
   <ItemGroup>
     <!-- 直接复用仓库根 static/，不在 desktop 下复制第二份前端。 -->
-    <Content Include="..\..\static\**\*"
-             Link="static\%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
-    <!-- 原生宿主按 Wallpaper Engine 的方式注入这两个文件（桌面版壁纸覆盖 + 媒体桥），
-         单一来源仍是 wallpaper_mypage/，避免两份实现漂移。 -->
-    <Content Include="..\..\wallpaper_mypage\wallpaper.css"
-             Link="static\we\wallpaper.css"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\wallpaper_mypage\wallpaper-bridge.js"
-             Link="static\we\wallpaper-bridge.js"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

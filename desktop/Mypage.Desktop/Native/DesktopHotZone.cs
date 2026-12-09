@@ -1,28 +1,32 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 
 namespace Mypage.Desktop.Native;
 
 /// <summary>
 /// 一张完全透明的"点击热区"窗口，挂在 Progman 上面、桌面图标之上。
 ///
-/// 壁纸层渲染在图标下面，好处是图标永远压在最上面、看起来完全像壁纸；
-/// 代价是鼠标事件全被图标列表吃掉了，卡片点不到。
-/// 这个窗口只做一件事：只在卡片矩形里返回 HTCLIENT，其余一律 HTTRANSPARENT，
-/// 于是空白处仍然是桌面的、卡片上的点击被我们拿到，再转发给 WebView2。
+/// 桌面层渲染在图标下面，代价是鼠标事件全被 DefView 吃掉。这个窗口负责：
+///  * 组件区域：把鼠标转发给 WebView2；
+///  * 空白区域：右键弹页面菜单，左键/拖选原样转发给桌面 DefView；
+///  * 桌面图标：继续 HTTRANSPARENT，让系统处理选中、重命名和图标菜单；
+///  * Shift+右键空白：转发给 DefView，保留 Windows 原生桌面菜单。
 /// </summary>
 internal sealed class DesktopHotZone : IDisposable
 {
-    private const string ClassName = "MypageDesktop.HotZone";
+    private const string ClassName = "Mypage.Desktop.HotZone";
     private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int CS_DBLCLKS = 0x0008;
 
     private static readonly Win32.WndProc StaticProc = WndProcEntry;
     private static readonly Dictionary<IntPtr, DesktopHotZone> Instances = new();
     private static bool _classRegistered;
 
     private readonly Func<int, IntPtr, IntPtr, bool> _forward;
+    private readonly Action<int, int>? _openMenu;
 
     private IntPtr _hwnd;
     private List<Rect> _regions = new();
@@ -30,23 +34,18 @@ internal sealed class DesktopHotZone : IDisposable
     private double _scaleY = 1;
     private bool _forceHit;
     private bool _trackingLeave;
+    private bool _blankGesture;
+    private bool _menuOpened;
+    private bool _forwardDesktop;
 
-    public DesktopHotZone(Func<int, IntPtr, IntPtr, bool> forward)
+    public DesktopHotZone(Func<int, IntPtr, IntPtr, bool> forward, Action<int, int>? openMenu = null)
     {
         _forward = forward;
+        _openMenu = openMenu;
     }
 
     public IntPtr Handle => _hwnd;
 
-    /// <summary>
-    /// 把窗口挂到「图标之上、普通窗口之下」的那一层。窗口被 explorer 带走后会重新创建。
-    ///
-    /// 两种拓扑：
-    ///  * 经典（Win10/Server 2022）：SHELLDLL_DefView 挂在顶层 WorkerW 里，热区挂到那个 WorkerW 下；
-    ///  * 25H2（26200）及以后：DefView 直接是 Progman 的子窗口，没有图标 WorkerW，
-    ///    热区只能挂到 Progman 下、并置顶（DefView 之上）。因为热区是 alpha=1 的透明层，
-    ///    视觉上无感；非卡片区域一律 HTTRANSPARENT，点击会继续落到下面的 DefView / 图标上。
-    /// </summary>
     public bool EnsureCreated()
     {
         var host = DesktopHost.FindIconHost();
@@ -57,10 +56,7 @@ internal sealed class DesktopHotZone : IDisposable
 
         if (_hwnd != IntPtr.Zero && Win32.IsWindow(_hwnd))
         {
-            if (Win32.GetParent(_hwnd) != host)
-            {
-                Win32.SetParent(_hwnd, host);
-            }
+            if (Win32.GetParent(_hwnd) != host) Win32.SetParent(_hwnd, host);
             Win32.SetWindowPos(_hwnd, Win32.HWND_TOP, 0, 0, client.Width, client.Height,
                 Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
             return true;
@@ -117,6 +113,7 @@ internal sealed class DesktopHotZone : IDisposable
         var wc = new Win32.WNDCLASSEX
         {
             cbSize = Marshal.SizeOf<Win32.WNDCLASSEX>(),
+            style = CS_DBLCLKS,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(StaticProc),
             hInstance = Marshal.GetHINSTANCE(typeof(DesktopHotZone).Module),
             lpszClassName = ClassName
@@ -146,15 +143,12 @@ internal sealed class DesktopHotZone : IDisposable
 
                 if (_forceHit) return new IntPtr(Win32.HTCLIENT);
 
-                // 卡片区域可能盖住桌面图标：落在图标上的点击必须留给桌面，
-                // 否则用户会觉得"图标点不动"。
+                // 图标区域始终让给系统：选中、双击、图标右键菜单都由 DefView 处理。
                 if (DesktopIcons.TryHit(screenX, screenY, out var onIcon) && onIcon)
                     return new IntPtr(Win32.HTTRANSPARENT);
 
-                var dipX = screenX / _scaleX;
-                var dipY = screenY / _scaleY;
-                var inside = _regions.Any(rect => rect.Contains(dipX, dipY));
-                return new IntPtr(inside ? Win32.HTCLIENT : Win32.HTTRANSPARENT);
+                // 其余区域都先接到热区里：右键才能弹页面菜单，空白左键再转给 DefView。
+                return new IntPtr(Win32.HTCLIENT);
             }
 
             case Win32.WM_MOUSEMOVE:
@@ -168,7 +162,15 @@ internal sealed class DesktopHotZone : IDisposable
                     };
                     _trackingLeave = Win32.TrackMouseEvent(ref track);
                 }
-                _forward(msg, wParam, lParam);
+
+                if (_blankGesture && (Win32.GetKeyState(Win32.VK_LBUTTON) & 0x8000) != 0)
+                {
+                    // 左键在空白处拖选：DefView 需要连续的鼠标消息才能画出选择框。
+                    ForwardDesktop(msg, wParam, lParam);
+                    return IntPtr.Zero;
+                }
+
+                if (IsInside(lParam)) _forward(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             case Win32.WM_MOUSELEAVE:
@@ -177,26 +179,164 @@ internal sealed class DesktopHotZone : IDisposable
                 return IntPtr.Zero;
 
             case Win32.WM_LBUTTONDOWN:
-                DesktopLog.Write($"hot zone down @{unchecked((short)(lParam.ToInt64() & 0xFFFF))},{unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF))} regions={_regions.Count} force={_forceHit}");
-                _forward(msg, wParam, lParam);
+                if (IsInside(lParam))
+                {
+                    _blankGesture = false;
+                    _forward(msg, wParam, lParam);
+                }
+                else
+                {
+                    _blankGesture = true;
+                    _forwardDesktop = true;
+                    ForwardDesktop(msg, wParam, lParam);
+                }
                 return IntPtr.Zero;
 
             case Win32.WM_LBUTTONUP:
+                if (_blankGesture)
+                {
+                    _forwardDesktop = true;
+                    _blankGesture = false;
+                    ForwardDesktop(msg, wParam, lParam);
+                }
+                else
+                {
+                    _forward(msg, wParam, lParam);
+                }
+                return IntPtr.Zero;
+
             case Win32.WM_LBUTTONDBLCLK:
+                if (IsInside(lParam)) _forward(msg, wParam, lParam);
+                else
+                {
+                    _forwardDesktop = true;
+                    ForwardDesktop(msg, wParam, lParam);
+                }
+                return IntPtr.Zero;
+
             case Win32.WM_RBUTTONDOWN:
+                return HandleRightDown(msg, wParam, lParam);
+
             case Win32.WM_RBUTTONUP:
+                if (_menuOpened)
+                {
+                    _menuOpened = false;
+                    _blankGesture = false;
+                    _forwardDesktop = false;
+                    return IntPtr.Zero;
+                }
+
+                if (_blankGesture)
+                {
+                    _blankGesture = false;
+                    if (_forwardDesktop)
+                    {
+                        _forwardDesktop = false;
+                        ForwardDesktop(msg, wParam, lParam);
+                    }
+                    return IntPtr.Zero;
+                }
+
+                _forward(msg, wParam, lParam);
+                return IntPtr.Zero;
+
             case Win32.WM_RBUTTONDBLCLK:
+                return HandleRightDown(msg, wParam, lParam);
+
             case Win32.WM_MBUTTONDOWN:
             case Win32.WM_MBUTTONUP:
-            case Win32.WM_MOUSEWHEEL:
-            case Win32.WM_MOUSEHWHEEL:
             case Win32.WM_XBUTTONDOWN:
             case Win32.WM_XBUTTONUP:
-                _forward(msg, wParam, lParam);
+                if (IsInside(lParam)) _forward(msg, wParam, lParam);
+                else ForwardDesktop(msg, wParam, lParam);
+                return IntPtr.Zero;
+
+            case Win32.WM_MOUSEWHEEL:
+            case Win32.WM_MOUSEHWHEEL:
+                if (IsInsideScreen(lParam)) _forward(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             default:
                 return Win32.DefWindowProcW(_hwnd, msg, wParam, lParam);
         }
+    }
+
+    private IntPtr HandleRightDown(int msg, IntPtr wParam, IntPtr lParam)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        {
+            // Shift+右键：把这一组右键消息交给 DefView，弹 Windows 原生桌面菜单。
+            _blankGesture = true;
+            _forwardDesktop = true;
+            _menuOpened = false;
+            ForwardDesktop(msg, wParam, lParam);
+            return IntPtr.Zero;
+        }
+
+        if (IsInside(lParam))
+        {
+            _blankGesture = false;
+            _forwardDesktop = false;
+            _forward(msg, wParam, lParam);
+            return IntPtr.Zero;
+        }
+
+        // 空白处右键：热区已经拿到鼠标，直接让页面在对应位置弹菜单。
+        _blankGesture = true;
+        _forwardDesktop = false;
+        _menuOpened = true;
+        var point = PointFromLParam(lParam);
+        if (Win32.ScreenToClient(_hwnd, ref point))
+            _openMenu?.Invoke((int)(point.X / _scaleX), (int)(point.Y / _scaleY));
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// 把空白区域的鼠标消息按 DefView 的客户区坐标转发给桌面。
+    /// 热区本身不处理选择、拖框、图标双击或系统菜单，这些仍然是 explorer 的行为。
+    /// </summary>
+    private void ForwardDesktop(int msg, IntPtr wParam, IntPtr lParam)
+    {
+        var target = DesktopHost.FindDefView();
+        if (target == IntPtr.Zero) return;
+
+        var point = PointFromLParam(lParam);
+        if (!Win32.ScreenToClient(target, ref point)) return;
+        var packed = ((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF);
+        Win32.SendMessageW(target, msg, wParam, new IntPtr(packed));
+    }
+
+    private bool IsInside(IntPtr lParam)
+    {
+        var point = PointFromLParam(lParam);
+        return IsInsideDip(point.X, point.Y);
+    }
+
+    private bool IsInsideScreen(IntPtr lParam)
+    {
+        var value = lParam.ToInt64();
+        var point = new Win32.POINT
+        {
+            X = unchecked((short)(value & 0xFFFF)),
+            Y = unchecked((short)((value >> 16) & 0xFFFF))
+        };
+        return IsInsideDip(point.X, point.Y);
+    }
+
+    private bool IsInsideDip(int screenX, int screenY)
+    {
+        var dipX = screenX / _scaleX;
+        var dipY = screenY / _scaleY;
+        return _regions.Any(rect => rect.Contains(dipX, dipY));
+    }
+
+    private static Win32.POINT PointFromLParam(IntPtr lParam)
+    {
+        var value = lParam.ToInt64();
+        return new Win32.POINT
+        {
+            X = unchecked((short)(value & 0xFFFF)),
+            Y = unchecked((short)((value >> 16) & 0xFFFF))
+        };
     }
 }

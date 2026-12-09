@@ -5,7 +5,7 @@ export const manifest = {
   "name": "明日方舟",
   "version": "1.3.1",
   "author": "wallpaper_mypage",
-  "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；companion 自动换票",
+  "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；宿主自动换票",
   "tags": [
     "游戏与娱乐",
     "明日方舟"
@@ -28,7 +28,7 @@ export const manifest = {
       "type": "textarea",
       "default": "",
       "placeholder": "登录网页后打开 web-api.skland.com/account/info/hg，把 {\"content\":\"...\"} 整段粘进来",
-      "hint": "content 是长期票，companion 每次自动换短票；也兼容 {\"cred\":\"...\",\"token\":\"...\"}"
+      "hint": "content 是长期票，Native Host 每次自动换短票；也兼容 {\"cred\":\"...\",\"token\":\"...\"}"
     },
     {
       "key": "role",
@@ -379,7 +379,7 @@ async function queryDirect(ctx, credential, roleHint, action = '') {
         serverTs: normalizeUnix(pickNumberDeep(data, 'currentTs') || Date.now() / 1000),
         fetchedAt: Math.floor(Date.now() / 1000),
         note: action === 'sign'
-          ? '旧接口不支持签到，请填 {"cred":"...","token":"..."} 或交给 companion'
+          ? '旧接口不支持签到，请填 {"cred":"...","token":"..."} 或交给 Native Host'
           : '旧接口只返回算术值；填 cred+token 可获得精确恢复时间和角色等级',
       };
     }
@@ -455,14 +455,14 @@ async function queryDirect(ctx, credential, roleHint, action = '') {
 
 async function queryCompanion(ctx, credential, roleHint, action = '') {
   if (!ctx.companion || typeof ctx.companion.post !== 'function') {
-    throw new Error('companion 不可用');
+    throw new Error('Native Host 不可用');
   }
   let payload = await ctx.companion.post('arknights', {
     body: { credential, role: roleHint, action },
   });
   if (payload && payload.ok && payload.data && payload.data.ap) payload = payload.data;
   if (!payload || payload.ok === false || !payload.ap) {
-    throw new Error((payload && payload.error) || 'companion 没有返回理智数据');
+    throw new Error((payload && payload.error) || 'Native Host 没有返回理智数据');
   }
   return payload;
 }
@@ -666,7 +666,7 @@ function renderCard(result, options) {
     'skland-direct': '森空岛直连',
     'skland-legacy': '森空岛直连·旧接口',
     'skland-account': '长期凭证·自动换票',
-  }[result.source] || '森空岛 companion';
+  }[result.source] || '森空岛 Native Host';
   const updated = result.fetchedAt ? new Date(result.fetchedAt * 1000) : new Date();
   const hintParts = [
     source,
@@ -728,7 +728,7 @@ export default {
         const parsed = parseCredential(credential);
         // 只传真正要用的那串，别把说明文案一起塞给 companion。
         if (parsed.accountToken) companionCredential = JSON.stringify({ accountToken: parsed.accountToken });
-      } catch (_) { /* 解析失败就原样交给 companion 报错 */ }
+      } catch (_) { /* 解析失败就原样交给 Native Host 报错 */ }
       try {
         result = await queryCompanion(ctx, companionCredential, roleHint, action);
       } catch (err) {
@@ -736,9 +736,9 @@ export default {
         return emptyView(
           '查询失败',
           looksLikeAuthError(reason)
-            ? '长期凭证可能失效：重新打开 web-api.skland.com/account/info/hg 复制 content；长期票需要 companion 在跑'
+            ? '长期凭证可能失效：重新打开 web-api.skland.com/account/info/hg 复制 content；长期票需要 Native Host 在运行'
             : (directError && directError.code === 'DIRECT_UNAVAILABLE'
-              ? '长期票由本机 companion 换票；companion 没跑或改填 {"cred":"...","token":"..."} 可直连。'
+              ? '长期票由 Native Host 换票；Native Host 没运行或改填 {"cred":"...","token":"..."} 可直连。'
               : ''),
           reason,
         );
@@ -748,4 +748,3 @@ export default {
     return renderCard(result, options);
   },
 };
-

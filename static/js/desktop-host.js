@@ -38,7 +38,6 @@
     '.page-strip *',
     '.editor',
     '.settings-window',
-    '.companion-firstrun',
     '.modal',
     '.modal *',
     '.toast',

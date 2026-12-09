@@ -34,6 +34,7 @@ internal static class Win32
     public const int HTCLIENT = 1;
 
     public const int WM_MOUSEMOVE = 0x0200;
+    public const int VK_LBUTTON = 0x01;
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_LBUTTONUP = 0x0202;
     public const int WM_LBUTTONDBLCLK = 0x0203;
@@ -291,6 +292,9 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int nVirtKey);
 
     [DllImport("user32.dll")]
     public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);

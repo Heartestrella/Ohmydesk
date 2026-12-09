@@ -191,7 +191,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         try
         {
             var environment = await WebViewEnvironment.GetAsync();
+            DesktopLog.Write("native shell environment ready");
             _controller = await environment.CreateCoreWebView2ControllerAsync(_hwnd);
+            DesktopLog.Write("native shell controller ready");
 
             _controller.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             _controller.Bounds = new System.Drawing.Rectangle(0, 0, GetWidth(), GetHeight());
@@ -204,6 +206,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             _core.Settings.IsStatusBarEnabled = false;
             _core.Settings.AreDevToolsEnabled = true;
             _core.Settings.IsSwipeNavigationEnabled = false;
+
+            await WebViewHostSetup.PrepareAsync(_core, _host);
+            DesktopLog.Write("native shell webview host prepared");
 
             _keyboard ??= new KeyboardForwarder();
             _keyboard.Key -= ForwardKeyToWebView;
@@ -237,148 +242,19 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             var hitTest = _layer == DesktopLayer.Wallpaper &&
                 (_mode == DesktopHost.NativeMode.ProgmanChild ||
                  _mode == DesktopHost.NativeMode.WorkerWChild);
-            // 真注入（Progman 子窗口）时背景交给 Wallpaper Engine 的壁纸层，
+            // 真注入（Progman 子窗口）时背景交给真正的 Windows 壁纸，
             // 页面只画 UI；hitTest 正好等价于这个模式。
             await _core.AddScriptToExecuteOnDocumentCreatedAsync(
-                _host.BuildBootstrapScript(widgetsOnly, hitTest, weBackdrop: hitTest));
-            if (widgetsOnly) await _core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
-            _core.NavigationCompleted += async (_, args) =>
-            {
-                if (!args.IsSuccess) return;
-                await InjectWallpaperBridgeAsync();
-            };
-            _core.Navigate(_host.BaseUrl + (widgetsOnly ? "?desktop=1" : ""));
+                _host.BuildBootstrapScript(desktopOverlay: true, hitTest, transparent: true));
+            _core.Navigate(WebViewHostSetup.IndexUrl + (widgetsOnly ? "?desktop=1" : ""));
             _controller.IsVisible = true;
 
-            DesktopLog.Write($"native shell webview ready 0x{_hwnd.ToInt64():X} widgetsOnly={widgetsOnly} navigated={_host.BaseUrl}");
+            DesktopLog.Write($"native shell webview ready 0x{_hwnd.ToInt64():X} widgetsOnly={widgetsOnly} navigated={WebViewHostSetup.IndexUrl}");
         }
         catch (Exception ex)
         {
             DesktopLog.Write($"native shell webview init failed: {ex.GetType().Name} {ex.Message}");
         }
-    }
-
-    /// <summary>不透明的桌面窗口需要自己铺系统壁纸，否则透明区域露出的是黑底。</summary>
-    private string BuildBackdropScript()
-    {
-        string? wallpaper = null;
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
-            var path = key?.GetValue("Wallpaper") as string;
-            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path)) wallpaper = path;
-        }
-        catch
-        {
-            // 读不到就退回渐变色。
-        }
-
-        var url = wallpaper is null
-            ? ""
-            : $"{_host.BaseUrl}media-file?token={Uri.EscapeDataString(_host.Token)}&path={Uri.EscapeDataString(wallpaper)}";
-
-        var css = url.Length > 0
-            ? $"html,body{{background:transparent url('{url}') center center / cover no-repeat fixed !important;}}"
-            : "html,body{background:radial-gradient(circle at 30% 20%, #14264a 0%, #081326 70%) !important;}";
-
-        return $$"""
-            (function () {
-              var css = {{JsonSerializer.Serialize(css)}};
-              function apply() {
-                if (!document.head) return;
-                if (document.getElementById('__mypage_backdrop')) return;
-                var style = document.createElement('style');
-                style.id = '__mypage_backdrop';
-                style.textContent = css;
-                document.head.appendChild(style);
-              }
-              if (document.head) apply();
-              else document.addEventListener('DOMContentLoaded', apply);
-            })();
-            """;
-    }
-
-    private async Task InjectWallpaperBridgeAsync()
-    {
-        try
-        {
-            await _core!.ExecuteScriptAsync(BuildWallpaperBridgeScript());
-        }
-        catch (Exception ex)
-        {
-            DesktopLog.Write($"we bridge inject failed: {ex.GetType().Name} {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 和 Wallpaper Engine 播这个项目时完全同一条路径：先挂 wallpaper.css 把页面切成
-    /// 壁纸版（隐藏标题栏/状态栏，保留侧栏和组件网格），再跑 wallpaper-bridge.js
-    /// 接管媒体条、大歌词和快捷方式；属性里给的是本机内嵌服务，桥接层直接读 SMTC，
-    /// 这样没有 WE 也能出同一套歌词界面。
-    /// </summary>
-    private string BuildWallpaperBridgeScript()
-    {
-        var baseUrl = _host.BaseUrl.TrimEnd('/');
-        var token = _host.Token;
-        return $$"""
-            (function () {
-              var base = {{JsonSerializer.Serialize(baseUrl)}};
-              var token = {{JsonSerializer.Serialize(token)}};
-
-              if (!document.getElementById('we-wallpaper-css')) {
-                var link = document.createElement('link');
-                link.id = 'we-wallpaper-css';
-                link.rel = 'stylesheet';
-                link.href = base + '/we/wallpaper.css';
-                document.head.appendChild(link);
-              }
-              // 可读性补丁必须排在 wallpaper.css 后面：WE 那份 .rail{display:flex!important}
-              // 和半透明卡片会把深色主题的文字压没，后加载才能覆盖。
-              if (!document.getElementById('mypage-readable-css')) {
-                var readable = document.createElement('link');
-                readable.id = 'mypage-readable-css';
-                readable.rel = 'stylesheet';
-                readable.href = base + '/css/wallpaper-readable.css?v=0.7.6';
-                document.head.appendChild(readable);
-              }
-
-              function boot() {
-                if (!window.wallpaperPropertyListener) return false;
-                window.wallpaperPropertyListener.applyUserProperties({
-                  shortcutsurl: { value: base },
-                  shortcutstoken: { value: token },
-                  showclock: { value: true },
-                  showwidgets: { value: true },
-                  showstatus: { value: true },
-                  nowplaying: { value: true },
-                  lyricsindependent: { value: true },
-                  lyricsambient: { value: true },
-                  lyricsambientseconds: { value: 10 },
-                  shortcuts: { value: true }
-                });
-                return true;
-              }
-
-              if (window.__mypageWeBooted) { boot(); return; }
-              if (boot()) { window.__mypageWeBooted = true; return; }
-
-              // 等首轮插件跑完再挂桥：桥一加载 applyProperties 会立刻 scheduleShortcuts(0)，
-              // 正好撞上首屏的 shortcuts 请求，fetch 被 AbortController 打断，卡片上会留下
-              // “companion 未连接：signal is aborted without reason”。
-              // 现在扫描只扫桌面第一层 + 图标并行 GDI+，冷启动 ~1.2s，而且宿主启动时已在
-              // 后台预热缓存；2.5s 接桥足够，不会再把大歌词等 WE 桥功能拖到 6s 后才出现。
-              function loadBridge() {
-                if (window.__mypageWeBooted) return;
-                var script = document.createElement('script');
-                script.src = base + '/we/wallpaper-bridge.js';
-                script.onload = function () { window.__mypageWeBooted = true; boot(); };
-                script.onerror = function () { console.warn('[mypage] we bridge load failed'); };
-                document.head.appendChild(script);
-              }
-
-              setTimeout(loadBridge, 2500);
-            })();
-            """;
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -544,9 +420,17 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         return false;
     }
 
+    /// <summary>空白区域右键：热区已经算出 WebView 客户区坐标，交给页面弹统一菜单。</summary>
+    private void OpenPageContextMenuAt(int clientX, int clientY)
+    {
+        if (_core is null) return;
+        _ = _core.ExecuteScriptAsync(
+            $"window.__mypageContextMenuAt && window.__mypageContextMenuAt({clientX},{clientY})");
+    }
+
     private void EnsureHotZone()
     {
-        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView);
+        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView, OpenPageContextMenuAt);
         if (!_hotZone.EnsureCreated()) return;
 
         var dpi = GetDpiScale();

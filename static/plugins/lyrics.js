@@ -18,7 +18,7 @@ export const manifest = {
   "name": "歌词",
   "version": "1.0.0",
   "author": "wallpaper_mypage",
-  "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+  "description": "本地 LRC / Native Host 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
   "tags": [
     "媒体与播放",
     "歌词"
@@ -63,7 +63,7 @@ export const manifest = {
       "label": "companion 来源",
       "type": "select",
       "default": "",
-      "hint": "只在连接 companion 时生效",
+      "hint": "只在 Native Host 可用时生效",
       "options": [
         {
           "value": "",
@@ -121,7 +121,7 @@ export default {
       label: 'companion 来源',
       type: 'select',
       default: '',
-      hint: '只在连接 companion 时生效',
+      hint: '只在 Native Host 可用时生效',
       options: [
         { value: '', label: '全部（QQ 优先）' },
         { value: 'qqmusic,lrclib', label: 'QQ 音乐 + LRCLIB' },
@@ -193,7 +193,7 @@ export default {
           result.tried.push({ source: 'companion-legacy', score: hit.score, state: result.status === 'ready' ? 'hit' : 'miss' });
         } else {
           result.status = 'none';
-          result.hint = 'companion 没有找到歌词';
+          result.hint = 'Native Host 没有找到歌词';
         }
         if (!wantTrans) result.lines = result.lines.map((l) => ({ ...l, trans: '' }));
         return finish(result, o, started);
@@ -209,13 +209,13 @@ export default {
         result.latencyMs = Number(data.latencyMs) || 0;
         result.duration = Number(data.duration) || 0;
         result.instrumental = Boolean(data.instrumental);
-        if (result.status === 'none') result.hint = str(data.hint) || 'companion 没有找到歌词';
+        if (result.status === 'none') result.hint = str(data.hint) || 'Native Host 没有找到歌词';
         if (!wantTrans) result.lines = result.lines.map((l) => ({ ...l, trans: '' }));
         return finish(result, o, started);
       }
     } catch (err) {
       result.tried.push({ source: 'companion', score: 0, state: 'error' });
-      result.warning = `companion 不可用，回退 LRCLIB：${messageOf(err)}`;
+      result.warning = `Native Host 不可用，回退 LRCLIB：${messageOf(err)}`;
     }
 
     // 3. 纯前端 LRCLIB

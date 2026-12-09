@@ -50,7 +50,7 @@ public partial class App : System.Windows.Application
 
             _tray = new TrayIcon(this);
 
-            // HTTP 调试入口（/desktop/*）也走同一条切换逻辑。
+            // 桌面层调试入口（/desktop/*）也走同一条切换逻辑。
             _host.RequestDesktopLayer = layer => Dispatcher.Invoke(() => SetDesktopLayer(layer));
             _host.ReadDesktopLayer = () => CurrentDesktopLayer;
             _host.RequestOverlayReload = () => Dispatcher.Invoke(() => ReloadOverlay("http"));

@@ -545,7 +545,7 @@
     {
       type: 'runtime',
       name: '性能监控',
-      description: 'CPU 内存 磁盘 运行时长与壁纸帧率',
+      description: 'CPU 内存 磁盘 运行时长与渲染帧率',
       defaultTitle: '性能监控',
       defaultSize: 'medium',
       defaultTtl: 5,
@@ -559,7 +559,7 @@
         { key: 'showMemory', label: '显示内存占用', type: 'switch', default: true },
         { key: 'showDisk', label: '显示系统盘占用', type: 'switch', default: true },
         { key: 'showUptime', label: '显示运行时长', type: 'switch', default: true },
-        { key: 'showFps', label: '显示壁纸帧率', type: 'switch', default: true },
+        { key: 'showFps', label: '显示渲染帧率', type: 'switch', default: true },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 5 },
       ],
       defaultOptions: {
@@ -594,7 +594,7 @@
   const DEFAULT_CONFIG = {
     schemaVersion: 2,
     title: 'Mypage（UI）',
-    subtitle: 'wallpaper_mypage · Wallpaper Engine',
+    subtitle: 'Mypage Desktop',
     theme: 'auto',
     accent: '',
     font: 'sans',
@@ -769,6 +769,16 @@
     // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在 
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
+    if (window.__MYPAGE_NATIVE__?.standalone) {
+      // 桌面版不加载页面壁纸：桌面层透出 Windows 壁纸，控制面板用主题底色。
+      out.background.mode = 'none';
+      out.background.url = '';
+      out.background.libraryId = '';
+      out.background.libraryUrl = '';
+      if (!out.subtitle || /wallpaper_mypage|wallpaper engine/i.test(out.subtitle)) {
+        out.subtitle = 'Mypage Desktop';
+      }
+    }
     if (!['theme', 'image', 'video', 'scene', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
     out.background.scene = ['blackhole', 'earth'].includes(out.background.scene) ? out.background.scene : 'blackhole';
     out.background.source = ['url', 'library'].includes(out.background.source) ? out.background.source : 'url';
@@ -1153,8 +1163,8 @@
       fpsFromHost: hostFps > 0,
       source: supported ? 'companion' : '',
       note: supported
-        ? 'CPU 内存 磁盘来自 companion 系统 API 帧率优先取 Wallpaper Engine'
-        : 'companion 未运行 只保留帧率采样',
+        ? 'CPU 内存 磁盘来自 Native Host 系统 API'
+        : 'Native Host 未响应，只保留帧率采样',
     };
   }
 
@@ -1327,7 +1337,7 @@
   function requireWeapiKey(manifest, key) {
     if (!manifest || !Array.isArray(manifest.weapi)) throw new Error('插件没有 manifest');
     if (manifest.weapi.includes('*') || manifest.weapi.includes(key)) return;
-    throw new Error(`插件未在 manifest 声明 WE API：${key}`);
+    throw new Error(`插件未在 manifest 声明旧版桌面接口：${key}`);
   }
 
   function pluginHttpOptions(raw) {
@@ -1406,7 +1416,7 @@
       },
     });
     if (!result || result.ok === false) {
-      throw new Error((result && result.error) || 'companion 请求失败');
+      throw new Error((result && result.error) || 'Native Host 请求失败');
     }
     const status = Number(result.status) || 0;
     if (status && (status < 200 || status >= 300)) throw new Error(`HTTP ${status}`);
@@ -1538,7 +1548,7 @@
     const method = String(params && params.method || (params && params.body != null ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'GET' && method !== 'POST') throw new Error('companion 只允许 GET / POST');
     const endpoint = companionEndpoint(path, method === 'GET' ? query : {});
-    if (!endpoint) throw new Error('companion 未启动或没有配置地址');
+    if (!endpoint) throw new Error('Native Host 未启动或没有配置地址');
     if (method === 'GET' && PLUGIN_COMPANION_READ.has(op)) {
       const apiEndpoint = companionEndpoint('/api', { op, ...query });
       if (apiEndpoint) {
@@ -1591,7 +1601,7 @@
       case 'media': return { ...(host.media || {}) };
       case 'audio': return Array.isArray(host.audio) ? host.audio.slice(0, 128) : [];
       case 'isWallpaper': return Boolean(host.isWallpaper);
-      default: throw new Error(`未知 WE API：${key}`);
+      default: throw new Error(`未知旧版桌面接口：${key}`);
     }
   }
 
@@ -1827,6 +1837,36 @@
       el.style.transform = 'translateY(8px)';
     }, 2200);
     setTimeout(() => el.remove(), 2600);
+  }
+
+  async function copyText(text, okMessage = '已复制') {
+    const value = String(text ?? '');
+    try {
+      if (window.__MYPAGE_NATIVE__?.standalone) {
+        const res = await fetch('/clipboard', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: value }),
+        });
+        if (!res.ok) throw new Error('剪贴板不可用');
+      } else {
+        await navigator.clipboard.writeText(value);
+      }
+    } catch (_) {
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch (__) {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        if (!ok) throw new Error('剪贴板不可用');
+      }
+    }
+    toast(okMessage, 'ok');
   }
 
   // ---------------------------------------------------------
@@ -2415,7 +2455,7 @@
       } catch (_) { /* ignore */ }
     }
     if (!text) {
-      toast('剪贴板为空 或 companion 服务未运行', 'err');
+      toast('剪贴板为空，或主进程未就绪', 'err');
       return;
     }
     if (!proxy._wpMultiline) text = text.replace(/[\r\n]+/g, ' ').trim();
@@ -3122,42 +3162,16 @@
     return '';
   }
 
-  // 桌面版：C# NativeHost 在页面加载前注入 window.__MYPAGE_NATIVE__，
-  // 与 WebView2 同源，不再依赖 WE 属性或用户手填 companion 地址。
+  // 桌面版：页面由 WebView2 虚拟主机加载，所有本机能力都走 host object。
+  // 不再识别 Wallpaper Engine 属性、companion 地址或手填 token。
   function companionBase() {
     const native = window.__MYPAGE_NATIVE__;
-    if (native && native.companionUrl) {
-      try {
-        const u = new URL(String(native.companionUrl), location.href);
-        if (/^https?:$/.test(u.protocol) &&
-            /^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) {
-          const nativeToken = String(native.token || u.searchParams.get('token') || '').trim();
-          return { base: u, token: nativeToken };
-        }
-      } catch (_) { /* 继续走 WE / 手动地址回退 */ }
+    if (!native || !native.standalone) return null;
+    try {
+      return { base: new URL('/', location.origin), token: '' };
+    } catch (_) {
+      return null;
     }
-
-    const props = state.wallpaperHost?.props || {};
-    const hostRaw = String(props.shortcutsurl || '').trim();
-    const cfgRaw = String(state.config?.background?.libraryUrl || '').trim();
-    let hostToken = String(props.shortcutstoken || '').trim();
-    if (!hostToken && hostRaw) {
-      try { hostToken = new URL(hostRaw, location.href).searchParams.get('token') || ''; } catch (_) { /* ignore */ }
-    }
-    // 壁纸属性只填了默认地址、但设置里有带 token 的地址时 优先用带 token 的 
-    // WE 的 -control openWallpaper 会按项目默认值启动 wproperties 里的
-    // shortcutsurl/shortcutstoken 不一定被带进来 所以两个来源都要找 token 
-    const candidates = [hostRaw, cfgRaw].filter(Boolean);
-    let raw = candidates.find((item) => {
-      try { return Boolean(new URL(item, location.href).searchParams.get('token')); } catch (_) { return false; }
-    }) || hostRaw || cfgRaw;
-    if (!raw) return null;
-    let u = null;
-    try { u = new URL(raw, location.href); } catch (_) { return null; }
-    if (!/^https?:$/.test(u.protocol)) return null;
-    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return null;
-    const token = String(hostToken || u.searchParams.get('token') || '').trim();
-    return { base: u, token };
   }
 
   function companionEndpoint(pathname, params = {}) {
@@ -3175,15 +3189,9 @@
     return u.toString();
   }
 
-  // 页面关闭/刷新时让 companion 收起原生面板。companion 仍在托盘里
-  // 提供 HTTP 服务；下次双击托盘图标或再次启动 exe 就能把面板叫回来。
+  // 桌面宿主没有独立的 companion 小窗；页面关闭不需要通知任何外部进程。
   function notifyCompanionUIClosed() {
-    const endpoint = companionEndpoint('/ui');
-    if (!endpoint) return;
-    try {
-      if (navigator.sendBeacon && navigator.sendBeacon(endpoint)) return;
-    } catch (_) { /* 回退到 keepalive fetch */ }
-    fetch(endpoint, { method: 'POST', keepalive: true, cache: 'no-store' }).catch(() => {});
+    if (window.__MYPAGE_NATIVE__?.standalone) return;
   }
 
   // 壁纸里 window.open / target=_blank 会把壁纸本身导走；统一交给本机
@@ -3196,7 +3204,7 @@
     }
     const endpoint = companionEndpoint('/open-url');
     if (!endpoint) {
-      return { ok: false, reason: 'not-configured', message: '未配置 companion 服务' };
+      return { ok: false, reason: 'not-configured', message: '桌面宿主未就绪' };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -3232,14 +3240,14 @@
   async function openExternalFromWallpaper(rawUrl) {
     const result = await openExternalViaCompanion(rawUrl);
     if (result.ok) {
-      toast('已通过 companion 在浏览器中打开', 'ok');
+      toast('已在浏览器中打开', 'ok');
       return true;
     }
     if (result.reason === 'invalid') {
       toast(result.message || '链接格式不支持', 'err');
       return false;
     }
-    toast('请先启动 companion（本地伴生服务）后再打开链接', 'err');
+    toast('桌面宿主未能打开链接，请稍后重试', 'err');
     return false;
   }
 
@@ -3412,6 +3420,23 @@
   }
 
   function applyBackground() {
+    // 桌面宿主不再渲染页面壁纸：桌面层透出真正的 Windows 壁纸，
+    // 控制面板使用主题底色。背景视频/图片/Scene 一律不加载。
+    if (window.__MYPAGE_NATIVE__?.standalone) {
+      cancelVideoBackgroundRetry();
+      cancelBackgroundRetry();
+      releaseBgObjectUrl();
+      const pageBg = $('#pageBg');
+      const media = $('#pageBgMedia');
+      const video = $('#pageBgVideo');
+      const sceneBox = $('#pageBgScene');
+      if (pageBg) pageBg.hidden = true;
+      if (media) { media.hidden = true; media.style.backgroundImage = ''; }
+      if (video) { try { video.pause(); } catch (_) {} video.hidden = true; video.removeAttribute('src'); }
+      if (sceneBox) sceneBox.hidden = true;
+      state.bgVideoUrl = '';
+      return;
+    }
     const bg = resolvedBackground();
     if (bg.mode !== 'video') cancelVideoBackgroundRetry();
     const pageBg = $('#pageBg');
@@ -3541,6 +3566,7 @@
   }
 
   function syncBackgroundFields() {
+    if (window.__MYPAGE_NATIVE__?.standalone) return;
     const bg = state.config?.background || {};
     const mode = ['theme', 'image', 'video', 'scene', 'none'].includes(bg.mode) ? bg.mode : 'theme';
     const modeEl = $('#cfgBgMode');
@@ -3873,20 +3899,20 @@
     if (!state.editing || $('.tab.active')?.dataset.tab !== 'about') return;
     const h = state.wallpaperHost || null;
     const m = h?.media || {};
-    const isWallpaper = Boolean(h?.isWallpaper);
+    const native = Boolean(window.__MYPAGE_NATIVE__?.standalone);
     const page = activePage();
     const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
     const rows = [
-      ['数据源', isWallpaper ? 'Wallpaper Engine API' : '浏览器 / 静态数据'],
+      ['数据源', native ? 'Native Host · WebView2 内部通信' : '浏览器 / 静态数据'],
       ['当前页面', page ? `${page.name} · ${(page.widgets || []).length} 个组件` : '—'],
       ['页面数量', `${state.config?.pages?.length || 0} 个`],
       ['渲染帧率', h?.fps ? `${h.fps} FPS` : '—'],
       ['屏幕', `${window.innerWidth}×${window.innerHeight} · ${window.devicePixelRatio || 1}x`],
       ['系统媒体', m.title || '未播放'],
       ['播放状态', m.title ? stateText : '—'],
-      ['音频可视化', isWallpaper ? '128 频段 · Wallpaper API' : '浏览器预览'],
+      ['音频可视化', native ? '128 频段 · Native Media' : '浏览器预览'],
       ['版本', `v${state.version || '1.0.0'}`],
-      ['说明', isWallpaper ? '不经过 Go 后端；主机数据来自壁纸 API' : '静态页 无 Go 后端'],
+      ['说明', native ? '不监听本地端口；页面与主进程直接通信' : '静态页'],
     ];
     wrap.innerHTML = rows.map(([k, v]) => `<div class="about-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
   }
@@ -3911,253 +3937,20 @@
     applyWallpaperHost(event.detail);
   }
 
-  // 原生桌面宿主（C#）本身就是“壁纸层”，不再走 Wallpaper Engine 的注入模式，
-  // 但任务栏占位、可用区裁剪这些壁纸专属布局逻辑同样适用。
+  // 原生桌面宿主本身就是桌面层，不再读取 Wallpaper Engine 的 isWallpaper。
   function isWallpaperMode() {
-    return Boolean(
-      state.wallpaperHost?.isWallpaper ||
-      window.__MYPAGE_NATIVE__?.weBackdrop ||
-      window.__MYPAGE_NATIVE__?.desktopOverlay,
-    );
+    return Boolean(window.__MYPAGE_NATIVE__?.desktopOverlay);
   }
 
-  // =========================================================
-  // companion 连接状态 / 首次安装提示
-  // =========================================================
-  const COMPANION_PROMPT_KEY = 'wallpaper_mypage-companion-prompt-v1';
-  const COMPANION_RELEASES_URL = 'https://github.com/Heartestrella/Wallpaper-mypage/releases/latest';
-
-  function companionPromptSeen() {
-    try { return localStorage.getItem(COMPANION_PROMPT_KEY) === '1'; } catch (_) { return false; }
+  function isNativeHost() {
+    return Boolean(window.__MYPAGE_NATIVE__?.standalone);
   }
 
-  function rememberCompanionPrompt() {
-    try { localStorage.setItem(COMPANION_PROMPT_KEY, '1'); } catch (_) { /* 文件源可能禁用存储 */ }
-  }
-
-  function companionStatusElement() {
-    // 只在真正的 WE 壁纸里接管状态条；普通浏览器预览保留 bridge 的默认文案。
-    if (!isWallpaperMode()) return null;
-    let el = document.getElementById('we-status');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'we-status';
-      el.className = 'we-status is-checking';
-      el.innerHTML = '<i></i><span>companion 检测中</span>';
-      document.body.appendChild(el);
-    }
-    if (!el.querySelector('span')) el.innerHTML = '<i></i><span></span>';
-    if (el.dataset.companionBound !== '1') {
-      el.dataset.companionBound = '1';
-      el.setAttribute('role', 'button');
-      el.tabIndex = 0;
-      el.addEventListener('click', () => {
-        if (state.companionOnline === false) showCompanionInstallPrompt(true);
-        else void refreshCompanionStatus(true);
-      });
-      el.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        if (state.companionOnline === false) showCompanionInstallPrompt(true);
-        else void refreshCompanionStatus(true);
-      });
-    }
-    return el;
-  }
-
-  function setCompanionStatus(online, detail = {}) {
-    state.companionOnline = Boolean(online);
-    const el = companionStatusElement();
-    if (!el) return;
-    el.classList.remove('is-online', 'is-offline', 'is-checking');
-    el.classList.add(online ? 'is-online' : 'is-offline');
-    const label = el.querySelector('span');
-    const version = detail.version ? ` · v${detail.version}` : '';
-    if (label) label.textContent = online ? `companion 已连接${version}` : 'companion 未连接';
-    if (online) {
-      el.title = '本机 companion 正在运行；点击重新检测';
-      rememberCompanionPrompt();
-      hideCompanionInstallPrompt(false);
-    } else if (detail.configured === false) {
-      el.title = '还没有配置 companion 地址；点击查看安装方式';
-    } else {
-      el.title = '本机 companion 没有响应；点击查看安装 / 启动方式';
-    }
-  }
-
-  function probeCompanion(force = false) {
-    if (state.companionProbePromise) return state.companionProbePromise;
-    if (!force && state.companionOnline !== null && Date.now() - state.companionProbedAt < 6000) {
-      return Promise.resolve({ online: state.companionOnline, configured: Boolean(companionBase()) });
-    }
-    const endpoint = companionEndpoint('/health');
-    if (!endpoint) {
-      state.companionProbedAt = Date.now();
-      state.companionOnline = false;
-      return Promise.resolve({ online: false, configured: false });
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1800);
-    const promise = (async () => {
-      try {
-        const res = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
-        if (!res.ok) return { online: false, configured: true, status: res.status };
-        const data = await res.json().catch(() => ({}));
-        return { online: true, configured: true, version: data && data.version };
-      } catch (_) {
-        return { online: false, configured: true };
-      } finally {
-        clearTimeout(timer);
-        state.companionProbedAt = Date.now();
-      }
-    })();
-    state.companionProbePromise = promise;
-    promise.finally(() => {
-      if (state.companionProbePromise === promise) state.companionProbePromise = null;
-    });
-    return promise;
-  }
-
-  async function refreshCompanionStatus(force = false) {
-    if (!isWallpaperMode()) return null;
-    const el = companionStatusElement();
-    if (el && state.companionOnline === null) {
-      el.classList.remove('is-online', 'is-offline');
-      el.classList.add('is-checking');
-      const label = el.querySelector('span');
-      if (label) label.textContent = 'companion 检测中';
-    }
-    const result = await probeCompanion(force);
-    setCompanionStatus(result.online, result);
-    if (!result.online) maybeShowCompanionInstallPrompt();
-    return result;
-  }
-
-  function bindCompanionInstallPrompt() {
-    const modal = $('#companionFirstRun');
-    if (!modal || modal.dataset.bound === '1') return;
-    modal.dataset.bound = '1';
-    const close = (mark = true) => hideCompanionInstallPrompt(mark);
-    $('#companionFirstRunClose')?.addEventListener('click', () => close(true));
-    $('#companionFirstRunDismiss')?.addEventListener('click', () => close(true));
-    $('#companionFirstRunDownload')?.addEventListener('click', () => {
-      void copyCompanionDownloadURL();
-    });
-    const urlInput = $('#companionFirstRunUrl');
-    if (urlInput) {
-      const selectAll = () => urlInput.select();
-      urlInput.addEventListener('focus', selectAll);
-      urlInput.addEventListener('click', selectAll);
-    }
-    $('#companionFirstRunRetry')?.addEventListener('click', async () => {
-      setCompanionPromptStatus('正在检测 companion…');
-      const result = await refreshCompanionStatus(true);
-      if (result?.online) {
-        setCompanionPromptStatus('已连接 companion，壁纸功能现在可以使用。', 'ok');
-        window.setTimeout(() => hideCompanionInstallPrompt(true), 900);
-      } else {
-        setCompanionPromptStatus('仍未检测到 companion。确认 companion.exe 正在运行，并且 WS 地址已填进壁纸属性。', 'warn');
-      }
-    });
-    modal.addEventListener('click', (event) => {
-      if (event.target === modal) close(true);
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !modal.hidden) close(true);
-    });
-  }
-
-  function setCompanionPromptStatus(text, kind = '') {
-    const el = $('#companionFirstRunStatus');
-    if (!el) return;
-    el.textContent = text;
-    el.classList.toggle('is-ok', kind === 'ok');
-    el.classList.toggle('is-warn', kind === 'warn');
-  }
-
-  function showCompanionInstallPrompt(manual = false) {
-    if (!isWallpaperMode()) return;
-    const modal = $('#companionFirstRun');
-    if (!modal) return;
-    if (!manual && (state.companionPromptShown || companionPromptSeen())) return;
-    state.companionPromptShown = true;
-    bindCompanionInstallPrompt();
-    modal.hidden = false;
-    modal.classList.add('is-open');
-    setCompanionPromptStatus(`下载地址：${COMPANION_RELEASES_URL}`);
-  }
-
-  function hideCompanionInstallPrompt(markSeen = true) {
-    const modal = $('#companionFirstRun');
-    if (modal) {
-      modal.hidden = true;
-      modal.classList.remove('is-open');
-    }
-    if (markSeen) rememberCompanionPrompt();
-  }
-
-  function maybeShowCompanionInstallPrompt() {
-    if (!isWallpaperMode() || state.companionOnline !== false) return;
-    if (state.companionPromptShown || companionPromptSeen()) return;
-    // 等待壁纸完成首轮布局，避免提示和 bridge 的状态条同时抢占第一帧。
-    window.setTimeout(() => {
-      if (state.companionOnline === false) showCompanionInstallPrompt(false);
-    }, 650);
-  }
-
-  function selectCompanionDownloadURL() {
-    const input = $('#companionFirstRunUrl');
-    if (!input) return false;
-    try {
-      input.focus({ preventScroll: true });
-      input.select();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function copyCompanionDownloadURL() {
-    let copied = false;
-    // 先走 DOM selection + copy：不依赖 companion，也不依赖 Clipboard API
-    // 权限，在 WE 的 CEF/file:// 环境里通常比 navigator.clipboard 更可靠。
-    if (selectCompanionDownloadURL()) {
-      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
-    }
-    if (!copied) {
-      try {
-        await navigator.clipboard.writeText(COMPANION_RELEASES_URL);
-        copied = true;
-      } catch (_) { /* CEF 下可能没有 clipboard 写权限 */ }
-    }
-    if (!copied) {
-      const area = document.createElement('textarea');
-      area.value = COMPANION_RELEASES_URL;
-      area.setAttribute('readonly', '');
-      area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-      document.body.appendChild(area);
-      area.select();
-      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
-      area.remove();
-    }
-    if (copied) {
-      setCompanionPromptStatus(`已复制下载地址：${COMPANION_RELEASES_URL}`, 'ok');
-      toast('下载地址已复制');
-      return;
-    }
-    selectCompanionDownloadURL();
-    setCompanionPromptStatus('浏览器阻止了自动复制，下载地址已选中，请按 Ctrl+C 复制。', 'warn');
-  }
-
+  // 桌面宿主没有 companion 进程，也不再显示连接状态。
   function startCompanionStatusPolling() {
-    if (!isWallpaperMode() || state.companionStatusTimer) return;
-    bindCompanionInstallPrompt();
-    void refreshCompanionStatus();
-    state.companionStatusTimer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      void refreshCompanionStatus(false);
-    }, 12000);
+    // no-op：本机能力由 C# 主进程直接提供。
   }
+
 
   function validHex(v) {
     return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : '';
@@ -5070,7 +4863,7 @@
       { sep: true },
       { label: '删除组件', danger: true, run: () => removeWidget(id) },
       { sep: true },
-      { hint: 'Shift + 右键：浏览器原版菜单' },
+      { hint: 'Shift + 右键：原版菜单' },
     );
     showContextMenu(e.clientX, e.clientY, items);
   }
@@ -5094,14 +4887,8 @@
       // 其余所有区域（侧栏、标题栏、状态栏、编辑器空白、页面空白）统一弹页面菜单，
       // 不再像以前那样直接 return 导致“有些地方能右键、有些地方不能”。
       e.preventDefault();
-      showContextMenu(e.clientX, e.clientY, [
-        { label: '添加组件', run: openAddModal },
-        { label: '整理窗口', run: resetWindowLayout },
-        { sep: true },
-        { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
-        { sep: true },
-        { hint: 'Shift + 右键：浏览器原版菜单' },
-      ]);
+      window.__mypageContextSource = 'dom-page';
+      openPageMenuAt(e.clientX, e.clientY);
     });
     document.addEventListener('pointerdown', (e) => {
       if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu();
@@ -5109,6 +4896,25 @@
     document.addEventListener('scroll', closeCtxMenu, true);
     window.addEventListener('resize', closeCtxMenu);
   }
+
+  function openPageMenuAt(x, y) {
+    showContextMenu(x, y, [
+      { label: '添加组件', run: openAddModal },
+      { label: '整理窗口', run: resetWindowLayout },
+      { sep: true },
+      { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
+      { sep: true },
+      { hint: window.__MYPAGE_NATIVE__?.desktopOverlay
+        ? 'Shift + 右键空白处：Windows 原版桌面菜单'
+        : 'Shift + 右键：原版菜单' },
+    ]);
+  }
+
+  // 桌面热区在空白处收到右键后，通过 CDP 调到这里；坐标已经是页面客户区。
+  window.__mypageContextMenuAt = function (x, y) {
+    window.__mypageContextSource = 'hotzone-blank';
+    openPageMenuAt(Number(x) || 0, Number(y) || 0);
+  };
 
   // ---------- tab / 侧栏滑动指示器 ----------
   function ensureIndicator(container, cls) {
@@ -5185,7 +4991,7 @@
     const auto = h < 5 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好'
       : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 22 ? '晚上好' : '夜深了';
     if (g) g.textContent = isWallpaperMode()
-      ? `${auto} · Wallpaper API`
+      ? `${auto} · Mypage Desktop`
       : (state.config?.subtitle ? `${state.config.subtitle} · ${auto}` : auto);
     updateAlarms();
     if (state.editing) renderAbout();
@@ -5202,9 +5008,11 @@
     const sbv = $('#sbVersion');
     if (sbv) sbv.textContent = ver;
     const sbr = $('#sbRefresh');
-    if (sbr) sbr.textContent = isWallpaperMode() ? 'Wallpaper API · 本地' : '浏览器直连 · JS 插件';
+    if (sbr) sbr.textContent = isNativeHost()
+      ? 'Native Host · 内部通信'
+      : '浏览器直连 · JS 插件';
     const rh = $('#railHost');
-    if (rh) rh.textContent = isWallpaperMode() ? 'Wallpaper API' : '本地';
+    if (rh) rh.textContent = isNativeHost() ? 'Mypage Desktop' : '本地';
     const rv = $('#railVersion');
     if (rv) rv.textContent = ver;
     if (resetUpdated || !state.updatedAt) state.updatedAt = Date.now();
@@ -5904,7 +5712,7 @@
     const statusEndpoint = companionEndpoint(cfg.statusPath);
     const fileEndpoint = companionEndpoint(cfg.filePath);
     if (!endpoint) {
-      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 companion</b><span>先在「设置 → 背景」或壁纸属性里填写 companion 地址（带 token），再刷新本页。</span></div></div>`;
+      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 Native Host</b><span>重新启动 Mypage Desktop 后再刷新本页。</span></div></div>`;
     }
     const formats = cfg.formats.length
       ? cfg.formats
@@ -6424,7 +6232,7 @@
       uploadSetStatus(box, 0.02 + (e.loaded / e.total) * 0.28, `正在上传 ${Math.round((e.loaded / e.total) * 100)}%`);
     };
     xhr.onerror = () => {
-      uploadSetStatus(box, 0, '上传失败：companion 没有响应', true);
+      uploadSetStatus(box, 0, '上传失败：Native Host 没有响应', true);
       if (start) start.disabled = false;
     };
     xhr.onload = () => {
@@ -6879,7 +6687,7 @@
     const o = w?.options || {};
     const foot = [];
     if (o.showUptime !== false && has) foot.push(`运行 ${fmtUptime(d.uptimeSeconds)}`);
-    if (!has && fps) foot.push('companion 未连接，仅显示帧率');
+    if (!has && fps) foot.push('Native Host 未连接，仅显示帧率');
     if (d?.note) foot.push(d.note);
     return foot;
   }
@@ -6896,7 +6704,7 @@
     if (!rows.length) {
       return has
         ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
-        : '<div class="empty">companion 未连接；请先启动壁纸助手</div>';
+        : '<div class="empty">Native Host 未连接；请重新启动 Mypage Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps')?.value || 0;
     const foot = runtimeFoot(d, w, has, fps);
@@ -6923,7 +6731,7 @@
     if (!rows.length) {
       return has
         ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
-        : '<div class="empty">companion 未连接；请先启动壁纸助手</div>';
+        : '<div class="empty">Native Host 未连接；请重新启动 Mypage Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps');
     const hasPercent = rows.some((row) => row.key !== 'fps');
@@ -6970,7 +6778,7 @@
         <div class="perf-item">
           <div class="perf-head"><span class="perf-label">${icon('cpu')} CPU</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
           <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? '处理器总占用' : 'companion 未连接'}</div>
+          <div class="perf-meta">${has ? '处理器总占用' : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showMemory')) {
@@ -6979,7 +6787,7 @@
         <div class="perf-item">
           <div class="perf-head"><span class="perf-label">${icon('memory')} 内存</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
           <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'companion 未连接'}</div>
+          <div class="perf-meta">${has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showDisk')) {
@@ -6988,22 +6796,22 @@
         <div class="perf-item">
           <div class="perf-head"><span class="perf-label">${icon('disk')} 系统盘</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
           <div class="perf-track"><i class="perf-bar${value >= 90 ? ' is-hot' : value >= 75 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'companion 未连接'}</div>
+          <div class="perf-meta">${has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showUptime')) {
       items.push(`
         <div class="perf-item perf-plain">
           <div class="perf-head"><span class="perf-label">${icon('clock')} 运行时长</span><b>${has ? esc(fmtUptime(d.uptimeSeconds)) : '--'}</b></div>
-          <div class="perf-meta">${has ? 'Windows 启动至今' : 'companion 未连接'}</div>
+          <div class="perf-meta">${has ? 'Windows 启动至今' : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showFps')) {
       const fps = Number(d?.fps);
       items.push(`
         <div class="perf-item perf-plain">
-          <div class="perf-head"><span class="perf-label">${icon('activity')} 壁纸帧率</span><b>${Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} FPS` : '--'}</b></div>
-          <div class="perf-meta">${d?.fpsFromHost ? 'Wallpaper Engine 渲染' : '页面帧率采样'}</div>
+          <div class="perf-head"><span class="perf-label">${icon('activity')} 渲染帧率</span><b>${Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} FPS` : '--'}</b></div>
+          <div class="perf-meta">${d?.fpsFromHost ? '桌面宿主渲染' : '页面帧率采样'}</div>
         </div>`);
     }
 
@@ -8313,6 +8121,7 @@
   // 页面 -> companion：上报所有页面的 jsplugin 卡片；companion 只保存元数据，
   // enabled 由 GUI 决定，所以页面同步不会覆盖用户刚在 GUI 里设置的开关。
   async function syncPluginsWithCompanion(opts = {}) {
+    if (window.__MYPAGE_NATIVE__?.standalone) return null;
     if (!state.config) return null;
     if (state.pluginSyncPromise) return state.pluginSyncPromise;
     const endpoint = companionEndpoint('/plugins/sync');
@@ -8357,6 +8166,7 @@
   }
 
   function startPluginStatePolling() {
+    if (window.__MYPAGE_NATIVE__?.standalone) return;
     if (state.pluginSyncTimer) return;
     state.pluginSyncTimer = window.setInterval(async () => {
       if (document.visibilityState !== 'visible' || state.editing) return;
@@ -8422,9 +8232,9 @@
 
   function permissionDelta(previous, next) {
     if (!previous) return [];
-    const labels = { cors: 'CORS', apis: 'API', companion: 'companion', weapi: 'WE API' };
+    const labels = { cors: 'CORS', apis: 'API' };
     const changes = [];
-    for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+    for (const key of ['cors', 'apis']) {
       const before = new Set((previous?.[key] || []).map(String));
       for (const item of next?.[key] || []) {
         if (!before.has(String(item))) changes.push(`${labels[key]} 新增 ${item}`);
@@ -8442,17 +8252,11 @@
     const risk = perms.risk || 'low';
     const cors = Array.isArray(perms.cors) ? perms.cors : [];
     const apis = Array.isArray(perms.apis) ? perms.apis : [];
-    const companion = Array.isArray(perms.companion) ? perms.companion : [];
-    const weapi = Array.isArray(perms.weapi) ? perms.weapi : [];
     const corsText = cors.includes('*') ? 'CORS *' : cors.length ? `CORS ${cors.length}` : 'CORS 无';
     const apiText = apis.includes('*') ? 'API *' : apis.length ? `API ${apis.length}` : 'API 无';
-    const extra = [
-      companion.length ? `companion ${companion.includes('*') ? '*' : companion.length}` : '',
-      weapi.length ? `WE ${weapi.includes('*') ? '*' : weapi.length}` : '',
-    ].filter(Boolean).join(' · ');
     return `<div class="plugin-card-perms risk-${esc(risk)}">
       <span class="plugin-risk">${esc(PluginSecurity ? PluginSecurity.riskLabel(risk) : risk)}</span>
-      <span>${esc(corsText)} · ${esc(apiText)}${extra ? ` · ${esc(extra)}` : ''}</span>
+      <span>${esc(corsText)} · ${esc(apiText)}</span>
     </div>`;
   }
 
@@ -8526,12 +8330,38 @@
         <p>${esc(p.description)}</p>
         <div class="plugin-tags">${pluginTags(p).map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>
         ${pluginPermissionChips(p)}
-        <div class="plugin-card-meta"><span>${esc(p.author || 'wallpaper_mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
+        <div class="plugin-card-meta"><span>${esc(p.author || 'Mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
         <div class="plugin-actions">
           <button class="btn tiny" ${available ? `${action}="${index}"` : 'disabled'} type="button">${label}</button>
           ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
         </div>
       </div>`;
+  }
+
+  function openPluginPublishDialog() {
+    const snippet = JSON.stringify({ source: 'repo', repo: 'your-name/your-plugin' }, null, 2);
+    $('#modalTitle').textContent = '发布第三方插件';
+    $('#modalBody').innerHTML = `
+      <div class="plugin-publish">
+        <p class="css-hint">第三方插件独立成仓库，主仓库只登记 <code>source: repo</code>。发新版本只需在插件仓库打 tag，不用再次提 PR。</p>
+        <ol class="plugin-publish-steps">
+          <li><b>复制模板</b><span>用 Plugin-Template 的 Use this template 建公开仓库。</span></li>
+          <li><b>改 manifest</b><span>填写 id、name、version、author、entry；桌面分支不再声明旧版权限字段。</span></li>
+          <li><b>本地检查</b><span><code>npm run check</code>、<code>npm run security:scan</code>、<code>npm test</code>。</span></li>
+          <li><b>打 tag</b><span><code>git tag v0.1.0 &amp;&amp; git push --tags</code>。</span></li>
+          <li><b>生成条目</b><span><code>npm run registry:entry</code>，把输出加到 <code>static/plugins/plugins.json</code>。</span></li>
+          <li><b>提 PR</b><span>只改 plugins.json，CI 会解析 tag、跑安全扫描和契约测试。</span></li>
+        </ol>
+        <pre class="plugin-publish-code" id="pluginPublishCode">${esc(snippet)}</pre>
+        <div class="plugin-publish-actions">
+          <button class="btn tiny" type="button" data-plugin-copy-entry>复制注册表条目</button>
+          <button class="btn tiny ghost" type="button" data-plugin-open-template>打开插件模板</button>
+          <button class="btn tiny ghost" type="button" data-plugin-open-spec>打开发布规范</button>
+        </div>
+        <p class="css-hint">审核通过后，用户下次打开插件页即可看到；已安装插件更新时会重新展示权限变化。</p>
+      </div>`;
+    $('#modalOk').style.display = 'none';
+    showModal();
   }
 
   async function renderPluginCatalogInner() {
@@ -8602,6 +8432,7 @@
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
           <a href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>
+          <button class="plugin-publish-link" type="button" data-plugin-publish>发布插件</button>
         </span>
       </div>
       ${groups.length ? groups.map(({ tag, items }) => `
@@ -9550,7 +9381,7 @@
     } catch (err) {
       pickers.forEach((picker) => {
         const list = picker.querySelector('[data-shortcut-list]');
-        if (list) list.innerHTML = `<p class="css-hint">读取失败：${esc(err.message || 'companion 没有响应')}</p>`;
+        if (list) list.innerHTML = `<p class="css-hint">读取失败：${esc(err.message || 'Native Host 没有响应')}</p>`;
       });
     }
   }
@@ -9970,6 +9801,7 @@
         }
         const retryBtn = e.target.closest('[data-plugin-retry]');
         if (retryBtn) { void renderPluginCatalog(); return; }
+        if (e.target.closest('[data-plugin-publish]')) { openPluginPublishDialog(); return; }
         const btn = e.target.closest('[data-add-plugin]');
         if (btn) { installPlugin(Number(btn.dataset.addPlugin)); return; }
         const updateBtn = e.target.closest('[data-update-plugin]');
@@ -10376,6 +10208,20 @@
       applyShortcutPickerView(picker);
     });
     $('#modalBody').addEventListener('click', (e) => {
+      const copyEntry = e.target.closest('[data-plugin-copy-entry]');
+      if (copyEntry) {
+        const text = $('#pluginPublishCode')?.textContent || '';
+        copyText(text, '注册表条目已复制').catch((err) => toast(err.message || '复制失败', 'err'));
+        return;
+      }
+      if (e.target.closest('[data-plugin-open-template]')) {
+        openExternalViaCompanion('https://github.com/Heartestrella/Plugin-Template').catch(() => {});
+        return;
+      }
+      if (e.target.closest('[data-plugin-open-spec]')) {
+        openExternalViaCompanion('https://github.com/Heartestrella/Wallpaper-mypage/blob/feat/desktop-standalone/docs/PLUGIN-PUBLISHING.md').catch(() => {});
+        return;
+      }
       const ncmBtn = e.target.closest('[data-ncm-login]');
       if (ncmBtn) { startNcmLogin(ncmBtn); return; }
       const detectBtn = e.target.closest('[data-ncm-detect]');
@@ -10488,5 +10334,3 @@
     boot();
   }
 })();
-
-

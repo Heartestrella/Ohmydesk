@@ -220,8 +220,6 @@
     if (manifest.cors.length) bits.push(`CORS：${manifest.cors.includes('*') ? '任意域（*）' : manifest.cors.join('、')}`);
     else bits.push('CORS：不联网');
     if (manifest.apis.length) bits.push(`API：${manifest.apis.join('、')}`);
-    if (manifest.companion.length) bits.push(`companion：${manifest.companion.join('、')}`);
-    if (manifest.weapi.length) bits.push(`WE API：${manifest.weapi.join('、')}`);
     return bits.join('；');
   }
 
@@ -232,12 +230,6 @@
     }
     if (manifest.apis.includes('*')) {
       warnings.push('apis 声明为 *：插件可调用全部宿主 API，包括存储和外部打开能力。');
-    }
-    if (manifest.companion.includes('*')) {
-      warnings.push('companion 声明为 *：插件可调用全部本机接口，包括打开链接、剪贴板和格式转换。');
-    }
-    if (manifest.weapi.includes('*')) {
-      warnings.push('weapi 声明为 *：插件可读取全部 Wallpaper Engine 运行时数据。');
     }
     if (manifest.allowLocalNetwork) {
       warnings.push('允许访问 localhost / 局域网：插件可能探测本机服务。');

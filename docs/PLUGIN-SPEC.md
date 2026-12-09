@@ -1,6 +1,8 @@
-# 插件协议 · manifest 与安全边界（0.5.0）
+# 插件协议 · manifest 与安全边界（0.7.6-desktop）
 
-插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。0.5.0 起，插件必须同时提供：
+> 桌面独立分支：不再依赖 Wallpaper Engine。新插件不需要声明 `weapi`，也不应该把 companion 当作外部进程；manifest 里的 `companion` 字段仅作为旧插件兼容名保留，实际由同一个 C# 进程内的 Native Host 提供。新发布流程见 [`PLUGIN-PUBLISHING.md`](PLUGIN-PUBLISHING.md)。
+
+插件是**同源 ES module**，默认在 `static/js/plugin-worker.js` 的 Web Worker 中执行。插件必须同时提供：
 
 - `<id>.js`：默认导出 `run(ctx)`；
 - `<id>.manifest.json`：声明 CORS 域、宿主 API、companion 接口和 Wallpaper Engine API 权限。
@@ -15,14 +17,12 @@
   "id": "github",
   "name": "GitHub 仓库",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "Mypage",
   "description": "读取 GitHub 公共 API",
   "tags": ["数据与行情", "GitHub"],
   "entry": "./plugins/github.js",
   "cors": ["https://api.github.com"],
   "apis": ["http"],
-  "companion": [],
-  "weapi": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"
@@ -31,9 +31,8 @@
 
 - `tags`：插件标签，字符串数组，最多 8 个；第一个标签决定安装页的主分区，其余标签用于筛选和展示。每个标签 1–16 个字符，允许中文、字母、数字、空格和 `._+#-`。
 - `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
-- `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用 `companion: ['media']`。
-- `companion`：允许的 companion 接口，例如 `sysinfo`、`lyrics`、`wallpapers`、`convert`。其中 `http` 用于标准 `fetchJson` / `fetchText` 的带 Cookie 代理，需同时声明目标 `cors`。`"*"` 为高危。
-- `weapi`：允许读取的 Wallpaper Engine 数据，当前支持 `host`、`props`、`fps`、`paused`、`media`、`audio`、`isWallpaper`、`*`。
+- `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用宿主媒体接口。
+- `companion` / `weapi`：旧版 manifest 兼容字段，桌面独立分支不再要求；新插件不要声明。宿主能力统一由 C# Native Host 提供。
 - `settings` / `settingsHtml`：插件设置面板的声明。首页不再为了读设置而 import 插件代码。
 - `risk`：构建时由权限计算，安装器也会重新计算；不要手写 `low` 规避检查。
 
@@ -42,8 +41,8 @@
 ```text
 CORS 拒绝：manifest.cors 未声明 https://example.com
 插件未在 manifest 声明 API：storage
-插件未在 manifest 声明 companion：sysinfo
-插件未在 manifest 声明 WE API：fps
+插件未在 manifest 声明宿主接口：sysinfo
+插件未在 manifest 声明旧版接口：fps
 ```
 
 ## 统一宿主 API

@@ -1,5 +1,7 @@
 # 插件注册表（plugins.json）
 
+> 桌面独立分支：注册表格式不变，但不再接受 weapi 权限；第三方发布请直接看 [PLUGIN-PUBLISHING.md](PLUGIN-PUBLISHING.md)。
+
 第三方插件不再托管在主仓库，各自独立成仓库；主仓库只维护一份注册表：
 
 ```
@@ -28,9 +30,9 @@ Copilot review 把关，客户端在更新时展示权限变化。这个取舍�
 ```json
 {
   "schema": 2,
-  "name": "wallpaper_mypage 插件注册表",
+  "name": "Mypage Desktop 插件注册表",
   "updated": "2026-12-06",
-  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
+  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/feat/desktop-standalone/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
       "id": "github",
@@ -39,7 +41,7 @@ Copilot review 把关，客户端在更新时展示权限变化。这个取舍�
       "manifest": "./plugins/github.manifest.json",
       "name": "GitHub",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": { "cors": [], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },

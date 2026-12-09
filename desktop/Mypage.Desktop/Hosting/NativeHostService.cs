@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,13 +22,12 @@ using Mypage.Desktop.Native.Plugins;
 namespace Mypage.Desktop.Hosting;
 
 /// <summary>
-/// 内嵌的本机能力服务。它不是原来的 Go companion 进程：
-/// 它和桌面覆盖层在同一个 C# 进程里，只监听 loopback，供同源的 WebView2 页面调用。
+/// 内嵌的本机能力服务。它在桌面宿主自己的进程内运行，不监听任何端口：
+/// WebView2 通过 host object 直接调用，WebResourceRequested 只负责二进制资源。
 /// </summary>
 public sealed class NativeHostService : IDisposable
 {
     public const string Version = "0.7.6-desktop";
-    public const int DefaultPort = 17399;
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -39,17 +38,18 @@ public sealed class NativeHostService : IDisposable
 
     private readonly ShortcutService _shortcuts = new();
     private readonly MediaStatusService _media = new();
-    private readonly WallpaperLibrary _wallpapers = new();
-    private readonly ConvertService _convert = new();
-    private readonly ArknightsService _arknights = new();
+    private WallpaperLibrary _wallpapers = new();
+    private ConvertService _convert = new();
+    private ArknightsService _arknights = new();
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
     private WallpaperSettingsService? _settings;
     private WebApplication? _app;
+    private HttpClient? _client;
 
     public string Token { get; private set; } = "";
-    public int Port { get; private set; } = DefaultPort;
-    public string BaseUrl => $"http://127.0.0.1:{Port}/";
+    /// <summary>页面通过 WebView2 虚拟主机加载，不再占用 localhost 端口。</summary>
+    public string BaseUrl => "https://mypage.local/";
     public string StaticRoot { get; private set; } = "";
 
     /// <summary>桌面注入的调试钩子：由 App 在窗口建好后接上，HTTP 线程里调用会自动切回 UI 线程。</summary>
@@ -62,30 +62,15 @@ public sealed class NativeHostService : IDisposable
         StaticRoot = ResolveStaticRoot();
         Token = LoadOrCreateToken();
 
-        Exception? lastError = null;
-        for (var port = DefaultPort; port < DefaultPort + 32; port++)
-        {
-            try
-            {
-                Port = port;
-                _app = BuildApplication(port, StaticRoot);
-                await _app.StartAsync(cancellationToken);
-                _media.Start();
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException)
-            {
-                lastError = ex;
-                _app?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                _app = null;
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"无法在 127.0.0.1:{DefaultPort}-{DefaultPort + 31} 启动内嵌服务。", lastError);
+        // TestServer 在进程内路由请求，不监听任何端口。页面通过 WebView2
+        // 的虚拟主机加载静态资源，API 则由 host object 直接投递到这里。
+        _app = BuildApplication(StaticRoot);
+        await _app.StartAsync(cancellationToken);
+        _client = _app.GetTestClient();
+        _media.Start();
     }
 
-    private WebApplication BuildApplication(int port, string staticRoot)
+    private WebApplication BuildApplication(string staticRoot)
     {
         var dataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -104,11 +89,7 @@ public sealed class NativeHostService : IDisposable
 
         builder.Logging.ClearProviders();
         builder.Logging.AddDebug();
-        builder.WebHost.UseKestrel(options =>
-        {
-            options.AddServerHeader = false;
-            options.ListenLocalhost(port);
-        });
+        builder.WebHost.UseTestServer();
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -246,6 +227,23 @@ public sealed class NativeHostService : IDisposable
         {
             var text = ClipboardReader.ReadText();
             return Results.Json(new { ok = true, text }, Json);
+        });
+        app.MapPost("/clipboard", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            var body = await reader.ReadToEndAsync();
+            var text = body;
+            try
+            {
+                var node = JsonNode.Parse(body);
+                if (node?["text"] is JsonNode value) text = value.GetValue<string>();
+            }
+            catch (JsonException)
+            {
+                // 兼容直接发 text/plain 的调用方。
+            }
+            ClipboardWriter.SetText(text);
+            return Results.Json(new { ok = true }, Json);
         });
 
         app.MapGet("/shortcuts", (HttpRequest request) =>
@@ -646,9 +644,6 @@ public sealed class NativeHostService : IDisposable
 
     private void MapWallpaperEndpoints(WebApplication app)
     {
-        string AssetUrl(string endpoint, string id) =>
-            $"{BaseUrl}{endpoint}?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(id)}";
-
         app.MapGet("/wallpapers", (HttpContext context) =>
         {
             var refresh = context.Request.Query["refresh"].ToString() == "1";
@@ -1016,20 +1011,122 @@ public sealed class NativeHostService : IDisposable
         }
     }
 
-    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false, bool weBackdrop = false)
+    /// <summary>
+    /// WebView2 host object 的唯一入口：请求直接在进程内交给 TestServer，
+    /// 不经过 socket、localhost 端口或浏览器网络栈。
+    /// </summary>
+    public string Request(string method, string path, string? body, string? headersJson)
+    {
+        // COM host object 的调用线程可能是 WPF 的 STA 调度线程。TestServer 的
+        // 请求管道会 await，同步等待时不要占用 UI 线程，否则会互相等死。
+        return Task.Run(() => RequestCore(method, path, body, headersJson))
+            .GetAwaiter().GetResult();
+    }
+
+    private string RequestCore(string method, string path, string? body, string? headersJson)
+    {
+        try
+        {
+            var client = _client ?? throw new InvalidOperationException("host service not started");
+            var target = path;
+            if (Uri.TryCreate(path, UriKind.Absolute, out var absolute)) target = absolute.PathAndQuery;
+
+            using var request = new HttpRequestMessage(new HttpMethod(
+                string.IsNullOrWhiteSpace(method) ? "GET" : method.Trim().ToUpperInvariant()), target);
+
+            if (!string.IsNullOrWhiteSpace(headersJson))
+            {
+                try
+                {
+                    var headers = JsonSerializer.Deserialize<Dictionary<string, string>>(headersJson, Json);
+                    foreach (var (key, value) in headers ?? new Dictionary<string, string>())
+                    {
+                        if (string.Equals(key, "content-type", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!request.Headers.TryAddWithoutValidation(key, value))
+                            request.Content?.Headers.TryAddWithoutValidation(key, value);
+                    }
+                }
+                catch
+                {
+                    // 忽略格式错误的可选请求头；token 仍由下面强制补齐。
+                }
+            }
+
+            if (!string.IsNullOrEmpty(body))
+                request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+            request.Headers.TryAddWithoutValidation("X-Mypage-Token", Token);
+
+            using var response = client.SendAsync(request, HttpCompletionOption.ResponseContentRead)
+                .GetAwaiter().GetResult();
+            var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
+            return JsonSerializer.Serialize(new
+            {
+                status = (int)response.StatusCode,
+                body = text,
+                contentType
+            }, Json);
+        }
+        catch (Exception ex)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = 502,
+                body = JsonSerializer.Serialize(new { error = ex.Message }, Json),
+                contentType = "application/json"
+            }, Json);
+        }
+    }
+
+    /// <summary>二进制资源（封面、图标、媒体文件）的内部读取，不经过端口。</summary>
+    public (byte[] Body, string ContentType, int Status) RequestBytes(
+        string method, string path, byte[]? body, string? contentType)
+    {
+        return Task.Run(() => RequestBytesCore(method, path, body, contentType))
+            .GetAwaiter().GetResult();
+    }
+
+    private (byte[] Body, string ContentType, int Status) RequestBytesCore(
+        string method, string path, byte[]? body, string? contentType)
+    {
+        var client = _client ?? throw new InvalidOperationException("host service not started");
+        var target = path;
+        if (Uri.TryCreate(path, UriKind.Absolute, out var absolute)) target = absolute.PathAndQuery;
+
+        using var request = new HttpRequestMessage(new HttpMethod(
+            string.IsNullOrWhiteSpace(method) ? "GET" : method.Trim().ToUpperInvariant()), target);
+        request.Headers.TryAddWithoutValidation("X-Mypage-Token", Token);
+
+        if (body is { Length: > 0 })
+        {
+            var content = new ByteArrayContent(body);
+            if (!string.IsNullOrWhiteSpace(contentType))
+                content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+            request.Content = content;
+        }
+
+        using var response = client.SendAsync(request, HttpCompletionOption.ResponseContentRead)
+            .GetAwaiter().GetResult();
+        var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+        var type = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+        return (bytes, type, (int)response.StatusCode);
+    }
+
+    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false, bool transparent = false)
     {
         var config = new
         {
             embedded = true,
             native = true,
+            standalone = true,
             desktopOverlay,
             // 真注入（Progman 子窗口）时窗口在图标层下面，点击会先被 DefView 接走；
             // 页面要持续上报交互区域，热区窗口才能把鼠标转发进来。
             hitTest,
-            // 真注入时页面不加载任何背景媒体，壁纸由下层 Wallpaper Engine 提供。
-            weBackdrop,
-            companionUrl = BaseUrl,
-            token = Token,
+            // 桌面层只画组件，背景透出真正的桌面壁纸；控制面板不渲染壁纸。
+            transparent,
             version = Version
         };
         var script = $"window.__MYPAGE_NATIVE__ = {JsonSerializer.Serialize(config, Json)};";
@@ -1037,11 +1134,9 @@ public sealed class NativeHostService : IDisposable
         script += """
             ;(function(){
               if (window.__mypageLogHooked) return; window.__mypageLogHooked = true;
-              var base = window.__MYPAGE_NATIVE__.companionUrl;
-              var token = window.__MYPAGE_NATIVE__.token;
               function send(kind, text){
                 try{
-                  fetch(base + 'client-log?token=' + encodeURIComponent(token), {
+                  fetch('/client-log', {
                     method:'POST', headers:{'Content-Type':'text/plain'},
                     body: '[' + kind + '] ' + text
                   });
@@ -1062,45 +1157,26 @@ public sealed class NativeHostService : IDisposable
               };
             })();
             """;
-        return script + (weBackdrop ? BuildWeBackdropScript() : "");
+        return script + (transparent ? BuildTransparentBackdropScript() : "");
     }
 
     /// <summary>
-    /// 真注入桌面时背景交给 Wallpaper Engine（或 Windows 壁纸）自己渲染，
-    /// 页面只保留 UI：html/body 透明、隐藏 .page-bg，并阻止页面里的背景视频播放，
-    /// 否则 WebView2 会在 UI 下面再解码一份 webm（双份 GPU/CPU，还会盖住 WE 层）。
-    /// 只在 ProgmanChild + Wallpaper 模式注入，浮窗/覆盖层模式仍有自己的不透明背景。
+    /// 桌面层不画任何页面背景，让真正的 Windows 壁纸透出来；控制面板不调用这段。
     /// </summary>
-    private static string BuildWeBackdropScript() => """
+    private static string BuildTransparentBackdropScript() => """
         ;(function(){
-          // 桌面宿主首次接管背景时，把“全局组件不透明度”默认压到 45%；
-          // 只做一次，之后用户在设置里改成多少就保留多少。
-          try {
-            var key = 'wallpaper_mypage-config-v1';
-            if (localStorage.getItem('mypage-desktop-opacity-45') !== '1') {
-              var cfg = JSON.parse(localStorage.getItem(key) || '{}');
-              if (!cfg || typeof cfg !== 'object') cfg = {};
-              cfg.componentOpacity = 0.45;
-              localStorage.setItem(key, JSON.stringify(cfg));
-              localStorage.setItem('mypage-desktop-opacity-45', '1');
-            }
-          } catch (_) { }
-
           var css = [
             'html, body { background: transparent !important; }',
-            'html.we-wallpaper, html.we-wallpaper body { background: transparent !important; }',
             'html body::before { display: none !important; }',
-            // 背景层完全透明：连 .page-bg 的底色和 scrim 都不画，
-            // 整块桌面只剩悬浮组件，壁纸由下层 Wallpaper Engine 提供。
             '.page-bg { display: none !important; }',
             '.app, .workspace, .main { background: transparent !important; }'
           ].join('\n');
           function apply() {
             if (!document.head) return;
-            var style = document.getElementById('mypage-we-backdrop');
+            var style = document.getElementById('mypage-desktop-transparent');
             if (!style) {
               style = document.createElement('style');
-              style.id = 'mypage-we-backdrop';
+              style.id = 'mypage-desktop-transparent';
               document.head.appendChild(style);
             }
             style.textContent = css;
@@ -1108,8 +1184,8 @@ public sealed class NativeHostService : IDisposable
           if (document.head) apply();
           else document.addEventListener('DOMContentLoaded', apply);
 
-          // 页面 applyBackground() 之后还会尝试 play()；捕获阶段直接按停，
-          // 不改页面配置，之后用户切回 WE 里跑时行为不变。
+          // 页面 applyBackground() 之后仍可能尝试 play()；桌面层直接按停，
+          // 不改用户配置，也不会在 UI 下面多解码一份视频。
           document.addEventListener('play', function (event) {
             var video = event.target;
             if (video && video.id === 'pageBgVideo') {
@@ -1169,6 +1245,8 @@ public sealed class NativeHostService : IDisposable
     public void Dispose()
     {
         _media.Dispose();
+        _client?.Dispose();
+        _client = null;
         if (_app is null) return;
         try
         {

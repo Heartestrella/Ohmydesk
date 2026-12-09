@@ -283,6 +283,19 @@ internal static class DesktopHost
     /// <summary>桌面根窗口 Progman。25H2 起 DefView 直接挂在它下面，热区也挂这里。</summary>
     public static IntPtr FindProgman() => Win32.FindWindow("Progman", null);
 
+    /// <summary>当前桌面图标层（SHELLDLL_DefView）；空白区域左键要转发给它。</summary>
+    public static IntPtr FindDefView()
+    {
+        var progman = FindProgman();
+        var direct = Win32.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (direct != IntPtr.Zero) return direct;
+
+        var iconHost = FindIconHost();
+        return iconHost == IntPtr.Zero
+            ? IntPtr.Zero
+            : Win32.FindWindowEx(iconHost, IntPtr.Zero, "SHELLDLL_DefView", null);
+    }
+
     /// <summary>
     /// 装桌面图标的那个 WorkerW（SHELLDLL_DefView 的父窗口）。
     /// 想压在图标上面、又不想浮在普通窗口之上，就得把热区挂到它下面。

@@ -25,8 +25,9 @@ public partial class ControlPanelWindow : Window
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(false));
-            View.Source = new Uri(_host.BaseUrl);
+            await WebViewHostSetup.PrepareAsync(core, _host);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(false, transparent: false));
+            View.Source = new Uri(WebViewHostSetup.IndexUrl);
         }
         catch (Exception ex)
         {

@@ -89,7 +89,7 @@ export default {
         view: 'list',
         layout: 'grid',
         items: [],
-        hint: launchError || `companion 未连接：${err && err.message ? err.message : '请先启动壁纸助手'}`,
+        hint: launchError || `Native Host 未连接：${err && err.message ? err.message : '请先启动 Mypage Desktop'}`,
         latencyMs: Math.round(performance.now() - started),
         updatedAt: Math.floor(Date.now() / 1000),
       };
@@ -134,7 +134,7 @@ export default {
           ? ''
           : selection
             ? '当前组件没有可显示的桌面图标；请在组件设置里重新勾选'
-            : '没有找到桌面快捷方式；请确认 companion 正在 Windows 桌面运行',
+            : '没有找到桌面快捷方式；请确认 Mypage Desktop 正在运行',
       latencyMs: Math.round(performance.now() - started),
       updatedAt: Math.floor(Date.now() / 1000),
     };

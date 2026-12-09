@@ -147,6 +147,9 @@ if (manifest) {
   for (const key of ['cors', 'apis', 'companion', 'weapi']) {
     if (manifest[key] != null && !Array.isArray(manifest[key])) fail(`manifest.${key} 必须是数组`);
   }
+  if ((manifest.weapi || []).length) {
+    fail('桌面独立分支不接受 weapi；请改用 C# Native Host 提供的 apis 能力');
+  }
   const computedRisk = riskOf(manifest);
   if (manifest.risk && manifest.risk !== computedRisk) {
     warn(`manifest.risk=${manifest.risk}，按运行时规则计算为 ${computedRisk}`);

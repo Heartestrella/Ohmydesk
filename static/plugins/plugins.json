@@ -1,8 +1,8 @@
 {
   "schema": 2,
-  "name": "wallpaper_mypage 插件注册表",
-  "updated": "2026-12-06",
-  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/main/docs/PLUGIN-REGISTRY.md",
+  "name": "Mypage Desktop 插件注册表",
+  "updated": "2026-12-09",
+  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/feat/desktop-standalone/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
       "id": "arknights",
@@ -10,11 +10,11 @@
       "entry": "./plugins/arknights.js",
       "manifest": "./plugins/arknights.manifest.json",
       "name": "明日方舟",
-      "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；companion 自动换票",
+      "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；宿主自动换票",
       "icon": "◈",
       "size": "medium",
       "version": "1.3.1",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -50,7 +50,7 @@
       "icon": "⌥",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -79,7 +79,7 @@
       "icon": "☾",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -104,7 +104,7 @@
       "icon": "♫",
       "size": "large",
       "version": "1.1.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -141,7 +141,7 @@
       "icon": "▶",
       "size": "large",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -172,7 +172,7 @@
       "icon": "↯",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -205,7 +205,7 @@
       "icon": "∿",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -230,7 +230,7 @@
       "icon": "▤",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -257,7 +257,7 @@
       "icon": "¤",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -292,7 +292,7 @@
       "icon": "₿",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -326,7 +326,7 @@
       "icon": "Y",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -360,7 +360,7 @@
       "icon": "◉",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -392,7 +392,7 @@
       "icon": "◫",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -426,7 +426,7 @@
       "icon": "◷",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -455,7 +455,7 @@
       "icon": "⌘",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -484,7 +484,7 @@
       "icon": "◎",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -517,7 +517,7 @@
       "icon": "“",
       "size": "small",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -550,7 +550,7 @@
       "icon": "↗",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -584,7 +584,7 @@
       "icon": "◔",
       "size": "small",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -616,7 +616,7 @@
       "icon": "▤",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -650,7 +650,7 @@
       "icon": "⌘",
       "size": "small",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -680,7 +680,7 @@
       "icon": "{ }",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -709,7 +709,7 @@
       "icon": "◌",
       "size": "small",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -737,7 +737,7 @@
       "icon": "clock",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -767,7 +767,7 @@
       "icon": "code",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -797,7 +797,7 @@
       "icon": "theme",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -826,7 +826,7 @@
       "icon": "↗",
       "size": "large",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -863,11 +863,11 @@
       "entry": "./plugins/converter.js",
       "manifest": "./plugins/converter.manifest.json",
       "name": "格式转换",
-      "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 companion 调 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
+      "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
       "icon": "⇄",
       "size": "large",
       "version": "1.1.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -900,7 +900,7 @@
       "icon": "▦",
       "size": "large",
       "version": "1.3.1",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -924,11 +924,11 @@
       "entry": "./plugins/lyrics.js",
       "manifest": "./plugins/lyrics.manifest.json",
       "name": "歌词",
-      "description": "本地 LRC / companion 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+      "description": "本地 LRC / 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
       "icon": "♪",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {
@@ -960,7 +960,7 @@
       "icon": "▣",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "Mypage",
       "official": true,
       "engine": "js",
       "permissions": {

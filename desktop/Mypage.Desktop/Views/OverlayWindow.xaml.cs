@@ -32,73 +32,6 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     private bool _canarySeen;
     private int _canaryMisses;
 
-    /// <summary>
-    /// 非分层窗口不能靠"透出后面的系统壁纸"，所以把系统壁纸图自己铺上来。
-    /// 这样窗口可以不透明、走正常的 DWM 合成，画面不会冻在某一帧。
-    /// </summary>
-    private string BuildBackdropScript()
-    {
-        var wallpaper = ReadWallpaperPath();
-        var url = "";
-        if (!string.IsNullOrEmpty(wallpaper))
-        {
-            url = $"{_host.BaseUrl}media-file?token={Uri.EscapeDataString(_host.Token)}&path={Uri.EscapeDataString(wallpaper)}";
-        }
-
-        var css = url.Length > 0
-            ? $"html,body{{background:transparent url('{url}') center center / cover no-repeat fixed !important;}}"
-            : "html,body{background:radial-gradient(circle at 30% 20%, #14264a 0%, #081326 70%) !important;}";
-
-        return $$"""
-            (function () {
-              var css = {{System.Text.Json.JsonSerializer.Serialize(css)}};
-              var url = {{System.Text.Json.JsonSerializer.Serialize(url)}};
-              function apply() {
-                // 页面自己的样式表可能也用 !important，所以这里走内联 !important，
-                // 并且 html/body 都铺，避免 body 高度不足时露出黑底。
-                if (!document.head) return;
-                if (!document.getElementById('__mypage_backdrop')) {
-                  var style = document.createElement('style');
-                  style.id = '__mypage_backdrop';
-                  style.textContent = css;
-                  document.head.appendChild(style);
-                }
-                [document.documentElement, document.body].forEach(function (el) {
-                  if (!el) return;
-                  if (url) {
-                    el.style.setProperty('background-image', 'url("' + url + '")', 'important');
-                    el.style.setProperty('background-size', 'cover', 'important');
-                    el.style.setProperty('background-position', 'center center', 'important');
-                    el.style.setProperty('background-repeat', 'no-repeat', 'important');
-                    el.style.setProperty('background-attachment', 'fixed', 'important');
-                  } else {
-                    el.style.setProperty('background', 'radial-gradient(circle at 30% 20%, #14264a 0%, #081326 70%)', 'important');
-                  }
-                });
-              }
-              if (document.head) apply();
-              else document.addEventListener('DOMContentLoaded', apply);
-              window.addEventListener('load', apply);
-              setTimeout(apply, 800);
-              setTimeout(apply, 3000);
-            })();
-            """;
-    }
-
-    private static string? ReadWallpaperPath()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
-            var path = key?.GetValue("Wallpaper") as string;
-            return !string.IsNullOrWhiteSpace(path) && File.Exists(path) ? path : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private const string CanaryScript = """
         (function () {
           function add() {
@@ -203,12 +136,11 @@ public partial class OverlayWindow : Window, IDesktopOverlay
             core.Settings.IsSwipeNavigationEnabled = false;
             core.WebMessageReceived += OnWebMessageReceived;
 
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(true));
+            await WebViewHostSetup.PrepareAsync(core, _host);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                _host.BuildBootstrapScript(true, transparent: AllowsTransparency));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(CanaryScript);
-            // 透明分层窗口直接透出系统壁纸；只有非透明兜底模式才需要自己铺背景图。
-            if (!AllowsTransparency)
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildBackdropScript());
-            View.Source = new Uri(_host.BaseUrl + "?desktop=1");
+            View.Source = new Uri(WebViewHostSetup.DesktopUrl());
             _webViewReady = true;
 
             // 我们自己把鼠标事件喂给 WebView2（见 ForwardMouse），前提是能拿到它的合成控制器。
