@@ -27,7 +27,7 @@ namespace Mypage.Desktop.Hosting;
 /// </summary>
 public sealed class NativeHostService : IDisposable
 {
-    public const string Version = "0.7.5-desktop";
+    public const string Version = "0.7.6-desktop";
     public const int DefaultPort = 17399;
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

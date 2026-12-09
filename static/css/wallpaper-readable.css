@@ -1,35 +1,31 @@
 /*
  * 透明壁纸模式的可读性补丁。
  *
- * 背景是任意壁纸时，45% 的白玻璃在浅色/高对比壁纸上会把文字淹没。
- * 这里不把卡片做成不透明，而是：
- *   1. 玻璃统一成深色，并在用户透明度之上再压一层很薄的暗色；
- *   2. 文字改为不透明白色，只保留单层柔和阴影；
- *   3. 页头/时钟给一块局部渐变底板。
- * 不再使用 8 方向硬阴影或逐字描边，避免字体看起来像“每个字都有黑底”。
+ * 不再给文字加任何描边/阴影（那会让每个字都像带一块黑色底板）。
+ * 对比度改由低透明度磨砂玻璃承担：卡片、侧栏、搜索框各自模糊背后的壁纸，
+ * 文字保持纯白，壁纸仍然能透出来。
  */
 
-/* 组件卡片：深色玻璃 + 白字。 */
+/* 组件卡片：磨砂玻璃 + 白字，无字符级阴影。 */
 html.we-wallpaper .grid .card {
   --color-foreground: #fff;
   --color-foreground-subtle: rgba(255, 255, 255, 0.94);
   --color-foreground-subtlest: rgba(255, 255, 255, 0.86);
   color: var(--color-foreground);
-  background-color: color-mix(in srgb, #0c0c0c var(--ui-card-pct, 45%), transparent) !important;
-  /* 亮壁纸兜底：在用户透明度之上再压约 24% 暗色，等效约 58%，仍保留透光。 */
-  background-image: linear-gradient(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.24)) !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
+  background-color: color-mix(in srgb, #0a0a0a var(--ui-card-pct, 42%), transparent) !important;
+  background-image: none !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
 }
 
 html.we-wallpaper .grid .card .card-title {
   color: #fff !important;
   font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
 }
 
-/* 侧栏/标题栏/状态栏/播放条也浮在壁纸上，统一深色玻璃。 */
+/* 侧栏/标题栏/状态栏/播放条：同样的磨砂玻璃，不再加字边。 */
 html.we-wallpaper .rail,
 html.we-wallpaper .titlebar,
 html.we-wallpaper .statusbar,
@@ -39,12 +35,12 @@ html.we-wallpaper .we-nowplaying {
   --color-foreground-subtle: rgba(255, 255, 255, 0.94);
   --color-foreground-subtlest: rgba(255, 255, 255, 0.86);
   color: var(--color-foreground);
-  background: rgba(12, 12, 12, 0.58) !important;
+  background: rgba(10, 10, 10, 0.42) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(16px) saturate(1.05);
+  -webkit-backdrop-filter: blur(16px) saturate(1.05);
 }
 
-/* 侧栏的二级文字和图标按钮保持足够亮度。 */
 html.we-wallpaper .rail .rail-label,
 html.we-wallpaper .rail .rail-meta,
 html.we-wallpaper .rail .rail-kv,
@@ -52,7 +48,7 @@ html.we-wallpaper .rail .rail-foot {
   color: rgba(255, 255, 255, 0.88) !important;
 }
 
-/* 页头/时钟：局部渐变底板，不铺满整条顶栏。 */
+/* 页头/时钟：只留很轻的渐变磨砂，不再是一块实心黑底板。 */
 html.we-wallpaper .page-strip,
 html.we-wallpaper .hero {
   position: relative;
@@ -68,7 +64,9 @@ html.we-wallpaper .hero::before {
   top: -8px;
   pointer-events: none;
   border-radius: 18px;
-  background: linear-gradient(90deg, rgba(8, 8, 8, 0.55), rgba(8, 8, 8, 0.22) 65%, rgba(8, 8, 8, 0));
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.10) 65%, rgba(0, 0, 0, 0.01));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 html.we-wallpaper .page-strip::before { width: 430px; height: calc(100% + 16px); }
@@ -82,7 +80,6 @@ html.we-wallpaper .hero .clock-time,
 html.we-wallpaper .hero .clock-meta,
 html.we-wallpaper .hero .clock-sep {
   color: #fff !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 html.we-wallpaper .page-strip .page-kicker {
@@ -96,8 +93,10 @@ html.we-wallpaper .hero .clock-meta {
 
 /* 搜索框。 */
 html.we-wallpaper .search {
-  background: rgba(12, 12, 12, 0.60) !important;
+  background: rgba(10, 10, 10, 0.46) !important;
   border-color: rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(14px) saturate(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
 }
 
 html.we-wallpaper .search input {
@@ -105,13 +104,13 @@ html.we-wallpaper .search input {
 }
 
 html.we-wallpaper .search input::placeholder {
-  color: rgba(255, 255, 255, 0.78) !important;
+  color: rgba(255, 255, 255, 0.82) !important;
 }
 
 html.we-wallpaper .search-prefix,
 html.we-wallpaper .search .kbd,
 html.we-wallpaper .search-engine {
-  color: rgba(255, 255, 255, 0.82) !important;
+  color: rgba(255, 255, 255, 0.84) !important;
 }
 
 html.we-wallpaper .search .kbd {
@@ -126,13 +125,4 @@ html.we-wallpaper .search-engine option {
 
 html.we-wallpaper .search-go {
   color: #fff !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
-}
-
-/* 状态栏/播放条的次级信息保持足够对比，但不加逐字描边。 */
-html.we-wallpaper .statusbar,
-html.we-wallpaper .statusbar *,
-html.we-wallpaper .pd-bar,
-html.we-wallpaper .pd-bar * {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
