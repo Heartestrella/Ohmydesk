@@ -1,10 +1,12 @@
 /*
  * 透明壁纸模式的可读性补丁。
  *
- * 背景是任意壁纸时，45% 的白玻璃在浅色/高对比壁纸上会把文字淹没；
- * 这里不把卡片做成不透明，而是把玻璃统一成深色（仍然按用户设置的
- * --ui-card-pct 透明），文字改为不透明白色并加一层深色文字阴影。
- * 只作用于 html.we-wallpaper，普通页面/设置菜单保持原主题。
+ * 背景是任意壁纸时，45% 的白玻璃在浅色/高对比壁纸上会把文字淹没。
+ * 这里不把卡片做成不透明，而是：
+ *   1. 玻璃统一成深色，并在用户透明度之上再压一层很薄的暗色；
+ *   2. 文字改为不透明白色，只保留单层柔和阴影；
+ *   3. 页头/时钟给一块局部渐变底板。
+ * 不再使用 8 方向硬阴影或逐字描边，避免字体看起来像“每个字都有黑底”。
  */
 
 /* 组件卡片：深色玻璃 + 白字。 */
@@ -13,20 +15,21 @@ html.we-wallpaper .grid .card {
   --color-foreground-subtle: rgba(255, 255, 255, 0.94);
   --color-foreground-subtlest: rgba(255, 255, 255, 0.86);
   color: var(--color-foreground);
-  background-color: color-mix(in srgb, #121212 var(--ui-card-pct, 45%), transparent) !important;
+  background-color: color-mix(in srgb, #0c0c0c var(--ui-card-pct, 45%), transparent) !important;
+  /* 亮壁纸兜底：在用户透明度之上再压约 24% 暗色，等效约 58%，仍保留透光。 */
+  background-image: linear-gradient(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.24)) !important;
   border-color: rgba(255, 255, 255, 0.16) !important;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90), 0 0 10px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
 }
 
-/* 卡片标题是 12px 小字，单独再提亮/加粗一点。 */
 html.we-wallpaper .grid .card .card-title {
-  color: rgba(255, 255, 255, 0.96) !important;
+  color: #fff !important;
   font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
 }
 
-/* 侧栏/标题栏/状态栏/播放条也浮在壁纸上，统一给一层深色玻璃。 */
+/* 侧栏/标题栏/状态栏/播放条也浮在壁纸上，统一深色玻璃。 */
 html.we-wallpaper .rail,
 html.we-wallpaper .titlebar,
 html.we-wallpaper .statusbar,
@@ -36,20 +39,41 @@ html.we-wallpaper .we-nowplaying {
   --color-foreground-subtle: rgba(255, 255, 255, 0.94);
   --color-foreground-subtlest: rgba(255, 255, 255, 0.86);
   color: var(--color-foreground);
-  background-color: rgba(18, 18, 18, 0.45) !important;
+  background: rgba(12, 12, 12, 0.58) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90), 0 0 10px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
 }
 
-/* 侧栏的二级文字和图标按钮不要被阴影糊成一团。 */
+/* 侧栏的二级文字和图标按钮保持足够亮度。 */
 html.we-wallpaper .rail .rail-label,
 html.we-wallpaper .rail .rail-meta,
 html.we-wallpaper .rail .rail-kv,
 html.we-wallpaper .rail .rail-foot {
-  color: rgba(255, 255, 255, 0.86) !important;
+  color: rgba(255, 255, 255, 0.88) !important;
 }
 
-/* 页头/时钟/搜索框同样浮在壁纸上，不能继续用 light 主题的深色字。 */
+/* 页头/时钟：局部渐变底板，不铺满整条顶栏。 */
+html.we-wallpaper .page-strip,
+html.we-wallpaper .hero {
+  position: relative;
+  isolation: isolate;
+}
+
+html.we-wallpaper .page-strip::before,
+html.we-wallpaper .hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: -14px;
+  top: -8px;
+  pointer-events: none;
+  border-radius: 18px;
+  background: linear-gradient(90deg, rgba(8, 8, 8, 0.55), rgba(8, 8, 8, 0.22) 65%, rgba(8, 8, 8, 0));
+}
+
+html.we-wallpaper .page-strip::before { width: 430px; height: calc(100% + 16px); }
+html.we-wallpaper .hero::before { width: 340px; height: calc(100% + 16px); }
+
 html.we-wallpaper .page-strip .page-kicker,
 html.we-wallpaper .page-strip h1,
 html.we-wallpaper .page-strip .page-meta,
@@ -58,21 +82,21 @@ html.we-wallpaper .hero .clock-time,
 html.we-wallpaper .hero .clock-meta,
 html.we-wallpaper .hero .clock-sep {
   color: #fff !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90), 0 0 10px rgba(0, 0, 0, 0.65);
-}
-
-html.we-wallpaper .page-strip .page-kicker,
-html.we-wallpaper .page-strip .page-meta {
-  color: rgba(255, 255, 255, 0.92) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 html.we-wallpaper .page-strip .page-kicker {
-  color: #fff !important;
-  font-weight: 600;
+  font-weight: 700;
 }
 
+html.we-wallpaper .page-strip .page-meta,
+html.we-wallpaper .hero .clock-meta {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
+/* 搜索框。 */
 html.we-wallpaper .search {
-  background: rgba(18, 18, 18, 0.55) !important;
+  background: rgba(12, 12, 12, 0.60) !important;
   border-color: rgba(255, 255, 255, 0.18) !important;
 }
 
@@ -81,13 +105,13 @@ html.we-wallpaper .search input {
 }
 
 html.we-wallpaper .search input::placeholder {
-  color: rgba(255, 255, 255, 0.80) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
 }
 
 html.we-wallpaper .search-prefix,
 html.we-wallpaper .search .kbd,
 html.we-wallpaper .search-engine {
-  color: rgba(255, 255, 255, 0.78) !important;
+  color: rgba(255, 255, 255, 0.82) !important;
 }
 
 html.we-wallpaper .search .kbd {
@@ -102,38 +126,13 @@ html.we-wallpaper .search-engine option {
 
 html.we-wallpaper .search-go {
   color: #fff !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
 }
 
-/*
- * 纯白/高亮壁纸兜底：45% 的深色玻璃在白色背景上仍然只有约 55% 灰，
- * 12px 小字和页头会发虚。这里用 8 方向 1px 硬阴影给白字加一圈“描边”，
- * 不改变卡片透明度，也不给页面加底板；深色壁纸上只是让字更锐利。
- */
-html.we-wallpaper .grid .card *,
-html.we-wallpaper .rail *,
-html.we-wallpaper .statusbar *,
-html.we-wallpaper .page-strip *,
-html.we-wallpaper .hero *,
-html.we-wallpaper .search *,
-html.we-wallpaper .pd-bar *,
-html.we-wallpaper .we-nowplaying * {
-  text-shadow:
-    -1px -1px 0 rgba(0, 0, 0, 0.92),
-     0   -1px 0 rgba(0, 0, 0, 0.92),
-     1px -1px 0 rgba(0, 0, 0, 0.92),
-    -1px   0   0 rgba(0, 0, 0, 0.92),
-     1px   0   0 rgba(0, 0, 0, 0.92),
-    -1px  1px 0 rgba(0, 0, 0, 0.92),
-     0    1px 0 rgba(0, 0, 0, 0.92),
-     1px  1px 0 rgba(0, 0, 0, 0.92),
-     0 0 8px rgba(0, 0, 0, 0.62) !important;
-}
-
-/* 状态栏/播放条里的次级信息保持足够对比。 */
+/* 状态栏/播放条的次级信息保持足够对比，但不加逐字描边。 */
 html.we-wallpaper .statusbar,
 html.we-wallpaper .statusbar *,
 html.we-wallpaper .pd-bar,
 html.we-wallpaper .pd-bar * {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }

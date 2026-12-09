@@ -20,7 +20,7 @@
     <PublishSingleFile>false</PublishSingleFile>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- 主 README 由项目所有者维护；本工程说明只放在 desktop/README.md。 -->
-    <Version>0.7.0</Version>
+    <Version>0.7.5</Version>
     <AssemblyTitle>Mypage Desktop</AssemblyTitle>
     <Product>Mypage Desktop</Product>
   </PropertyGroup>
