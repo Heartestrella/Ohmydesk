@@ -1,0 +1,325 @@
+/*
+ * 系统媒体歌词卡：独立桌面宿主版
+ *
+ * Wallpaper Engine 的 wallpaper-bridge.js 会注入 #we-nowplaying，
+ * 独立宿主演进时这条链路被删掉了，只剩设置项。这里把同一块桌面
+ * 歌词组件接回 /media/status（C# SMTC 读取器），不再依赖 WE。
+ */
+
+.we-nowplaying {
+  --we-media-primary: var(--color-foreground);
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 34;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(820px, calc(100vw - 48px));
+  min-height: 96px;
+  padding: 10px 14px 10px 10px;
+  transform: translateX(-50%);
+  border: 1px solid color-mix(in srgb, var(--we-media-primary) 18%, var(--color-border));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-panel) var(--ui-card-pct, 78%), transparent);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(22px) saturate(1.14);
+  -webkit-backdrop-filter: blur(22px) saturate(1.14);
+  color: var(--color-foreground);
+  pointer-events: auto;
+  user-select: none;
+  transition:
+    opacity .65s cubic-bezier(.4, 0, .2, 1),
+    transform .8s cubic-bezier(.16, 1, .3, 1),
+    width .8s cubic-bezier(.16, 1, .3, 1),
+    min-height .8s cubic-bezier(.16, 1, .3, 1),
+    padding .8s cubic-bezier(.16, 1, .3, 1),
+    border-radius .8s cubic-bezier(.16, 1, .3, 1),
+    background .45s ease,
+    box-shadow .45s ease;
+}
+
+.we-nowplaying[hidden] { display: none !important; }
+
+.we-np-art {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--we-media-primary) 14%, transparent) inset;
+}
+
+.we-np-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.we-np-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--we-media-primary) 74%, var(--color-foreground));
+  font-size: 21px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--we-media-primary) 16%, transparent), transparent);
+}
+
+.we-np-cover:not([hidden]) + .we-np-placeholder { display: none; }
+
+.we-np-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.we-np-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.we-np-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.we-np-artist {
+  min-width: 0;
+  max-width: 34%;
+  overflow: hidden;
+  color: var(--color-foreground-subtle);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.we-np-clock {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.we-np-sep { margin: 0 3px; opacity: 0.45; }
+
+.we-np-lyrics {
+  min-width: 0;
+  margin-top: 3px;
+  padding-right: 2px;
+}
+
+.we-np-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.we-np-line-inner {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.we-np-current.is-marquee .we-np-line-inner {
+  display: inline-block;
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  animation: we-np-marquee var(--we-np-marquee-duration, 6s) linear 0.35s 1 forwards;
+}
+
+@keyframes we-np-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--we-np-shift, 0)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .we-np-current.is-marquee .we-np-line-inner {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: none;
+    transform: none;
+  }
+}
+
+.we-np-current {
+  min-height: 22px;
+  color: var(--color-foreground);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.28;
+}
+
+.we-np-next {
+  min-height: 17px;
+  color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.7;
+}
+
+.we-np-current.is-line-in,
+.we-np-line.is-line-in {
+  animation: we-np-line-in 320ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.we-np-progress {
+  height: 2px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
+  cursor: pointer;
+}
+
+.we-np-progress.is-readonly { cursor: default; }
+
+.we-np-progress > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--we-media-primary);
+  transition: width 220ms linear;
+}
+
+.we-np-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+
+.we-np-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--we-media-primary) 14%, var(--color-border));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-surface) 58%, transparent);
+  color: var(--color-foreground-subtle);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.we-np-btn:hover {
+  border-color: color-mix(in srgb, var(--we-media-primary) 38%, var(--color-border));
+  background: color-mix(in srgb, var(--we-media-primary) 12%, var(--color-surface));
+  color: var(--color-foreground);
+}
+
+.we-np-btn:active { transform: scale(0.94); }
+.we-np-btn .ui-icon { width: 14px; height: 14px; }
+
+.we-nowplaying.is-paused .we-np-art { filter: saturate(0.72) brightness(0.86); }
+.we-nowplaying.is-paused .we-np-current { opacity: 0.8; }
+
+/* 歌词独立：待机隐藏时仍保留媒体条；环境歌词展开时也强制可见 */
+body.idle-hidden.lyrics-independent .we-nowplaying,
+body.idle-hidden.lyrics-ambient .we-nowplaying {
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* 环境歌词：桌面无操作后从底部向上展开 */
+body.lyrics-ambient .we-nowplaying {
+  width: min(1040px, calc(100vw - 10vw));
+  min-height: 174px;
+  padding: 22px 28px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--color-panel) 66%, transparent);
+  box-shadow: 0 30px 96px rgba(0, 0, 0, 0.42);
+  animation: we-lyrics-rise .85s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+body.lyrics-ambient .we-np-art {
+  width: 86px;
+  height: 86px;
+  border-radius: 18px;
+}
+
+body.lyrics-ambient .we-np-title { font-size: 16px; }
+body.lyrics-ambient .we-np-artist { max-width: 40%; font-size: 12px; }
+body.lyrics-ambient .we-np-clock,
+body.lyrics-ambient .we-np-controls,
+body.lyrics-ambient .we-np-progress { display: none; }
+body.lyrics-ambient .we-np-head { margin-bottom: 4px; }
+body.lyrics-ambient .we-np-current {
+  min-height: 40px;
+  font-size: 30px;
+  line-height: 1.22;
+  letter-spacing: 0.02em;
+}
+body.lyrics-ambient .we-np-next {
+  min-height: 24px;
+  font-size: 15px;
+  opacity: 0.66;
+}
+
+@keyframes we-lyrics-rise {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(42px) scale(.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes we-np-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .we-nowplaying {
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    min-height: 82px;
+    padding: 8px 10px 8px 8px;
+  }
+  .we-np-art { width: 48px; height: 48px; border-radius: 11px; }
+  .we-np-current { font-size: 15px; }
+  .we-np-controls { display: none; }
+  body.lyrics-ambient .we-nowplaying {
+    width: calc(100vw - 16px);
+    min-height: 140px;
+    padding: 16px;
+  }
+  body.lyrics-ambient .we-np-current { font-size: 24px; }
+}

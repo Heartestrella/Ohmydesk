@@ -36,6 +36,34 @@ internal static class DesktopHost
     private const long WS_VISIBLE = 0x10000000L;
     private const long WS_CLIPCHILDREN = 0x02000000L;
 
+    /// <summary>
+    /// 桌面可用区域（排除任务栏）。壁纸层/热区都只铺到这里，
+    /// 否则窗口会伸进 Shell_TrayWnd 下面，任务栏点击和歌词卡都会被顶到。
+    /// </summary>
+    public static System.Drawing.Rectangle GetWorkArea()
+    {
+        var screen = System.Windows.Forms.Screen.PrimaryScreen;
+        if (screen is null) return new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        return screen.WorkingArea;
+    }
+
+    /// <summary>把屏幕工作区换算成某个桌面父窗口的客户区坐标。</summary>
+    public static System.Drawing.Rectangle GetWorkAreaInClient(IntPtr parent)
+    {
+        var area = GetWorkArea();
+        if (parent == IntPtr.Zero) return area;
+
+        var origin = new Win32.POINT();
+        if (Win32.ClientToScreen(parent, ref origin))
+            area.Offset(-origin.X, -origin.Y);
+
+        if (Win32.GetClientRect(parent, out var client) &&
+            client.Width > 0 && client.Height > 0)
+            area.Intersect(new System.Drawing.Rectangle(0, 0, client.Width, client.Height));
+
+        return area;
+    }
+
     public static DesktopLayer ResolveLayer()
     {
         var raw = Environment.GetEnvironmentVariable("MYPAGE_DESKTOP_LAYER")?.Trim().ToLowerInvariant();
@@ -157,11 +185,11 @@ internal static class DesktopHost
     {
         if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return;
 
-        var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
-        var width = Math.Max(1, screen.Width);
-        var height = Math.Max(1, screen.Height);
-        var x = mode == NativeMode.BehindIcons ? screen.X : 0;
-        var y = mode == NativeMode.BehindIcons ? screen.Y : 0;
+        var work = mode == NativeMode.BehindIcons ? GetWorkArea() : GetWorkAreaInClient(parent);
+        var width = Math.Max(1, work.Width);
+        var height = Math.Max(1, work.Height);
+        var x = work.X;
+        var y = work.Y;
 
         IntPtr insertAfter;
         if (mode == NativeMode.BehindIcons)
@@ -213,10 +241,10 @@ internal static class DesktopHost
     {
         if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return;
         if (!Win32.IsWindow(hwnd) || !Win32.IsWindow(parent)) return;
-        if (!Win32.GetClientRect(parent, out var client)) return;
 
-        var width = Math.Max(1, client.Width);
-        var height = Math.Max(1, client.Height);
+        var work = GetWorkAreaInClient(parent);
+        var width = Math.Max(1, work.Width);
+        var height = Math.Max(1, work.Height);
 
         IntPtr insertAfter;
         if (layer == DesktopLayer.Wallpaper)
@@ -232,7 +260,7 @@ internal static class DesktopHost
         }
 
         // 不带 SWP_FRAMECHANGED：它会让 WebView2 重建合成表面，每秒一次必然白屏。
-        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+        Win32.SetWindowPos(hwnd, insertAfter, work.X, work.Y, width, height,
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
     }
 
@@ -385,17 +413,17 @@ internal static class DesktopHost
     public static void Fit(IntPtr hwnd, IntPtr parent, DesktopLayer layer)
     {
         if (hwnd == IntPtr.Zero || parent == IntPtr.Zero) return;
-        if (!Win32.GetClientRect(parent, out var client)) return;
 
-        var width = Math.Max(1, client.Width);
-        var height = Math.Max(1, client.Height);
+        var work = GetWorkAreaInClient(parent);
+        var width = Math.Max(1, work.Width);
+        var height = Math.Max(1, work.Height);
 
         Win32.GetWindowRect(hwnd, out var current);
         if (current.Width == width && current.Height == height) return;
 
         // 壁纸层压在图标列表下面，桌面层压在图标列表上面（否则收不到鼠标）。
         var insertAfter = layer == DesktopLayer.Wallpaper ? Win32.HWND_BOTTOM : Win32.HWND_TOP;
-        Win32.SetWindowPos(hwnd, insertAfter, 0, 0, width, height,
+        Win32.SetWindowPos(hwnd, insertAfter, work.X, work.Y, width, height,
             Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
     }
 

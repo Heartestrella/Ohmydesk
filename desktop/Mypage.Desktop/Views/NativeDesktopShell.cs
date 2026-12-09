@@ -154,11 +154,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 _parent)
         };
 
-        var bounds = GetVirtualBounds();
         var isTopLevel = placement.Mode == DesktopHost.NativeMode.BehindIcons;
+        var bounds = isTopLevel
+            ? DesktopHost.GetWorkArea()
+            : DesktopHost.GetWorkAreaInClient(_parent);
 
         _hwnd = Win32.CreateWindowExW(exStyle, ClassName, "MypageDesktopSurface", style,
-            isTopLevel ? bounds.X : 0, isTopLevel ? bounds.Y : 0,
+            bounds.X, bounds.Y,
             bounds.Width, bounds.Height, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
 
         if (_hwnd == IntPtr.Zero)
@@ -168,7 +170,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         }
 
         Instances[_hwnd] = this;
-        DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} ({placement.Reason})");
+        DesktopLog.Write($"native shell created 0x{_hwnd.ToInt64():X} mode={_mode} parent=0x{parent.ToInt64():X} nrb={_noRedirectionBitmap} bounds={bounds.X},{bounds.Y} {bounds.Width}x{bounds.Height} ({placement.Reason})");
 
         DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer, initial: true);
 
@@ -456,13 +458,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         }
     }
 
-    private static System.Drawing.Rectangle GetVirtualBounds()
-    {
-        var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
-        return screen.Width > 0 && screen.Height > 0
-            ? screen
-            : new System.Drawing.Rectangle(0, 0, 1920, 1080);
-    }
+    private static System.Drawing.Rectangle GetVirtualBounds() => DesktopHost.GetWorkArea();
 
     private int GetWidth() => GetVirtualBounds().Width;
 

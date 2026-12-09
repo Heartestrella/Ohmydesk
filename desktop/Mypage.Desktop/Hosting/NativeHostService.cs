@@ -359,6 +359,24 @@ public sealed class NativeHostService : IDisposable
             return Results.File(data, type.Length == 0 ? "image/jpeg" : type);
         });
 
+        // WebView2 的 WebResourceRequested 过滤器对带查询串的封面地址
+        // 不稳定（会落到虚拟主机的 ERR_FILE_NOT_FOUND）。页面统一走
+        // host object 取 base64，避免封面时有时无。
+        app.MapGet("/media/cover-base64", (HttpContext context) =>
+        {
+            var version = context.Request.Query["v"].ToString();
+            var (data, type) = _media.Cover(version);
+            if (data.Length == 0)
+                return Results.Json(new { ok = false }, Json);
+
+            return Results.Json(new
+            {
+                ok = true,
+                type = type.Length == 0 ? "image/jpeg" : type,
+                data = Convert.ToBase64String(data)
+            }, Json);
+        });
+
         app.MapPost("/media", async (HttpContext context) =>
         {
             var request = await context.Request.ReadFromJsonAsync<MediaActionRequest>(Json);

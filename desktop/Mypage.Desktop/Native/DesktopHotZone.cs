@@ -52,12 +52,13 @@ internal sealed class DesktopHotZone : IDisposable
         if (host == IntPtr.Zero) host = DesktopHost.FindProgman();
         if (host == IntPtr.Zero) return false;
 
-        if (!Win32.GetClientRect(host, out var client)) return false;
+        // 热区只铺桌面工作区，不伸进任务栏；否则任务栏点击会被热区接走。
+        var work = DesktopHost.GetWorkAreaInClient(host);
 
         if (_hwnd != IntPtr.Zero && Win32.IsWindow(_hwnd))
         {
             if (Win32.GetParent(_hwnd) != host) Win32.SetParent(_hwnd, host);
-            Win32.SetWindowPos(_hwnd, Win32.HWND_TOP, 0, 0, client.Width, client.Height,
+            Win32.SetWindowPos(_hwnd, Win32.HWND_TOP, work.X, work.Y, work.Width, work.Height,
                 Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
             return true;
         }
@@ -69,7 +70,7 @@ internal sealed class DesktopHotZone : IDisposable
             ClassName,
             "MypageHotZone",
             Win32.WS_CHILD | Win32.WS_VISIBLE | Win32.WS_CLIPSIBLINGS,
-            0, 0, client.Width, client.Height,
+            work.X, work.Y, work.Width, work.Height,
             host,
             IntPtr.Zero,
             IntPtr.Zero,
@@ -79,11 +80,11 @@ internal sealed class DesktopHotZone : IDisposable
 
         // alpha=1：肉眼看不见，但仍然参与命中测试。
         Win32.SetLayeredWindowAttributes(_hwnd, 0, 1, Win32.LWA_ALPHA);
-        Win32.SetWindowPos(_hwnd, Win32.HWND_TOP, 0, 0, client.Width, client.Height,
+        Win32.SetWindowPos(_hwnd, Win32.HWND_TOP, work.X, work.Y, work.Width, work.Height,
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
 
         Instances[_hwnd] = this;
-        DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X}({Win32.GetClassName(host)}) {client.Width}x{client.Height}");
+        DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X}({Win32.GetClassName(host)}) {work.Width}x{work.Height} at {work.X},{work.Y}");
         return true;
     }
 
@@ -142,6 +143,10 @@ internal sealed class DesktopHotZone : IDisposable
                 var screenY = unchecked((short)((value >> 16) & 0xFFFF));
 
                 if (_forceHit) return new IntPtr(Win32.HTCLIENT);
+
+                // 页面已经上报的浮层优先于桌面图标：右键菜单可能压在图标上，
+                // 此时必须由菜单接住点击，否则 WM_NCHITTEST 会先返回穿透。
+                if (IsInside(lParam)) return new IntPtr(Win32.HTCLIENT);
 
                 // 图标区域始终让给系统：选中、双击、图标右键菜单都由 DefView 处理。
                 if (DesktopIcons.TryHit(screenX, screenY, out var onIcon) && onIcon)

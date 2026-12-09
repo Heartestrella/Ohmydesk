@@ -27,7 +27,9 @@
     '/plugins': 1,
     '/http': 1,
     '/lyrics': 1,
-    '/arknights': 1
+    '/arknights': 1,
+    '/media': 1,
+    '/media/cover-base64': 1
   };
 
   var API_PREFIX = [

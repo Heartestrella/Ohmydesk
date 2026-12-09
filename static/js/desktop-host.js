@@ -42,7 +42,13 @@
     '.modal *',
     '.toast',
     '.toast *',
-    '[role="dialog"]'
+    '[role="dialog"]',
+    // 系统媒体歌词卡和右键菜单都是 body 直属的浮层，必须进入热区；
+    // 尤其菜单：只显示不上报时，鼠标会被判成穿透到桌面，整张菜单点不动。
+    '.we-nowplaying',
+    '.we-nowplaying *',
+    '.ctx-menu',
+    '.ctx-menu *'
   ].join(',');
 
   var scheduled = false;
