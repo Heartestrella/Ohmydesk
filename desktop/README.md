@@ -1,6 +1,6 @@
 # Mypage Desktop（C# 桌面宿主）
 
-独立分支 `feat/desktop-standalone` 的桌面工程。它把原来的「Wallpaper Engine Web 壁纸 + Go companion」整体替换为单个 Windows 进程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI。
+主分支 `ohmydesk` 的桌面工程。它把原来的「Wallpaper Engine Web 壁纸 + Go companion」整体替换为单个 Windows 进程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI。
 
 ## 运行
 

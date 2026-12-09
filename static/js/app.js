@@ -10226,7 +10226,7 @@
         return;
       }
       if (e.target.closest('[data-plugin-open-spec]')) {
-        openExternalViaCompanion('https://github.com/Heartestrella/Wallpaper-mypage/blob/feat/desktop-standalone/docs/PLUGIN-PUBLISHING.md').catch(() => {});
+        openExternalViaCompanion('https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md').catch(() => {});
         return;
       }
       const ncmBtn = e.target.closest('[data-ncm-login]');

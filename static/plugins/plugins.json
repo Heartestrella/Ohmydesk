@@ -2,7 +2,7 @@
   "schema": 2,
   "name": "Mypage Desktop 插件注册表",
   "updated": "2026-12-09",
-  "spec": "https://github.com/Heartestrella/Wallpaper-mypage/blob/feat/desktop-standalone/docs/PLUGIN-PUBLISHING.md",
+  "spec": "https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
       "id": "arknights",
