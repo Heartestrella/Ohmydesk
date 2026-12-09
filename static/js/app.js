@@ -864,6 +864,11 @@
     if (page && state.config) page.widgets = state.config.widgets || [];
   }
 
+  function configHasWidgets(cfg) {
+    return Boolean(cfg && (Array.isArray(cfg.widgets)
+      || (Array.isArray(cfg.pages) && cfg.pages.some((p) => p && Array.isArray(p.widgets)))));
+  }
+
   function loadSavedConfig() {
     try {
       const raw = localStorage.getItem(STORE_KEY) || localStorage.getItem(LEGACY_STORE_KEY);
@@ -871,17 +876,79 @@
         const parsed = JSON.parse(raw);
         // schema 2 允许只存 pages（顶层 widgets 是可选的镜像）。只认顶层 widgets
         // 会把合法的 pages-only 配置静默丢弃并回退到默认布局。
-        const hasWidgets = Array.isArray(parsed?.widgets)
-          || (Array.isArray(parsed?.pages) && parsed.pages.some((p) => p && Array.isArray(p.widgets)));
-        if (parsed && hasWidgets) return normalizeConfig(parsed);
+        if (configHasWidgets(parsed)) return normalizeConfig(parsed);
       }
     } catch (_) { /* ignore */ }
     return normalizeConfig(DEFAULT_CONFIG);
   }
 
+  async function loadNativeConfig() {
+    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    try {
+      const res = await fetch('/config', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data?.ok || !data.config || (!Array.isArray(data.config.pages) && !Array.isArray(data.config.widgets))) return null;
+      return {
+        config: normalizeConfig(data.config),
+        initialized: data.initialized !== false,
+      };
+    } catch (err) {
+      console.warn('[ohmydesk] 读取配置文件失败，回退浏览器存储', err);
+      return null;
+    }
+  }
+
+  async function writeNativeConfig(cfg) {
+    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    const res = await fetch('/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  let nativeConfigTimer = 0;
+  let nativeConfigQueue = Promise.resolve(null);
+
+  function enqueueNativeConfigSave(cfg) {
+    if (!window.__MYPAGE_NATIVE__?.standalone) return nativeConfigQueue;
+    // 排队写入，避免防抖定时器和 saveConfig() 的两次请求互相覆盖。
+    const snapshot = JSON.parse(JSON.stringify(cfg));
+    nativeConfigQueue = nativeConfigQueue
+      .catch(() => null)
+      .then(() => writeNativeConfig(snapshot))
+      .catch((err) => {
+        console.warn('[ohmydesk] 写入配置文件失败', err);
+        return null;
+      });
+    return nativeConfigQueue;
+  }
+
+  function scheduleNativeConfigSave(delay = 250) {
+    if (!window.__MYPAGE_NATIVE__?.standalone) return nativeConfigQueue;
+    clearTimeout(nativeConfigTimer);
+    nativeConfigTimer = setTimeout(() => {
+      enqueueNativeConfigSave(state.config);
+    }, delay);
+    return nativeConfigQueue;
+  }
+
+  async function flushNativeConfig() {
+    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    clearTimeout(nativeConfigTimer);
+    return enqueueNativeConfigSave(state.config);
+  }
+
   function persistConfig() {
     syncActivePage();
     localStorage.setItem(STORE_KEY, JSON.stringify(state.config));
+    scheduleNativeConfigSave();
     window.dispatchEvent(new CustomEvent('gh:lyrics-config', { detail: state.config.lyrics || {} }));
   }
 
@@ -2877,11 +2944,22 @@
   async function boot() {
     installGlobalErrorGuard();
     window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) notifyCompanionUIClosed();
+      if (!event.persisted) {
+        notifyCompanionUIClosed();
+        flushNativeConfig().catch(() => { /* 页面正在销毁，不再提示 */ });
+      }
     });
     try {
       state.presets = STATIC_PRESETS;
-      state.config = loadSavedConfig();
+      const nativeConfig = await loadNativeConfig();
+      state.config = nativeConfig?.initialized ? nativeConfig.config : loadSavedConfig();
+      if (!nativeConfig?.initialized && window.__MYPAGE_NATIVE__?.standalone) {
+        try {
+          await writeNativeConfig(state.config);
+        } catch (err) {
+          console.warn('[ohmydesk] 初始化配置文件失败', err);
+        }
+      }
       if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
       // 先和 companion 对齐已安装插件：把 GUI 的启用状态/删除 tombstone
       // 应用回本地配置，再渲染页面；companion 不可用时静默跳过。
@@ -9484,9 +9562,12 @@
   async function saveConfig(opts = {}) {
     try {
       persistConfig();
+      await flushNativeConfig();
       applyConfig();
       resetIdleTimer();
-      if (!opts.silent) toast('设置已保存到浏览器');
+      if (!opts.silent) {
+        toast(window.__MYPAGE_NATIVE__?.standalone ? '设置已保存到 ohmydesk' : '设置已保存到浏览器');
+      }
     } catch (err) {
       toast(`保存失败：${err.message}`, 'err');
     }

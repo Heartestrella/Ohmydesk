@@ -45,6 +45,12 @@ public sealed class TrayIcon : IDisposable
         var reload = new ToolStripMenuItem("重载壁纸层（画面不显示时用）");
         reload.Click += (_, _) => OnUi(() => _app.ReloadOverlay("tray"));
 
+        var openConfig = new ToolStripMenuItem("打开配置文件夹");
+        openConfig.Click += (_, _) => OnUi(() => _app.OpenConfigFolder());
+
+        var checkUpdates = new ToolStripMenuItem("检查更新");
+        checkUpdates.Click += async (_, _) => await _app.CheckForUpdatesAsync(true);
+
         var exit = new ToolStripMenuItem("退出");
         exit.Click += (_, _) => OnUi(() => _app.ExitApplication());
 
@@ -52,6 +58,8 @@ public sealed class TrayIcon : IDisposable
         _menu.Items.Add(toggle);
         _menu.Items.Add(layerMenu);
         _menu.Items.Add(reload);
+        _menu.Items.Add(openConfig);
+        _menu.Items.Add(checkUpdates);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exit);
 
@@ -65,6 +73,12 @@ public sealed class TrayIcon : IDisposable
             ContextMenuStrip = _menu
         };
         _notifyIcon.DoubleClick += (_, _) => OnUi(() => _app.ShowControlPanel());
+    }
+
+    public void ShowUpdateAvailable(string version)
+    {
+        _notifyIcon.ShowBalloonTip(8000, "Ohmydesk 更新",
+            $"发现新版本 {version}，右键托盘图标选择「检查更新」。", ToolTipIcon.Info);
     }
 
     private void SyncLayerChecks()

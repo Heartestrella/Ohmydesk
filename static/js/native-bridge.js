@@ -24,6 +24,7 @@
     '/api': 1,
     '/client-log': 1,
     '/settings': 1,
+    '/config': 1,
     '/plugins': 1,
     '/http': 1,
     '/lyrics': 1,
@@ -34,6 +35,7 @@
 
   var API_PREFIX = [
     '/desktop/',
+    '/config/',
     '/media/status',
     '/media/seek',
     '/media/play',

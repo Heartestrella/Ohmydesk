@@ -66,32 +66,30 @@ jobs:
           dotnet publish desktop/Mypage.Desktop/Mypage.Desktop.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=false
-          -o publish/win-x64
+          -o desktop/publish/win-x64
 
-      - name: Package
+      - name: Build MSI installer
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          Compress-Archive -Path publish/win-x64/* -DestinationPath "MypageDesktop-$version-win-x64.zip" -Force
-          Get-FileHash "MypageDesktop-$version-win-x64.zip" -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  MypageDesktop-$version-win-x64.zip" } |
-            Set-Content SHA256SUMS.txt
+          dotnet tool install --global wix --version 5.0.2
+          .\scripts\build-installer.ps1
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          name: Mypage Desktop ${{ github.ref_name }}
+          name: Ohmydesk ${{ github.ref_name }}
           body: |
-            ## Mypage Desktop ${{ github.ref_name }}
+            ## Ohmydesk ${{ github.ref_name }}
 
-            - `MypageDesktop-*-win-x64.zip`：自包含 Windows x64 桌面宿主，解压后运行 `Mypage.Desktop.exe`
-            - `SHA256SUMS.txt`：发布文件校验值
+            - `Ohmydesk-*-x64.msi`：Windows x64 安装包，双击安装；后续可在托盘菜单「检查更新」自动下载新版本 MSI。
+            - `SHA256SUMS.txt`：安装包 SHA256 校验值
 
+            安装目录：`%LOCALAPPDATA%\MypageDesktop\app`
+            配置目录：`%USERPROFILE%\ohmydesk`（`main.json` 与 `desk1.json`、`desk2.json` …）
             首次运行需要 WebView2 Runtime（Windows 11 已内置，Windows 10 可从微软官网安装）。
-            不再需要 Wallpaper Engine 或 companion。
           files: |
-            MypageDesktop-*-win-x64.zip
-            SHA256SUMS.txt
+            dist/Ohmydesk-*-x64.msi
+            dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
           make_latest: true

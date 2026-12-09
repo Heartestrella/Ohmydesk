@@ -44,6 +44,7 @@ public sealed class NativeHostService : IDisposable
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
     private WallpaperSettingsService? _settings;
+    private OhmydeskConfigStore? _configStore;
     private WebApplication? _app;
     private HttpClient? _client;
 
@@ -51,6 +52,7 @@ public sealed class NativeHostService : IDisposable
     /// <summary>页面通过 WebView2 虚拟主机加载，不再占用 localhost 端口。</summary>
     public string BaseUrl => "https://mypage.local/";
     public string StaticRoot { get; private set; } = "";
+    public string ConfigRoot => _configStore?.Root ?? "";
 
     /// <summary>桌面注入的调试钩子：由 App 在窗口建好后接上，HTTP 线程里调用会自动切回 UI 线程。</summary>
     public Action<DesktopLayer>? RequestDesktopLayer { get; set; }
@@ -80,6 +82,7 @@ public sealed class NativeHostService : IDisposable
         _plugins ??= new PluginRegistry(Path.Combine(dataDir, "plugins.json"));
         _catalog ??= new PluginCatalogService(staticRoot);
         _settings ??= new WallpaperSettingsService(dataDir);
+        _configStore ??= new OhmydeskConfigStore();
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -113,6 +116,7 @@ public sealed class NativeHostService : IDisposable
                 context.Request.Path.StartsWithSegments("/health") ||
                 context.Request.Path.StartsWithSegments("/sysinfo") ||
                 context.Request.Path.StartsWithSegments("/shortcuts") ||
+                context.Request.Path.StartsWithSegments("/config") ||
                 context.Request.Path.StartsWithSegments("/clipboard") ||
                 context.Request.Path.StartsWithSegments("/open-url") ||
                 context.Request.Path.StartsWithSegments("/launch") ||
@@ -205,6 +209,7 @@ public sealed class NativeHostService : IDisposable
         HttpProxyEndpoint.Map(app, Json);
 
         MapMediaEndpoints(app);
+        MapConfigEndpoints(app);
         MapPluginEndpoints(app);
         MapSettingsEndpoints(app);
         MapWallpaperEndpoints(app);
@@ -560,6 +565,66 @@ public sealed class NativeHostService : IDisposable
             catch (KeyNotFoundException ex)
             {
                 return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 404);
+            }
+        });
+    }
+
+    private void MapConfigEndpoints(WebApplication app)
+    {
+        app.MapGet("/config", () =>
+        {
+            var config = _configStore!.Load();
+            return Results.Json(new
+            {
+                ok = true,
+                root = _configStore.Root,
+                main = "main.json",
+                initialized = _configStore.HasStoredConfig,
+                files = _configStore.ListFiles(),
+                config
+            }, Json);
+        });
+
+        app.MapPost("/config", async (HttpContext context) =>
+        {
+            try
+            {
+                var node = await JsonNode.ParseAsync(context.Request.Body);
+                if (node is not JsonObject config)
+                    return Results.Json(new { ok = false, error = "config 必须是 JSON 对象" }, Json, statusCode: 400);
+
+                var saved = _configStore!.Save(config);
+                return Results.Json(new
+                {
+                    ok = true,
+                    root = saved.Root,
+                    main = "main.json",
+                    files = saved.Files,
+                    message = $"已保存到 {saved.Root}"
+                }, Json);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"/config 保存失败: {ex.GetType().Name} {ex.Message}");
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 500);
+            }
+        });
+
+        app.MapPost("/config/reveal", () =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"{_configStore!.Root}\"",
+                    UseShellExecute = true
+                });
+                return Results.Json(new { ok = true, root = _configStore.Root }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 500);
             }
         });
     }
@@ -986,6 +1051,7 @@ public sealed class NativeHostService : IDisposable
                path.StartsWithSegments("/media") ||
                path.StartsWithSegments("/plugins") ||
                path.StartsWithSegments("/settings") ||
+               path.StartsWithSegments("/config") ||
                path.StartsWithSegments("/wallpaper") ||
                path.StartsWithSegments("/arknights") ||
                path.StartsWithSegments("/lyrics") ||

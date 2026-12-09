@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -17,6 +18,7 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private bool _exitRequested;
     private DesktopLayer _desiredLayer = DesktopHost.ResolveLayer();
+    private readonly UpdateService _updates = new();
 
     public NativeHostService Host => _host ?? throw new InvalidOperationException("Native host has not started.");
 
@@ -49,6 +51,7 @@ public partial class App : System.Windows.Application
             _overlay.Show();
 
             _tray = new TrayIcon(this);
+            _ = CheckForUpdatesOnStartupAsync();
 
             // 桌面层调试入口（/desktop/*）也走同一条切换逻辑。
             _host.RequestDesktopLayer = layer => Dispatcher.Invoke(() => SetDesktopLayer(layer));
@@ -83,6 +86,64 @@ public partial class App : System.Windows.Application
     public void ToggleDesktopOverlay()
     {
         _overlay?.ToggleForcedVisibility();
+    }
+
+    public void OpenConfigFolder()
+    {
+        if (_host is null || string.IsNullOrWhiteSpace(_host.ConfigRoot)) return;
+        Directory.CreateDirectory(_host.ConfigRoot);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"\"{_host.ConfigRoot}\"",
+            UseShellExecute = true
+        });
+    }
+
+    public async Task CheckForUpdatesAsync(bool interactive)
+    {
+        try
+        {
+            var update = await _updates.CheckAsync();
+            if (update is null)
+            {
+                if (interactive)
+                    MessageBox.Show($"当前已是最新版本（{UpdateService.CurrentVersionText}）。", "Ohmydesk",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var answer = MessageBox.Show(
+                $"发现新版本 {update.Tag}（当前 {UpdateService.CurrentVersionText}）。\n\n是否现在下载并安装？",
+                "Ohmydesk 更新", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+
+            var path = await _updates.DownloadAsync(update);
+            UpdateService.LaunchInstaller(path);
+            ExitApplication();
+        }
+        catch (Exception ex)
+        {
+            if (interactive)
+                MessageBox.Show($"检查更新失败：{ex.Message}", "Ohmydesk 更新",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            else
+                DesktopLog.Write($"检查更新失败: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10));
+            var update = await _updates.CheckAsync();
+            if (update is not null) _tray?.ShowUpdateAvailable(update.Tag);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"启动检查更新失败: {ex.GetType().Name} {ex.Message}");
+        }
     }
 
     public DesktopLayer CurrentDesktopLayer => _overlay?.CurrentLayer ?? _desiredLayer;

@@ -49,22 +49,32 @@ dotnet build -c Release
 
 ## 数据与日志
 
-`%LOCALAPPDATA%\MypageDesktop`
+配置目录：`%USERPROFILE%\ohmydesk`
+
+- `main.json`：主配置（主题、界面、活动桌面、桌面索引）
+- `desk1.json`、`desk2.json` …：每个桌面的组件与布局
+- 应用启动时自动创建目录和文件，页面保存会直接更新这些 JSON；首次启动会把旧 localStorage 布局迁移到磁盘
+
+运行数据仍放在 `%LOCALAPPDATA%\MypageDesktop`：
 
 - `desktop-host.log`
 - `plugins.json`
 - `shortcuts-cache.json`
-- `settings.json`
-- `token.txt`（保留给旧脚本兼容，页面不再读取）
 - `WebView2\`
 
 ## 安装
 
+构建 MSI 安装包：
+
 ```powershell
-.\scripts\install-desktop.ps1
+.\scripts\build-installer.ps1
 ```
 
-复制 Release 输出到 `%LOCALAPPDATA%\MypageDesktop\app`，并创建当前用户启动快捷方式。开发时直接运行 `bin\Release\...\Mypage.Desktop.exe` 即可，不会写开机启动。
+输出：`dist\Ohmydesk-<version>-x64.msi`。MSI 是 per-user 安装，安装目录为 `%LOCALAPPDATA%\MypageDesktop\app`，会创建开始菜单和开机启动快捷方式；卸载走 Windows「应用和功能」。
+
+托盘菜单「检查更新」会读取 GitHub Releases 中最新的 `Ohmydesk-*-x64.msi`，下载后调用 `msiexec` 升级，配置目录不会被覆盖。若本机需要代理，可设置 `OHMYDESK_PROXY=http://127.0.0.1:7890`（本机检测到该端口时会自动使用）。
+
+开发时仍可直接运行 `bin\Release\...\Mypage.Desktop.exe`；旧的 `scripts\install-desktop.ps1` 只作为本地调试用的复制脚本保留。
 
 ## 架构
 
