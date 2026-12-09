@@ -7718,6 +7718,13 @@
   }
 
   function openEditor() {
+    // 桌面覆盖层不显示页面内的设置浮窗，交给独立控制面板窗口。
+    if (window.__MYPAGE_NATIVE__?.desktopOverlay) {
+      try {
+        window.chrome?.webview?.postMessage({ type: 'mypage.open-settings' });
+      } catch (_) { /* host bridge unavailable */ }
+      return;
+    }
     state.editing = true;
     revealIdle();
     resetIdleTimer();

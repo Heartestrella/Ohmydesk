@@ -289,6 +289,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 return;
             }
 
+            if (kind == "mypage.open-settings")
+            {
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                    (System.Windows.Application.Current as Mypage.Desktop.App)?.ShowControlPanel());
+                return;
+            }
+
             if (kind != "mypage.hit" || !root.TryGetProperty("rects", out var rects) ||
                 rects.ValueKind != JsonValueKind.Array) return;
 

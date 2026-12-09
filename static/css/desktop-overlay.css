@@ -1,4 +1,4 @@
-/* 桌面覆盖层模式：只保留组件网格，其余 UI/背景交给 Windows 桌面。 */
+/* 桌面覆盖层模式：保留组件网格与侧栏，其余 UI/背景交给 Windows 桌面。 */
 html.desktop-overlay,
 html.desktop-overlay body {
   background: transparent !important;
@@ -7,7 +7,6 @@ html.desktop-overlay body {
 
 html.desktop-overlay .page-bg,
 html.desktop-overlay .titlebar,
-html.desktop-overlay .rail,
 html.desktop-overlay .statusbar,
 html.desktop-overlay .page-strip,
 html.desktop-overlay .hero,
@@ -23,11 +22,7 @@ html.desktop-overlay .app {
   box-shadow: none !important;
 }
 
-/* WE 的 wallpaper.css 在桌面版之后加载，并且用
- * html.we-wallpaper .rail { display:flex !important } 强行保留侧栏。
- * 这里用更高优先级把纯组件模式的外壳真正关掉，否则 .main 会被侧栏
- * 顶到第二屏，只有底部播放条露出来。 */
-html.we-wallpaper.desktop-overlay .rail,
+/* 旧 WE 壁纸层如果仍在文档上，隐藏它的外壳即可；侧栏由桌面模式统一保留。 */
 html.we-wallpaper.desktop-overlay .titlebar,
 html.we-wallpaper.desktop-overlay .statusbar,
 html.we-wallpaper.desktop-overlay .page-strip,
@@ -35,11 +30,39 @@ html.we-wallpaper.desktop-overlay .hero {
   display: none !important;
 }
 
+/* 桌面模式保留侧栏：旧版自由布局的坐标依赖它占位，
+ * 收起时只留图标，展开时作为主区域左侧导航。 */
 html.desktop-overlay .workspace {
-  display: block !important;
+  display: flex !important;
   height: 100vh !important;
   min-height: 0 !important;
   background: transparent !important;
+}
+
+html.desktop-overlay .rail {
+  display: flex !important;
+  position: relative !important;
+  top: auto !important;
+  align-self: stretch !important;
+  width: var(--rail-w) !important;
+  min-width: var(--rail-w) !important;
+  height: 100vh !important;
+  z-index: 20;
+  padding: 10px !important;
+  border-right: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent) !important;
+  background: color-mix(in srgb, var(--color-sidebar) 72%, transparent) !important;
+  box-shadow: 12px 0 34px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(24px) saturate(1.12);
+  -webkit-backdrop-filter: blur(24px) saturate(1.12);
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+html.desktop-overlay[data-rail="collapsed"] .rail {
+  width: var(--rail-w-collapsed) !important;
+  min-width: var(--rail-w-collapsed) !important;
+  padding-left: 8px !important;
+  padding-right: 8px !important;
 }
 
 html.desktop-overlay .main {

@@ -27,7 +27,7 @@ public partial class ControlPanelWindow : Window
             core.Settings.AreDevToolsEnabled = true;
             await WebViewHostSetup.PrepareAsync(core, _host);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(false, transparent: false));
-            View.Source = new Uri(WebViewHostSetup.IndexUrl);
+            View.Source = new Uri(WebViewHostSetup.IndexUrl + "#edit");
         }
         catch (Exception ex)
         {

@@ -189,6 +189,13 @@ public partial class OverlayWindow : Window, IDesktopOverlay
                 return;
             }
 
+            if (messageType == "mypage.open-settings")
+            {
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                    (System.Windows.Application.Current as Mypage.Desktop.App)?.ShowControlPanel());
+                return;
+            }
+
             if (messageType != "mypage.hit" ||
                 !root.TryGetProperty("rects", out var rects) ||
                 rects.ValueKind != JsonValueKind.Array)
