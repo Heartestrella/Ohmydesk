@@ -55,6 +55,7 @@
           Name="Ohmydesk 桌面组件"
           Description="开机启动 Ohmydesk 桌面组件"
           Target="[INSTALLFOLDER]Mypage.Desktop.exe"
+          Arguments="--background"
           WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="Startup" Type="integer" Value="1" KeyPath="yes" />
     </Component>
