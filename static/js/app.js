@@ -2969,7 +2969,7 @@
         persistConfig();
       }
       state.version = String(
-        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.7.9'
+        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.7.10'
       );
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });

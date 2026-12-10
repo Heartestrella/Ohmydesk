@@ -560,12 +560,14 @@
 
     // 某些播放器（典型是网易云）的 SMTC timeline 一两秒才刷新一次，
     // 每次轮询拿到的新位置可能比当前预测位置还小；直接覆盖会让进度
-    // 在 3s→2s→3s 之间反复跳。同一首歌内小幅回退视为旧快照，
-    // 保留已经走到的播放位置；真正的用户拖动进度由 seekGuard 放行。
+    // 在 3s→2s→3s 之间反复跳。更糟的是 QQ/网易云有时一直返回 0，
+    // 旧代码只保护 5 秒内的回退，超过 5 秒进度就被拉回 0，歌词会前进
+    // 几行再跳回开头。播放中同曲一律保持单调递增，真正的用户拖动进度
+    // 由 seekGuard 放行；外部拖动回退则等下一次换歌重新同步。
     if (next.state === 'Playing' && previous.state === 'Playing' && nextKey === state.trackKey) {
       if (seeking) {
         if (Math.abs(next.position - predicted) > 0.5) next.position = predicted;
-      } else if (next.position < predicted - 0.5 && predicted - next.position < 5) {
+      } else if (next.position < predicted - 0.5) {
         next.position = predicted;
       }
     }

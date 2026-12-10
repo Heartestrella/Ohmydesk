@@ -92,31 +92,93 @@ public static class LyricsService
         var t = Normalize(title);
         var c = Normalize(candidate);
         if (t.Length == 0 || c.Length == 0) return true;
-        if (c.Contains(t, StringComparison.Ordinal) || t.Contains(c, StringComparison.Ordinal)) return true;
-        return t.Length >= 4 && c.StartsWith(t[..4], StringComparison.Ordinal);
+        if (c == t) return true;
+        // 只允许短后缀的版本标记（Live / 电影主题曲等）参与匹配。
+        // 不能再让“晴天”命中“晴天 (Cover 某翻唱歌手)”这种长标题。
+        if (c.Contains(t, StringComparison.Ordinal) && c.Length - t.Length <= 32) return true;
+        if (t.Contains(c, StringComparison.Ordinal) && t.Length - c.Length <= 32) return true;
+        return false;
     }
 
-    /// <summary>简单评分：标题/艺人对上给基础分，时长越接近加分越多。</summary>
+    private static double TitleSimilarity(string title, string candidate)
+    {
+        var t = Normalize(title);
+        var c = Normalize(candidate);
+        if (t.Length == 0 || c.Length == 0) return 0.5;
+        if (c == t) return 1;
+        if (c.Contains(t, StringComparison.Ordinal) && c.Length - t.Length <= 32) return 0.82;
+        if (t.Contains(c, StringComparison.Ordinal) && t.Length - c.Length <= 32) return 0.82;
+        return 0;
+    }
+
+    private static IEnumerable<string> ArtistTokens(string value) =>
+        value.Split(new[] { ',', '，', '/', '、', ';', '；', '&', '＆', '|', ' ' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static double ArtistSimilarity(string requested, string candidate)
+    {
+        // 点歌端没有歌手信息时不要误杀；候选缺歌手则给中性分。
+        if (string.IsNullOrWhiteSpace(requested)) return 0.65;
+        if (string.IsNullOrWhiteSpace(candidate)) return 0.5;
+
+        var a = Normalize(requested);
+        var b = Normalize(candidate);
+        if (a.Length == 0 || b.Length == 0) return 0.5;
+        if (a == b || b.Contains(a, StringComparison.Ordinal) || a.Contains(b, StringComparison.Ordinal)) return 1;
+
+        var best = 0.0;
+        foreach (var left in ArtistTokens(requested))
+        {
+            var na = Normalize(left);
+            if (na.Length == 0) continue;
+            foreach (var right in ArtistTokens(candidate))
+            {
+                var nb = Normalize(right);
+                if (nb.Length == 0) continue;
+                if (na == nb || nb.Contains(na, StringComparison.Ordinal) || na.Contains(nb, StringComparison.Ordinal))
+                {
+                    best = 1;
+                    break;
+                }
+                if (na.Length >= 2 && nb.Length >= 2 &&
+                    (na.StartsWith(nb, StringComparison.Ordinal) || nb.StartsWith(na, StringComparison.Ordinal)))
+                    best = Math.Max(best, 0.75);
+            }
+            if (best >= 1) break;
+        }
+        return best;
+    }
+
+    private static double DurationSimilarity(double requested, double candidate)
+    {
+        if (requested <= 0 || candidate <= 0) return 0.5;
+        var diff = Math.Abs(requested - candidate);
+        if (diff <= 2) return 1;
+        if (diff <= 5) return 0.8;
+        if (diff <= 10) return 0.5;
+        return 0;
+    }
+
+    /// <summary>
+    /// 标题 45、歌手 40、时长 15。旧版“同名即 70 分”会把翻唱/同名曲
+    /// 顶到正版前面；这里让歌手不匹配的同名候选最多 60 分，直接被 65 分门槛过滤。
+    /// </summary>
     private static int Score(LyricHit hit, Request req)
     {
-        var score = 0;
-        if (req.Title.Length > 0)
-            score += Normalize(hit.TrackName) == Normalize(req.Title) ? 70 : TitleMatches(req.Title, hit.TrackName) ? 45 : 10;
-        else score += 40;
-        if (req.Artist.Length > 0 && hit.ArtistName.Length > 0)
-        {
-            var a = Normalize(req.Artist);
-            var b = Normalize(hit.ArtistName);
-            if (b.Contains(a, StringComparison.Ordinal) || a.Contains(b, StringComparison.Ordinal)) score += 25;
-        }
-        else score += 12;
-        if (req.Duration > 0 && hit.Duration > 0)
-        {
-            var diff = Math.Abs(req.Duration - hit.Duration);
-            score += diff <= 2 ? 15 : diff <= 5 ? 10 : diff <= 12 ? 4 : 0;
-        }
-        return Math.Clamp(score, 0, 100);
+        var title = TitleSimilarity(req.Title, hit.TrackName);
+        var artist = ArtistSimilarity(req.Artist, hit.ArtistName);
+        var duration = DurationSimilarity(req.Duration, hit.Duration);
+        var total = 100 * (0.45 * title + 0.40 * artist + 0.15 * duration);
+        return Math.Clamp((int)Math.Round(total), 0, 100);
     }
+
+    private static int SourceRank(string source) => source switch
+    {
+        "LRCLIB" => 0,
+        "NetEase" => 1,
+        "qqmusic" or "QQMusic" => 2,
+        _ => 3,
+    };
 
     // ---- LRCLIB --------------------------------------------------------------
 
@@ -580,7 +642,7 @@ public static class LyricsService
     {
         var startedAt = Environment.TickCount64;
         var providers = string.IsNullOrWhiteSpace(req.Providers)
-            ? "qqmusic,lrclib,netease"
+            ? "lrclib,netease,qqmusic"
             : req.Providers.ToLowerInvariant();
 
         var tasks = new List<(string Name, Task<List<LyricHit>> Task)>();
@@ -618,9 +680,10 @@ public static class LyricsService
         }
 
         var winner = all
-            .Where(h => h.Score >= 50 &&
+            .Where(h => h.Score >= 65 &&
                         ((h.ParsedLines?.Count ?? 0) > 0 || h.SyncedLyrics.Length > 0))
             .OrderByDescending(h => h.Score)
+            .ThenBy(h => SourceRank(h.Source))
             .ThenBy(h => h.Duration > 0 && req.Duration > 0 ? Math.Abs(h.Duration - req.Duration) : 0)
             .FirstOrDefault();
 
@@ -680,7 +743,7 @@ public static class LyricsService
     public static async Task<string> CandidatesAsync(Request req)
     {
         var list = new List<LyricHit>();
-        var providers = string.IsNullOrWhiteSpace(req.Providers) ? "qqmusic,lrclib,netease" : req.Providers.ToLowerInvariant();
+        var providers = string.IsNullOrWhiteSpace(req.Providers) ? "lrclib,netease,qqmusic" : req.Providers.ToLowerInvariant();
         if (providers.Contains("qqmusic") || providers.Contains("qq"))
         {
             try { list.AddRange(await FetchQQMusicAsync(req)); } catch { }

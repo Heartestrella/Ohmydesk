@@ -16,7 +16,7 @@ export const manifest = {
   "schema": 1,
   "id": "lyrics",
   "name": "歌词",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "wallpaper_mypage",
   "description": "本地 LRC / Native Host 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
   "tags": [
@@ -67,7 +67,7 @@ export const manifest = {
       "options": [
         {
           "value": "",
-          "label": "全部（QQ 优先）"
+          "label": "全部（LRCLIB / 网易云优先，QQ 兜底）"
         },
         {
           "value": "qqmusic,lrclib",
@@ -123,7 +123,7 @@ export default {
       default: '',
       hint: '只在 Native Host 可用时生效',
       options: [
-        { value: '', label: '全部（QQ 优先）' },
+        { value: '', label: '全部（LRCLIB / 网易云优先，QQ 兜底）' },
         { value: 'qqmusic,lrclib', label: 'QQ 音乐 + LRCLIB' },
         { value: 'netease,lrclib', label: '网易云 + LRCLIB' },
         { value: 'lrclib', label: '仅 LRCLIB' },
