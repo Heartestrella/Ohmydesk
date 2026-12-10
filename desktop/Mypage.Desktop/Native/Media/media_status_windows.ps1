@@ -116,10 +116,27 @@ while ($true) {
       $title = [string]$props.Title
       $artist = [string]$props.Artist
       $album = [string]$props.AlbumTitle
+      $readAt = [DateTimeOffset]::Now
       $position = [double]$timeline.Position.TotalSeconds - [double]$timeline.StartTime.TotalSeconds
       $duration = [double]$timeline.EndTime.TotalSeconds - [double]$timeline.StartTime.TotalSeconds
+
+      # Position 是“LastUpdatedTime 时刻”的位置，不是读取瞬间的位置。
+      # 网易云的 SMTC 通常一两秒才刷新一次 timeline；如果只搬 Position，
+      # 前端会在 3s/2s/3s 之间反复回拨。这里按时间差补上从上次更新到现在的播放量。
+      if ([string]$info.PlaybackStatus -eq 'Playing') {
+        try {
+          $lastUpdated = $timeline.LastUpdatedTime
+          if ($lastUpdated -ne $null -and $lastUpdated -ne [DateTimeOffset]::MinValue) {
+            $ageSeconds = ($readAt - $lastUpdated).TotalSeconds
+            if ($ageSeconds -gt 0 -and $ageSeconds -lt 30) { $position += $ageSeconds }
+          }
+        } catch {
+          # 某些播放器不提供 LastUpdatedTime，保留原始 Position。
+        }
+      }
       if ($position -lt 0) { $position = 0 }
       if ($duration -lt 0) { $duration = 0 }
+      if ($duration -gt 0 -and $position -gt $duration) { $position = $duration }
 
       $thumbKey = $app + '|' + $title + '|' + $artist + '|' + $album
       $now = [DateTime]::UtcNow
@@ -183,7 +200,7 @@ while ($true) {
         canSeek = [bool]$info.Controls.IsPlaybackPositionEnabled
         isCurrent = ($app -ne '' -and $app -eq $currentApp)
         thumbnailKey = $thumbKey
-        readAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+        readAt = $readAt.ToUnixTimeMilliseconds()
       }
       # 只在确认了新封面时才带上 thumbnail；否则留空，让前端先清掉旧图。
       if (-not [string]::IsNullOrEmpty($thumbUri)) { $row['thumbnail'] = $thumbUri }

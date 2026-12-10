@@ -230,7 +230,7 @@ public sealed class UpdateService
     private static Version ReadCurrentVersion()
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        return version is null ? new Version(0, 7, 7) : new Version(version.Major, version.Minor, Math.Max(0, version.Build));
+        return version is null ? new Version(0, 7, 8) : new Version(version.Major, version.Minor, Math.Max(0, version.Build));
     }
 
     private static Version? ParseVersion(string tag)

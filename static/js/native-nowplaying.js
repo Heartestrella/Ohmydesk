@@ -50,6 +50,7 @@
     ambientTimer: 0,
     busy: false,
     failures: 0,
+    seekGuardUntil: 0,
     lastActivityAt: Date.now(),
     lastActivityNote: 0
   };
@@ -513,6 +514,7 @@
     state.media.title = '';
     state.trackKey = '';
     state.coverUrl = '';
+    state.seekGuardUntil = 0;
     state.coverVersion = '';
     state.coverData = '';
     state.coverLoading = false;
@@ -548,11 +550,28 @@
       canSeek: Boolean(data.canSeek),
       thumbnail: String(data.thumbnail || '')
     };
+    var nextKey = title + '\u0000' + artist + '\u0000' + album;
+    var previous = state.media;
+    var predicted = currentPosition();
+    var seeking = performance.now() < state.seekGuardUntil;
+
+    // 某些播放器（典型是网易云）的 SMTC timeline 一两秒才刷新一次，
+    // 每次轮询拿到的新位置可能比当前预测位置还小；直接覆盖会让进度
+    // 在 3s→2s→3s 之间反复跳。同一首歌内小幅回退视为旧快照，
+    // 保留已经走到的播放位置；真正的用户拖动进度由 seekGuard 放行。
+    if (next.state === 'Playing' && previous.state === 'Playing' && nextKey === state.trackKey) {
+      if (seeking) {
+        if (Math.abs(next.position - predicted) > 0.5) next.position = predicted;
+      } else if (next.position < predicted - 0.5 && predicted - next.position < 5) {
+        next.position = predicted;
+      }
+    }
+
     state.media = next;
     state.statusAt = performance.now();
     state.failures = 0;
 
-    var key = title + '\u0000' + artist + '\u0000' + album;
+    var key = nextKey;
     if (key !== state.trackKey) {
       state.trackKey = key;
       state.coverFailed = '';
@@ -601,6 +620,7 @@
       });
       state.media.position = seconds;
       state.statusAt = performance.now();
+      state.seekGuardUntil = performance.now() + 2500;
       render();
       window.setTimeout(poll, 160);
     } catch (_) { /* 播放器不支持定位时保持原状 */ }
