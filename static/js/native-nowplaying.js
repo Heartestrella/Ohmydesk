@@ -550,7 +550,10 @@
       canSeek: Boolean(data.canSeek),
       thumbnail: String(data.thumbnail || '')
     };
-    var nextKey = title + '\u0000' + artist + '\u0000' + album;
+    // 曲目标识不把 album 算进去：网易云的 SMTC 在多个会话/刷新阶段
+    // 会交替给出空专辑和非空专辑，带上 album 会让同一首歌被误判为换歌，
+    // 歌词和时间轴也跟着反复重置。
+    var nextKey = title + '\u0000' + artist;
     var previous = state.media;
     var predicted = currentPosition();
     var seeking = performance.now() < state.seekGuardUntil;
