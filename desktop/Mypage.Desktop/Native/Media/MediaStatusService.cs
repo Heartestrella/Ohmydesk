@@ -64,6 +64,7 @@ public sealed class MediaStatusService : IDisposable
     private readonly List<string> _thumbOrder = new();
     private readonly Dictionary<string, string> _sessionKeys = new();
     private readonly Dictionary<string, string> _sessionCovers = new();
+    private readonly NeteaseProgressReader _netease = new();
 
     private MediaStatusInfo _status = new() { Ok = false, Error = "SMTC reader starting" };
     private DateTime _updatedUtc;
@@ -91,6 +92,7 @@ public sealed class MediaStatusService : IDisposable
     public void Start()
     {
         if (_thread != null) return;
+        _netease.Start();
         _thread = new Thread(RunLoop) { IsBackground = true, Name = "smtc-reader" };
         _thread.Start();
     }
@@ -170,6 +172,10 @@ public sealed class MediaStatusService : IDisposable
 
     private void Publish(MediaStatusInfo status)
     {
+        // 网易云的 SMTC timeline 不可用，读取器就绪后覆盖真实进度；
+        // 这里先处理，后面的封面/缓存逻辑完全不受影响。
+        _netease.Apply(status);
+
         lock (_gate)
         {
             if (status.ReadAt == 0) status.ReadAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -384,6 +390,7 @@ public sealed class MediaStatusService : IDisposable
     public void Dispose()
     {
         _stopping = true;
+        _netease.Dispose();
         try
         {
             if (_process is { HasExited: false }) _process.Kill(true);

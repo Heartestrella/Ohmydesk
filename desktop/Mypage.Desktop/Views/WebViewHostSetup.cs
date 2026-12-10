@@ -23,7 +23,8 @@ internal static class WebViewHostSetup
         "/icon/",
         "/wallpaper-cover",
         "/wallpaper-media",
-        "/convert/file"
+        // /convert 必须是前缀：转换插件用 XHR + multipart 上传，无法走 host object 的文本桥。
+        "/convert"
     };
 
     public static async Task PrepareAsync(CoreWebView2 core, NativeHostService host)

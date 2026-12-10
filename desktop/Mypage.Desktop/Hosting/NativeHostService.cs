@@ -27,7 +27,10 @@ namespace Mypage.Desktop.Hosting;
 /// </summary>
 public sealed class NativeHostService : IDisposable
 {
-    public const string Version = "0.7.6-desktop";
+    public static readonly string Version =
+        typeof(NativeHostService).Assembly.GetName().Version is { } assemblyVersion
+            ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}"
+            : "0.7.9";
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -309,19 +312,46 @@ public sealed class NativeHostService : IDisposable
         // WebView2 没有“关闭 companion 小窗”这个概念，这里保留兼容空实现。
         app.MapPost("/ui", () => Results.Json(new { ok = true }, Json));
 
-        app.MapGet("/api", (HttpContext context) =>
+        app.MapGet("/api", async (HttpContext context) =>
         {
             var op = (context.Request.Query["op"].ToString() ?? "").Trim().ToLowerInvariant();
-            return op switch
+            switch (op)
             {
-                "health" => ApiOk(op, HealthPayload()),
-                "sysinfo" => ApiOk(op, SystemInfoReader.Read()),
-                "shortcuts" => ApiOk(op, _shortcuts.GetSnapshot(context.Request.Query["refresh"].ToString() == "1")),
-                "clipboard" => ApiOk(op, new { ok = true, text = ClipboardReader.ReadText() }),
-                "media-status" => ApiOk(op, BuildMediaStatus()),
-                "wallpapers" => ApiOk(op, BuildWallpaperSnapshot(context.Request.Query["refresh"].ToString() == "1")),
-                _ => ApiError(op, "unsupported op", StatusCodes.Status400BadRequest)
-            };
+                case "health":
+                    return ApiOk(op, HealthPayload());
+                case "sysinfo":
+                    return ApiOk(op, SystemInfoReader.Read());
+                case "shortcuts":
+                    return ApiOk(op, _shortcuts.GetSnapshot(context.Request.Query["refresh"].ToString() == "1"));
+                case "clipboard":
+                    return ApiOk(op, new { ok = true, text = ClipboardReader.ReadText() });
+                case "media-status":
+                    return ApiOk(op, BuildMediaStatus());
+                case "lyrics":
+                {
+                    var query = context.Request.Query;
+                    var title = (query["title"].ToString() ?? "").Trim();
+                    if (title.Length == 0) title = (query["q"].ToString() ?? "").Trim();
+                    var request = new LyricsService.Request(
+                        title,
+                        (query["artist"].ToString() ?? "").Trim(),
+                        (query["album"].ToString() ?? "").Trim(),
+                        double.TryParse(query["duration"].ToString(), out var duration) ? duration : 0,
+                        (query["providers"].ToString() ?? "").Trim());
+                    if (request.Title.Length == 0)
+                        return ApiError(op, "title required", StatusCodes.Status400BadRequest);
+
+                    var json = query["resolve"].ToString() == "1"
+                        ? await LyricsService.ResolveAsync(request)
+                        : await LyricsService.CandidatesAsync(request);
+                    using var document = JsonDocument.Parse(json);
+                    return ApiOk(op, document.RootElement.Clone());
+                }
+                case "wallpapers":
+                    return ApiOk(op, BuildWallpaperSnapshot(context.Request.Query["refresh"].ToString() == "1"));
+                default:
+                    return ApiError(op, "unsupported op", StatusCodes.Status400BadRequest);
+            }
         });
 
         app.MapPost("/api", async (HttpContext context) =>
@@ -640,31 +670,16 @@ public sealed class NativeHostService : IDisposable
             var current = _settings!.Read();
             try
             {
-                var body = await JsonSerializer.DeserializeAsync<WallpaperSettings>(
-                    context.Request.Body, Json);
-                if (body is null)
+                var bodyNode = await JsonNode.ParseAsync(context.Request.Body);
+                if (bodyNode is not JsonObject body)
                     return Results.Json(new { ok = false, error = "bad json", settings = current }, Json, statusCode: 400);
 
-                current.Theme = body.Theme;
-                current.Showclock = body.Showclock;
-                current.Showwidgets = body.Showwidgets;
-                current.Showstatus = body.Showstatus;
-                current.Accentcolor = body.Accentcolor;
-                current.Cardopacity = body.Cardopacity;
-                current.Visualizer = body.Visualizer;
-                current.Nowplaying = body.Nowplaying;
-                current.Lyricsindependent = body.Lyricsindependent;
-                current.Lyricsambient = body.Lyricsambient;
-                current.Lyricsambientseconds = body.Lyricsambientseconds;
-                current.Shortcuts = body.Shortcuts;
-                current.Shortcutlimit = body.Shortcutlimit;
-                current.Backgroundtype = body.Backgroundtype;
-                current.Backgroundurl = body.Backgroundurl;
-                current.Backgroundopacity = body.Backgroundopacity;
-                current.Backgroundblur = body.Backgroundblur;
-                current.Backgrounddim = body.Backgrounddim;
+                var currentNode = JsonSerializer.SerializeToNode(current, Json)?.AsObject() ?? new JsonObject();
+                foreach (var (key, value) in body)
+                    currentNode[key] = value?.DeepClone();
 
-                var saved = _settings.Save(current);
+                var merged = currentNode.Deserialize<WallpaperSettings>(Json) ?? current;
+                var saved = _settings.Save(merged);
                 return Results.Json(new { ok = true, settings = saved, applied = true, message = "已保存" }, Json);
             }
             catch (Exception ex)

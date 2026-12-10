@@ -414,6 +414,11 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
     private bool CursorInsideRegions(int screenX, int screenY)
     {
+        // 热区窗口的原点不一定在屏幕 (0,0)（任务栏左/上时 work area 有偏移），
+        // 统一让热区做屏幕坐标到客户区的转换。
+        if (_hotZone is not null && _hotZone.Handle != IntPtr.Zero &&
+            _hotZone.ContainsScreenPoint(screenX, screenY))
+            return true;
         if (_hitRegions.Count == 0) return false;
 
         var scale = GetDpiScale();
@@ -481,13 +486,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         if (_core is null || _hwnd == IntPtr.Zero) return false;
 
         var value = lParam.ToInt64();
-        var screenX = unchecked((short)(value & 0xFFFF));
-        var screenY = unchecked((short)((value >> 16) & 0xFFFF));
+        var clientX = unchecked((short)(value & 0xFFFF));
+        var clientY = unchecked((short)((value >> 16) & 0xFFFF));
 
         var scale = GetDpiScale();
         if (scale <= 0) scale = 1;
-        var x = Math.Round(screenX / scale, 1);
-        var y = Math.Round(screenY / scale, 1);
+        var x = Math.Round(clientX / scale, 1);
+        var y = Math.Round(clientY / scale, 1);
 
         var w = wParam.ToInt64();
         var buttons = 0;
@@ -495,17 +500,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         if ((w & 0x0002) != 0) buttons |= 2;  // MK_RBUTTON
         if ((w & 0x0010) != 0) buttons |= 4;  // MK_MBUTTON
 
-        var modifiers = 0;
-        var keys = System.Windows.Input.Keyboard.Modifiers;
-        if ((keys & System.Windows.Input.ModifierKeys.Alt) != 0) modifiers |= 1;
-        if ((keys & System.Windows.Input.ModifierKeys.Control) != 0) modifiers |= 2;
-        if ((keys & System.Windows.Input.ModifierKeys.Windows) != 0) modifiers |= 4;
-        if ((keys & System.Windows.Input.ModifierKeys.Shift) != 0) modifiers |= 8;
+        var modifiers = CurrentModifiers();
 
         string type;
         var button = "none";
         var clickCount = 0;
         var deltaY = 0.0;
+        var deltaX = 0.0;
 
         switch (msg)
         {
@@ -517,7 +518,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 type = "mousePressed";
                 button = "left";
                 buttons |= 1;
-                clickCount = NextClickCount(screenX, screenY);
+                clickCount = NextClickCount(clientX, clientY);
                 break;
 
             case Win32.WM_LBUTTONUP:
@@ -566,11 +567,14 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             case Win32.WM_MOUSEHWHEEL:
                 type = "mouseWheel";
                 var delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
-                deltaY = msg == Win32.WM_MOUSEWHEEL ? -(delta / 120.0) * 100 : 0;
-                if (msg == Win32.WM_MOUSEHWHEEL)
+                if (msg == Win32.WM_MOUSEWHEEL)
                 {
-                    // 横向滚轮：CDP 用 deltaX，这里借用 deltaY 字段传负值。
-                    deltaY = 0;
+                    deltaY = -(delta / 120.0) * 100;
+                }
+                else
+                {
+                    // 横向滚轮：CDP 的 deltaX 正方向与系统滚轮相反。
+                    deltaX = -(delta / 120.0) * 100;
                 }
                 break;
 
@@ -583,7 +587,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             $"\"y\":{y.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
             $"\"button\":\"{button}\",\"buttons\":{buttons},\"clickCount\":{clickCount}," +
             $"\"modifiers\":{modifiers},\"deltaY\":{deltaY.ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
-            $"\"deltaX\":0}}";
+            $"\"deltaX\":{deltaX.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}";
 
         try
         {
@@ -597,6 +601,16 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             DesktopLog.Write($"cdp input exception: {ex.GetType().Name} {ex.Message}");
             return false;
         }
+    }
+
+    private static int CurrentModifiers()
+    {
+        var modifiers = 0;
+        if ((Win32.GetKeyState(0x12) & 0x8000) != 0) modifiers |= 1;       // Alt
+        if ((Win32.GetKeyState(0x11) & 0x8000) != 0) modifiers |= 2;       // Ctrl
+        if (((Win32.GetKeyState(0x5B) | Win32.GetKeyState(0x5C)) & 0x8000) != 0) modifiers |= 4;
+        if ((Win32.GetKeyState(0x10) & 0x8000) != 0) modifiers |= 8;       // Shift
+        return modifiers;
     }
 
     private int NextClickCount(int x, int y)

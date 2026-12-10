@@ -1,6 +1,9 @@
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,11 +13,16 @@ namespace Mypage.Desktop.Native.Lyrics;
 /// <summary>
 /// 歌词检索代理：WebView2 直接访问 LRCLIB / 网易云会被 CORS 拦住，
 /// 由本机后端代取。移植自 main 分支 companion 的 lyrics.go / lyrics_match.go，
-/// 保留 LRCLIB + NetEase 两个来源与统一评分口径；QQ/酷狗/汽水需要额外签名，暂未实现。
+/// 当前实现 LRCLIB、QQ 音乐和网易云三个来源；酷狗/汽水仍未接入。
 /// </summary>
 public static class LyricsService
 {
     private static readonly HttpClient Http = CreateClient();
+    private static readonly Regex LrcTimePattern =
+        new(@"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
+    private static readonly Regex CreditPattern =
+        new(@"^(?:作词|作曲|编曲|制作人|监制|混音|混音工程|母带|录音|录音助理|录音工程|和声|合声|合声编写|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长|词|曲)\s*[:：]",
+            RegexOptions.Compiled);
 
     private static HttpClient CreateClient()
     {
@@ -33,6 +41,7 @@ public static class LyricsService
     public sealed class LyricHit
     {
         public string Id { get; init; } = "";
+        public string Mid { get; init; } = "";
         public string TrackName { get; init; } = "";
         public string ArtistName { get; init; } = "";
         public double Duration { get; init; }
@@ -41,6 +50,17 @@ public static class LyricsService
         public bool Instrumental { get; init; }
         public string Source { get; init; } = "";
         public int Score { get; set; }
+        public bool WordLevel { get; init; }
+        public List<LyricLine>? ParsedLines { get; init; }
+    }
+
+    public sealed class LyricLine
+    {
+        public double Start { get; init; }
+        public double End { get; set; }
+        public string Text { get; init; } = "";
+        public string Trans { get; set; } = "";
+        public string Roma { get; set; } = "";
     }
 
     public sealed record Request(string Title, string Artist, string Album, double Duration, string Providers);
@@ -207,33 +227,385 @@ public static class LyricsService
         return string.Join('\n', output);
     }
 
+    // ---- QQ 音乐 ------------------------------------------------------------
+
+    private static async Task<List<LyricHit>> FetchQQMusicAsync(Request req)
+    {
+        var query = string.Join(' ', new[] { req.Title, req.Artist }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (query.Length == 0) return new();
+
+        var payload = new Dictionary<string, object>
+        {
+            ["comm"] = new Dictionary<string, object>
+            {
+                ["ct"] = "11",
+                ["v"] = "20080508",
+                ["tmeLoginType"] = "0",
+                ["tmeLoginMethod"] = "0"
+            },
+            ["music.search.SearchCgiService.DoSearchForQQMusicMobile"] = new Dictionary<string, object>
+            {
+                ["module"] = "music.search.SearchCgiService",
+                ["method"] = "DoSearchForQQMusicMobile",
+                ["param"] = new Dictionary<string, object>
+                {
+                    ["query"] = query,
+                    ["highlight"] = 1,
+                    ["searchid"] = "",
+                    ["sub_searchid"] = 0,
+                    ["search_type"] = 0,
+                    ["nqc_flag"] = 0,
+                    ["sin"] = 0,
+                    ["ein"] = 30,
+                    ["page_num"] = 1,
+                    ["num_per_page"] = 30,
+                    ["cat"] = 2,
+                    ["grp"] = 1,
+                    ["remoteplace"] = "",
+                    ["from"] = "",
+                    ["multi_zhida"] = 1,
+                    ["sem"] = 0,
+                    ["related_data"] = "",
+                    ["ambi_data"] = ""
+                }
+            }
+        };
+
+        using var doc = await PostJsonAsync(
+            "https://u6.y.qq.com/cgi-bin/musicu.fcg",
+            JsonSerializer.Serialize(payload),
+            "application/x-www-form-urlencoded",
+            new Dictionary<string, string>
+            {
+                ["User-Agent"] = "QQMusic 20080508(android)",
+                ["Referer"] = "https://y.qq.com/"
+            });
+        if (doc is null) return new();
+
+        var hits = new List<LyricHit>();
+        foreach (var property in doc.RootElement.EnumerateObject())
+        {
+            if (property.Name is "code" or "ts" or "start_ts" or "traceid") continue;
+            if (property.Value.ValueKind != JsonValueKind.Object) continue;
+            if (property.Value.TryGetProperty("code", out var topCode) && topCode.GetInt32() != 0) continue;
+            if (!property.Value.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Object) continue;
+            if (data.TryGetProperty("code", out var dataCode) && dataCode.GetInt32() != 0) continue;
+            if (!data.TryGetProperty("body", out var body) ||
+                !body.TryGetProperty("item_song", out var songs) ||
+                songs.ValueKind != JsonValueKind.Array) continue;
+
+            foreach (var song in songs.EnumerateArray())
+            {
+                var name = Str(song, "name");
+                if (name.Length == 0) continue;
+                var id = song.TryGetProperty("id", out var idElement) ? idElement.ToString() : "";
+                var mid = Str(song, "mid");
+                var artists = "";
+                if (song.TryGetProperty("singer", out var singer) && singer.ValueKind == JsonValueKind.Array)
+                    artists = string.Join("/", singer.EnumerateArray().Select(a => Str(a, "name")).Where(s => s.Length > 0));
+                var album = "";
+                if (song.TryGetProperty("album", out var albumElement) && albumElement.ValueKind == JsonValueKind.Object)
+                    album = Str(albumElement, "name");
+
+                hits.Add(new LyricHit
+                {
+                    Id = id,
+                    Mid = mid,
+                    TrackName = name,
+                    ArtistName = artists,
+                    Duration = Num(song, "interval"),
+                    Source = "qqmusic"
+                });
+            }
+        }
+
+        foreach (var hit in hits) hit.Score = Score(hit, req);
+        var ordered = hits.Where(h => h.Score >= 50).OrderByDescending(h => h.Score).Take(4).ToList();
+        var results = new List<LyricHit>();
+        foreach (var hit in ordered)
+        {
+            var (main, trans, roma) = await FetchQQTextAsync(hit);
+            if (main.Length == 0) continue;
+            var lines = ParseQrc(main, trans, roma);
+            if (lines.Count == 0) lines = ParseLrc(main);
+            if (lines.Count > 0 && lines[0].Start < 1 && lines[0].Text.Contains(" - "))
+                lines.RemoveAt(0);
+            if (lines.Count == 0) continue;
+
+            results.Add(new LyricHit
+            {
+                Id = "qqmusic:" + hit.Id,
+                Mid = hit.Mid,
+                TrackName = hit.TrackName,
+                ArtistName = hit.ArtistName,
+                Duration = hit.Duration,
+                SyncedLyrics = ToLrc(lines),
+                Source = "qqmusic",
+                WordLevel = false,
+                ParsedLines = lines,
+                Score = hit.Score
+            });
+            break;
+        }
+        return results;
+    }
+
+    private static async Task<(string Main, string Trans, string Roma)> FetchQQTextAsync(LyricHit hit)
+    {
+        if (hit.Id.Length > 0)
+        {
+            var form = new Dictionary<string, string>
+            {
+                ["version"] = "15",
+                ["miniversion"] = "82",
+                ["lrctype"] = "4",
+                ["musicid"] = hit.Id
+            };
+            var xml = await PostFormAsync(
+                "https://c.y.qq.com/qqmusic/fcgi-bin/lyric_download.fcg", form,
+                new Dictionary<string, string> { ["Referer"] = "https://y.qq.com/" });
+            if (!string.IsNullOrWhiteSpace(xml))
+            {
+                var parsed = ParseQQDownload(xml);
+                if (parsed.Main.Length > 0 || parsed.Trans.Length > 0) return parsed;
+            }
+        }
+
+        if (hit.Mid.Length == 0) return ("", "", "");
+        var legacy = await PostFormAsync(
+            "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+            new Dictionary<string, string>
+            {
+                ["songmid"] = hit.Mid,
+                ["format"] = "json",
+                ["nobase64"] = "1",
+                ["g_tk"] = "5381",
+                ["inCharset"] = "utf8",
+                ["outCharset"] = "utf-8"
+            },
+            new Dictionary<string, string> { ["Referer"] = "https://y.qq.com/" });
+        if (string.IsNullOrWhiteSpace(legacy)) return ("", "", "");
+
+        try
+        {
+            using var doc = JsonDocument.Parse(legacy);
+            var root = doc.RootElement;
+            return (DecodeQQText(Str(root, "lyric")), DecodeQQText(Str(root, "trans")), "");
+        }
+        catch (JsonException)
+        {
+            return ("", "", "");
+        }
+    }
+
+    private static (string Main, string Trans, string Roma) ParseQQDownload(string raw)
+    {
+        raw = raw.Replace("<!--", "", StringComparison.Ordinal)
+                 .Replace("-->", "", StringComparison.Ordinal);
+
+        string Extract(string tag)
+        {
+            var match = Regex.Match(raw,
+                "<" + Regex.Escape(tag) + "\\b[^>]*>\\s*<!\\[CDATA\\[(.*?)\\]\\]>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            return match.Success ? match.Groups[1].Value : "";
+        }
+
+        var main = DecryptQrc(Extract("content"));
+        var trans = DecryptQrc(Extract("contentts"));
+        var roma = DecryptQrc(Extract("contentroma"));
+
+        if (main.Length == 0)
+        {
+            var attribute = Regex.Match(raw,
+                "<Lyric_1\\b[^>]*LyricContent\\s*=\\s*\"([^\"]*)\"",
+                RegexOptions.IgnoreCase);
+            if (attribute.Success) main = DecryptQrc(attribute.Groups[1].Value);
+        }
+
+        return (main, trans, roma);
+    }
+
+    private static string DecodeQQText(string value)
+    {
+        value = value.Trim();
+        if (value.Length == 0) return "";
+        if (value.StartsWith('[')) return value;
+        return DecryptQrc(value);
+    }
+
+    /// <summary>QQ QRC：三重 DES（ECB）+ zlib。密钥和 companion 保持一致。</summary>
+    private static string DecryptQrc(string hexText)
+    {
+        hexText = hexText.Trim();
+        if (hexText.Length == 0 || hexText.Length % 2 != 0) return "";
+
+        byte[] encrypted;
+        try
+        {
+            encrypted = Convert.FromHexString(hexText);
+        }
+        catch (FormatException)
+        {
+            return "";
+        }
+        if (encrypted.Length == 0 || encrypted.Length % 8 != 0) return "";
+
+        try
+        {
+            using var des = TripleDES.Create();
+            des.Key = Encoding.UTF8.GetBytes("!@#)(*$%123ZXC!@!@#)(NHL");
+            des.Mode = CipherMode.ECB;
+            des.Padding = PaddingMode.None;
+            using var decryptor = des.CreateDecryptor();
+            var plain = decryptor.TransformFinalBlock(encrypted, 0, encrypted.Length);
+
+            using var input = new MemoryStream(plain);
+            using var zlib = new ZLibStream(input, CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            zlib.CopyTo(output);
+            var data = output.ToArray();
+            if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+                data = data[3..];
+            return Encoding.UTF8.GetString(data);
+        }
+        catch (CryptographicException)
+        {
+            return "";
+        }
+        catch (InvalidDataException)
+        {
+            return "";
+        }
+    }
+
+    private static string ToLrc(IEnumerable<LyricLine> lines)
+    {
+        return string.Join('\n', lines.Select(line =>
+        {
+            var total = Math.Max(0, line.Start);
+            var minutes = (int)(total / 60);
+            var seconds = total - minutes * 60;
+            return $"[{minutes:00}:{seconds:00.00}]{line.Text}";
+        }));
+    }
+
+    private static List<LyricLine> ParseQrc(string main, string trans, string roma)
+    {
+        var lines = new List<LyricLine>();
+        if (string.IsNullOrWhiteSpace(main)) return lines;
+
+        var linePattern = new Regex(@"^\[(\d+),(\d+)\](.*)$", RegexOptions.Compiled);
+        var syllablePattern = new Regex(@"\(-?\d+,\d+\)", RegexOptions.Compiled);
+        var translations = ParseTimedText(trans);
+        var romanizations = ParseTimedText(roma);
+
+        foreach (var raw in main.Replace("\r", "").Split('\n'))
+        {
+            var match = linePattern.Match(raw.Trim());
+            if (!match.Success) continue;
+
+            var start = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0;
+            var length = double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) / 1000.0;
+            var text = syllablePattern.Replace(match.Groups[3].Value, "").Trim();
+            if (text.Length == 0 || CreditPattern.IsMatch(text)) continue;
+
+            lines.Add(new LyricLine
+            {
+                Start = start,
+                End = start + Math.Max(0, length),
+                Text = text,
+                Trans = NearestText(translations, start),
+                Roma = NearestText(romanizations, start)
+            });
+        }
+
+        return lines.OrderBy(l => l.Start).ToList();
+    }
+
+    private static Dictionary<double, string> ParseTimedText(string raw)
+    {
+        var output = new Dictionary<double, string>();
+        if (string.IsNullOrWhiteSpace(raw)) return output;
+
+        foreach (var row in raw.Replace("\r", "").Split('\n'))
+        {
+            var matches = LrcTimePattern.Matches(row);
+            if (matches.Count == 0) continue;
+            var text = LrcTimePattern.Replace(row, "").Trim();
+            if (text.Length == 0) continue;
+            foreach (Match match in matches)
+            {
+                var start = StampTime(match);
+                output[start] = text;
+            }
+        }
+        return output;
+    }
+
+    private static string NearestText(Dictionary<double, string> source, double time)
+    {
+        var best = "";
+        var bestDiff = 0.5;
+        foreach (var (key, value) in source)
+        {
+            var diff = Math.Abs(key - time);
+            if (diff <= bestDiff)
+            {
+                bestDiff = diff;
+                best = value;
+            }
+        }
+        return best;
+    }
+
+    private static double StampTime(Match match)
+    {
+        var minutes = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        var seconds = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+        var fraction = match.Groups[3].Success ? match.Groups[3].Value : "0";
+        var ms = fraction.Length switch
+        {
+            1 => int.Parse(fraction, CultureInfo.InvariantCulture) * 100,
+            2 => int.Parse(fraction, CultureInfo.InvariantCulture) * 10,
+            _ => int.Parse(fraction, CultureInfo.InvariantCulture)
+        };
+        return minutes * 60 + seconds + ms / 1000.0;
+    }
+
     // ---- 聚合 ----------------------------------------------------------------
 
     public static async Task<string> ResolveAsync(Request req)
     {
-        var started = Environment.TickCount64;
+        var startedAt = Environment.TickCount64;
         var providers = string.IsNullOrWhiteSpace(req.Providers)
-            ? "lrclib,netease"
+            ? "qqmusic,lrclib,netease"
             : req.Providers.ToLowerInvariant();
 
         var tasks = new List<(string Name, Task<List<LyricHit>> Task)>();
+        if (providers.Contains("qqmusic") || providers.Contains("qq"))
+            tasks.Add(("qqmusic", FetchQQMusicAsync(req)));
         if (providers.Contains("lrclib")) tasks.Add(("lrclib", FetchLrclibAsync(req)));
         if (providers.Contains("netease")) tasks.Add(("netease", FetchNetEaseAsync(req)));
 
         var tried = new List<object>();
         var all = new List<LyricHit>();
-        var budget = TimeSpan.FromSeconds(6);
-        var deadline = Task.Delay(budget);
-        foreach (var (name, task) in tasks)
+        var deadline = Task.Delay(TimeSpan.FromSeconds(6));
+        var started = tasks.Select(t => (t.Name, Task: t.Task)).ToList();
+        var joined = Task.WhenAll(started.Select(t => t.Task));
+        await Task.WhenAny(joined, deadline);
+
+        foreach (var (name, task) in started)
         {
             List<LyricHit> hits;
-            try
+            if (!task.IsCompletedSuccessfully)
             {
-                // 共同预算 6 秒：慢源只等到预算用完，不拖住整个请求。
-                if (await Task.WhenAny(task, deadline) != task) throw new TimeoutException();
-                hits = await task;
+                tried.Add(new { source = name, score = 0, state = "error" });
+                continue;
             }
-            catch { hits = new(); }
+
+            hits = task.Result;
             if (hits.Count == 0)
             {
                 tried.Add(new { source = name, score = 0, state = "miss" });
@@ -245,32 +617,45 @@ public static class LyricsService
             tried.Add(new { source = name, score = best.Score, state = "hit" });
         }
 
-        var winner = all.Where(h => h.SyncedLyrics.Length > 0)
-                        .OrderByDescending(h => h.Score)
-                        .ThenBy(h => h.Duration > 0 && req.Duration > 0 ? Math.Abs(h.Duration - req.Duration) : 0)
-                        .FirstOrDefault();
+        var winner = all
+            .Where(h => h.Score >= 50 &&
+                        ((h.ParsedLines?.Count ?? 0) > 0 || h.SyncedLyrics.Length > 0))
+            .OrderByDescending(h => h.Score)
+            .ThenBy(h => h.Duration > 0 && req.Duration > 0 ? Math.Abs(h.Duration - req.Duration) : 0)
+            .FirstOrDefault();
 
-        var latency = (int)(Environment.TickCount64 - started);
+        var latency = (int)(Environment.TickCount64 - startedAt);
         if (winner == null)
         {
+            var instrumental = all.FirstOrDefault(h => h.Instrumental);
             return JsonSerializer.Serialize(new
             {
                 found = false,
                 status = "none",
-                hint = "没有找到歌词",
-                source = "",
-                score = 0,
+                hint = instrumental is null ? "没有找到歌词" : "纯音乐",
+                source = instrumental?.Source ?? "",
+                score = instrumental?.Score ?? 0,
                 lines = Array.Empty<object>(),
                 lrc = "",
                 tried,
                 latencyMs = latency,
-                duration = 0,
-                instrumental = false,
+                duration = instrumental?.Duration ?? 0,
+                instrumental = instrumental is not null,
                 wordLevel = false,
             });
         }
 
-        var lines = ParseLrc(winner.SyncedLyrics);
+        var lines = winner.ParsedLines is { Count: > 0 }
+            ? winner.ParsedLines
+            : ParseLrc(winner.SyncedLyrics);
+        var linePayload = lines.Select(line => new
+        {
+            time = Math.Round(line.Start, 3),
+            end = Math.Round(line.End, 3),
+            text = line.Text,
+            trans = line.Trans,
+            roma = line.Roma
+        }).ToList();
         return JsonSerializer.Serialize(new
         {
             found = lines.Count > 0,
@@ -278,13 +663,13 @@ public static class LyricsService
             hint = lines.Count > 0 ? "" : "没有找到歌词",
             source = winner.Source,
             score = winner.Score,
-            lines,
+            lines = linePayload,
             lrc = winner.SyncedLyrics,
             tried,
             latencyMs = latency,
             duration = winner.Duration,
             instrumental = winner.Instrumental,
-            wordLevel = false,
+            wordLevel = winner.WordLevel,
             trackName = winner.TrackName,
             artistName = winner.ArtistName,
             albumName = "",
@@ -295,8 +680,19 @@ public static class LyricsService
     public static async Task<string> CandidatesAsync(Request req)
     {
         var list = new List<LyricHit>();
-        try { list.AddRange(await FetchLrclibAsync(req)); } catch { }
-        try { list.AddRange(await FetchNetEaseAsync(req)); } catch { }
+        var providers = string.IsNullOrWhiteSpace(req.Providers) ? "qqmusic,lrclib,netease" : req.Providers.ToLowerInvariant();
+        if (providers.Contains("qqmusic") || providers.Contains("qq"))
+        {
+            try { list.AddRange(await FetchQQMusicAsync(req)); } catch { }
+        }
+        if (providers.Contains("lrclib"))
+        {
+            try { list.AddRange(await FetchLrclibAsync(req)); } catch { }
+        }
+        if (providers.Contains("netease"))
+        {
+            try { list.AddRange(await FetchNetEaseAsync(req)); } catch { }
+        }
         var payload = list.Select(h => new
         {
             id = h.Id,
@@ -311,33 +707,43 @@ public static class LyricsService
         return JsonSerializer.Serialize(payload);
     }
 
-    public static List<object> ParseLrc(string lrc)
+    public static List<LyricLine> ParseLrc(string lrc)
     {
-        var output = new List<object>();
-        var time = new Regex(@"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
-        foreach (var raw in lrc.Split('\n'))
+        var output = new List<LyricLine>();
+        if (string.IsNullOrWhiteSpace(lrc)) return output;
+
+        var offset = 0.0;
+        var offsetIndex = lrc.IndexOf("[offset:", StringComparison.OrdinalIgnoreCase);
+        if (offsetIndex >= 0)
+        {
+            var end = lrc.IndexOf(']', offsetIndex);
+            if (end > offsetIndex &&
+                double.TryParse(lrc[(offsetIndex + 8)..end].Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var parsedOffset))
+                offset = parsedOffset / 1000.0;
+        }
+
+        foreach (var raw in lrc.Replace("\r", "").Split('\n'))
         {
             var line = raw.Trim();
             if (line.Length == 0) continue;
-            var matches = time.Matches(line);
+            var matches = LrcTimePattern.Matches(line);
             if (matches.Count == 0) continue;
-            var text = time.Replace(line, "").Trim();
-            foreach (Match m in matches)
+            var text = LrcTimePattern.Replace(line, "").Trim();
+            if (text.Length == 0 || CreditPattern.IsMatch(text)) continue;
+
+            foreach (Match match in matches)
             {
-                var minutes = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                var seconds = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
-                var fraction = m.Groups[3].Success ? m.Groups[3].Value : "0";
-                var ms = fraction.Length switch
-                {
-                    1 => int.Parse(fraction) * 100,
-                    2 => int.Parse(fraction) * 10,
-                    _ => int.Parse(fraction),
-                };
-                var secondsTotal = minutes * 60 + seconds + ms / 1000.0;
-                output.Add(new { time = Math.Round(secondsTotal, 3), text, trans = "" });
+                var start = StampTime(match) + offset;
+                if (start < 0) start = 0;
+                if (output.Any(x => Math.Abs(x.Start - start) < 0.001 && x.Text == text)) continue;
+                output.Add(new LyricLine { Start = Math.Round(start, 3), Text = text });
             }
         }
-        return output.OrderBy(o => (double)o.GetType().GetProperty("time")!.GetValue(o)!).ToList();
+
+        var sorted = output.OrderBy(line => line.Start).ToList();
+        for (var i = 0; i < sorted.Count - 1; i++) sorted[i].End = sorted[i + 1].Start;
+        return sorted;
     }
 
     // ---- 工具 ----------------------------------------------------------------
@@ -351,6 +757,42 @@ public static class LyricsService
         if (!response.IsSuccessStatusCode) return null;
         await using var stream = await response.Content.ReadAsStreamAsync();
         return await JsonDocument.ParseAsync(stream);
+    }
+
+    private static async Task<JsonDocument?> PostJsonAsync(string url, string json, string contentType,
+        Dictionary<string, string>? headers)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(json, Encoding.UTF8, contentType)
+        };
+        if (headers != null)
+            foreach (var (k, v) in headers) request.Headers.TryAddWithoutValidation(k, v);
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        if (!response.IsSuccessStatusCode) return null;
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        try
+        {
+            return await JsonDocument.ParseAsync(stream);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string> PostFormAsync(string url, Dictionary<string, string> form,
+        Dictionary<string, string>? headers)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new FormUrlEncodedContent(form)
+        };
+        if (headers != null)
+            foreach (var (k, v) in headers) request.Headers.TryAddWithoutValidation(k, v);
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        if (!response.IsSuccessStatusCode) return "";
+        return await response.Content.ReadAsStringAsync();
     }
 
     private static string Str(JsonElement element, string name) =>

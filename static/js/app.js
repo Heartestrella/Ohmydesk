@@ -2968,7 +2968,9 @@
         state._configMigrated = false;
         persistConfig();
       }
-      state.version = '0.5.19';
+      state.version = String(
+        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.7.9'
+      );
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
         if (versionRes.ok) {

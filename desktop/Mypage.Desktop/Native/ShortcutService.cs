@@ -195,6 +195,9 @@ public sealed class ShortcutService
 
     public ShortcutItem? Find(string id)
     {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        // 图标/启动请求可能早于页面第一次 /shortcuts；先把缓存加载或扫一轮。
+        if (!_cacheLoaded) GetSnapshot(false);
         lock (_lock)
         {
             var hit = _items.FirstOrDefault(x => x.Id == id);

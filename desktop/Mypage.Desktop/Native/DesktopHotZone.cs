@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Input;
 
 namespace Mypage.Desktop.Native;
 
@@ -146,7 +145,7 @@ internal sealed class DesktopHotZone : IDisposable
 
                 // 页面已经上报的浮层优先于桌面图标：右键菜单可能压在图标上，
                 // 此时必须由菜单接住点击，否则 WM_NCHITTEST 会先返回穿透。
-                if (IsInside(lParam)) return new IntPtr(Win32.HTCLIENT);
+                if (IsInsideScreen(lParam)) return new IntPtr(Win32.HTCLIENT);
 
                 // 图标区域始终让给系统：选中、双击、图标右键菜单都由 DefView 处理。
                 if (DesktopIcons.TryHit(screenX, screenY, out var onIcon) && onIcon)
@@ -175,19 +174,19 @@ internal sealed class DesktopHotZone : IDisposable
                     return IntPtr.Zero;
                 }
 
-                if (IsInside(lParam)) _forward(msg, wParam, lParam);
+                if (IsInside(lParam)) ForwardToWebView(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             case Win32.WM_MOUSELEAVE:
                 _trackingLeave = false;
-                _forward(msg, wParam, lParam);
+                ForwardToWebView(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             case Win32.WM_LBUTTONDOWN:
                 if (IsInside(lParam))
                 {
                     _blankGesture = false;
-                    _forward(msg, wParam, lParam);
+                    ForwardToWebView(msg, wParam, lParam);
                 }
                 else
                 {
@@ -206,12 +205,12 @@ internal sealed class DesktopHotZone : IDisposable
                 }
                 else
                 {
-                    _forward(msg, wParam, lParam);
+                    ForwardToWebView(msg, wParam, lParam);
                 }
                 return IntPtr.Zero;
 
             case Win32.WM_LBUTTONDBLCLK:
-                if (IsInside(lParam)) _forward(msg, wParam, lParam);
+                if (IsInside(lParam)) ForwardToWebView(msg, wParam, lParam);
                 else
                 {
                     _forwardDesktop = true;
@@ -242,7 +241,7 @@ internal sealed class DesktopHotZone : IDisposable
                     return IntPtr.Zero;
                 }
 
-                _forward(msg, wParam, lParam);
+                ForwardToWebView(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             case Win32.WM_RBUTTONDBLCLK:
@@ -252,13 +251,13 @@ internal sealed class DesktopHotZone : IDisposable
             case Win32.WM_MBUTTONUP:
             case Win32.WM_XBUTTONDOWN:
             case Win32.WM_XBUTTONUP:
-                if (IsInside(lParam)) _forward(msg, wParam, lParam);
+                if (IsInside(lParam)) ForwardToWebView(msg, wParam, lParam);
                 else ForwardDesktop(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             case Win32.WM_MOUSEWHEEL:
             case Win32.WM_MOUSEHWHEEL:
-                if (IsInsideScreen(lParam)) _forward(msg, wParam, lParam);
+                if (IsInsideScreen(lParam)) ForwardToWebView(msg, wParam, lParam);
                 return IntPtr.Zero;
 
             default:
@@ -268,7 +267,9 @@ internal sealed class DesktopHotZone : IDisposable
 
     private IntPtr HandleRightDown(int msg, IntPtr wParam, IntPtr lParam)
     {
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        // 原生宿主没有 WPF 焦点，Keyboard.Modifiers 在这里经常永远是 None；
+        // 必须读 Win32 键盘状态，Shift+右键才能稳定走系统桌面菜单。
+        if ((Win32.GetKeyState(0x10) & 0x8000) != 0)
         {
             // Shift+右键：把这一组右键消息交给 DefView，弹 Windows 原生桌面菜单。
             _blankGesture = true;
@@ -282,7 +283,7 @@ internal sealed class DesktopHotZone : IDisposable
         {
             _blankGesture = false;
             _forwardDesktop = false;
-            _forward(msg, wParam, lParam);
+            ForwardToWebView(msg, wParam, lParam);
             return IntPtr.Zero;
         }
 
@@ -291,8 +292,7 @@ internal sealed class DesktopHotZone : IDisposable
         _forwardDesktop = false;
         _menuOpened = true;
         var point = PointFromLParam(lParam);
-        if (Win32.ScreenToClient(_hwnd, ref point))
-            _openMenu?.Invoke((int)(point.X / _scaleX), (int)(point.Y / _scaleY));
+        _openMenu?.Invoke((int)(point.X / _scaleX), (int)(point.Y / _scaleY));
         return IntPtr.Zero;
     }
 
@@ -306,6 +306,7 @@ internal sealed class DesktopHotZone : IDisposable
         if (target == IntPtr.Zero) return;
 
         var point = PointFromLParam(lParam);
+        if (!Win32.ClientToScreen(_hwnd, ref point)) return;
         if (!Win32.ScreenToClient(target, ref point)) return;
         var packed = ((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF);
         Win32.SendMessageW(target, msg, wParam, new IntPtr(packed));
@@ -319,20 +320,39 @@ internal sealed class DesktopHotZone : IDisposable
 
     private bool IsInsideScreen(IntPtr lParam)
     {
-        var value = lParam.ToInt64();
-        var point = new Win32.POINT
-        {
-            X = unchecked((short)(value & 0xFFFF)),
-            Y = unchecked((short)((value >> 16) & 0xFFFF))
-        };
+        var point = PointFromLParam(lParam);
+        if (!Win32.ScreenToClient(_hwnd, ref point)) return false;
         return IsInsideDip(point.X, point.Y);
     }
 
-    private bool IsInsideDip(int screenX, int screenY)
+    /// <summary>给键盘守卫用：屏幕坐标是否落在已上报的交互区域内。</summary>
+    public bool ContainsScreenPoint(int screenX, int screenY)
     {
-        var dipX = screenX / _scaleX;
-        var dipY = screenY / _scaleY;
+        var point = new Win32.POINT { X = screenX, Y = screenY };
+        if (!Win32.ScreenToClient(_hwnd, ref point)) return false;
+        return IsInsideDip(point.X, point.Y);
+    }
+
+    private bool IsInsideDip(int clientX, int clientY)
+    {
+        var dipX = clientX / _scaleX;
+        var dipY = clientY / _scaleY;
         return _regions.Any(rect => rect.Contains(dipX, dipY));
+    }
+
+    /// <summary>
+    /// 热区的鼠标消息是客户区坐标；滚轮消息的 lParam 是屏幕坐标。
+    /// 统一转成 WebView2 需要的热区客户区坐标后再交给 shell。
+    /// </summary>
+    private bool ForwardToWebView(int msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg is not (Win32.WM_MOUSEWHEEL or Win32.WM_MOUSEHWHEEL))
+            return _forward(msg, wParam, lParam);
+
+        var point = PointFromLParam(lParam);
+        if (!Win32.ScreenToClient(_hwnd, ref point)) return false;
+        var packed = ((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF);
+        return _forward(msg, wParam, new IntPtr(packed));
     }
 
     private static Win32.POINT PointFromLParam(IntPtr lParam)
