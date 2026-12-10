@@ -445,6 +445,63 @@
     loadLyrics(state.media.title, state.media.artist, state.media.duration, true);
   }
 
+  // 原生宿主旧版载荷只有 time，没有 start；统一成 time，并按时间排序。
+  function normalizeMappedLines(rows) {
+    var mapped = (Array.isArray(rows) ? rows : []).map(function (line) {
+      return {
+        time: Math.max(0, numberOr(line && (line.start != null ? line.start : line.time), 0)),
+        text: String((line && (line.text || line.line)) || '').trim()
+      };
+    }).filter(function (line) { return !!line.text; }).sort(function (a, b) {
+      return a.time - b.time;
+    });
+
+    // 网易云双语歌词同一时间会有一条原文和一条翻译，桌面卡只保留一条，
+    // 否则同一行会被重复索引，当前行/下一行也会跳得很怪。
+    var result = [];
+    for (var i = 0; i < mapped.length; i++) {
+      var line = mapped[i];
+      var prev = result[result.length - 1];
+      if (prev && Math.abs(prev.time - line.time) < 0.08) {
+        if (line.text.length > prev.text.length) result[result.length - 1] = line;
+        continue;
+      }
+      result.push(line);
+    }
+    return result;
+  }
+
+  // 有些来源 lines 全是 0，但 lrc 本身带时间轴；用它兜底，避免歌词永远停在最后一行。
+  function parseLrcText(lrc) {
+    var rows = [];
+    String(lrc || '').split(/\r?\n/).forEach(function (raw) {
+      var line = String(raw || '').trim();
+      if (!line) return;
+      var times = [];
+      var re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+      var match;
+      while ((match = re.exec(line))) {
+        var minutes = parseInt(match[1], 10) || 0;
+        var seconds = parseInt(match[2], 10) || 0;
+        var fraction = match[3] ? parseInt((match[3] + '00').slice(0, 3), 10) / 1000 : 0;
+        times.push(minutes * 60 + seconds + fraction);
+      }
+      var text = line.replace(re, '').trim();
+      if (!text || !times.length) return;
+      times.forEach(function (time) { rows.push({ time: time, text: text }); });
+    });
+    return rows;
+  }
+
+  function normalizeLyricPayload(rows, lrc) {
+    var mapped = normalizeMappedLines(rows);
+    if (mapped.length && mapped.every(function (line) { return line.time <= 0.001; })) {
+      var parsed = normalizeMappedLines(parseLrcText(lrc));
+      if (parsed.some(function (line) { return line.time > 0.001; })) mapped = parsed;
+    }
+    return mapped;
+  }
+
   function loadLyrics(title, artist, duration, isRetry) {
     var key = title + '\u0000' + artist;
     var seq = ++state.lyrics.seq;
@@ -480,12 +537,7 @@
 
         var lines = data && Array.isArray(data.lines) ? data.lines : [];
         if (data && data.status === 'ready' && lines.length) {
-          var mapped = lines.map(function (line) {
-            return {
-              time: Math.max(0, numberOr(line.start != null ? line.start : line.time, 0)),
-              text: String(line.text || line.line || '')
-            };
-          }).filter(function (line) { return line.text; });
+          var mapped = normalizeLyricPayload(lines, data.lrc);
           state.lyrics.retryAt = 0;
           setLyrics(mapped.length ? 'ready' : 'none', mapped, data.duration);
           if (!mapped.length) scheduleLyricsRetry();

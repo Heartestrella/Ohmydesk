@@ -36,6 +36,7 @@ public sealed partial class AppearancePage : Page
             OpacitySlider.Value = Math.Clamp(draft.GetDouble("componentOpacity", 1), 0.2, 1);
             TaskbarSlider.Value = Math.Clamp(draft.GetInt("taskbarInset", 0), 0, 120);
             FreeLayoutSwitch.IsOn = draft.GetString("layoutMode", "grid") == "free";
+            DesktopGlassSwitch.IsOn = draft.GetBool("desktopGlass", false);
             IdleFadeSwitch.IsOn = draft.GetBool("idleFade", true);
             IdleSecondsSlider.Value = Math.Clamp(draft.GetInt("idleSeconds", 60), 5, 3600);
         }
@@ -63,6 +64,7 @@ public sealed partial class AppearancePage : Page
             draft.Set("motion", SelectedTag(MotionBox, "full"));
             draft.Set("columns", (int)ColumnsSlider.Value);
             draft.Set("layoutMode", FreeLayoutSwitch.IsOn ? "free" : "grid");
+            draft.Set("desktopGlass", DesktopGlassSwitch.IsOn);
             draft.Set("componentOpacity", Math.Round(OpacitySlider.Value, 2));
             draft.Set("taskbarInset", (int)TaskbarSlider.Value);
             draft.Set("idleFade", IdleFadeSwitch.IsOn);

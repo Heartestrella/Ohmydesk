@@ -713,6 +713,8 @@ public static class LyricsService
             : ParseLrc(winner.SyncedLyrics);
         var linePayload = lines.Select(line => new
         {
+            // start 是前端统一字段，time 保留给旧消费方。
+            start = Math.Round(line.Start, 3),
             time = Math.Round(line.Start, 3),
             end = Math.Round(line.End, 3),
             text = line.Text,

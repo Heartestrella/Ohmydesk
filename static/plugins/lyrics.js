@@ -338,7 +338,8 @@ function pad2(n) { return String(n).padStart(2, '0'); }
 
 function normalizeLines(rows) {
   return rows.map((l) => ({
-    start: Math.max(0, Number(l.start) || 0),
+    // 原生宿主历史版本只回 time 字段，纯前端来源回 start，两个都接。
+    start: Math.max(0, Number(l.start != null ? l.start : l.time) || 0),
     end: Math.max(0, Number(l.end) || 0),
     text: str(l.text),
     trans: str(l.trans),

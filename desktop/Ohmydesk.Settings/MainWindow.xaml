@@ -40,6 +40,7 @@
         <NavigationView
             x:Name="Nav"
             Grid.Row="1"
+            Background="Transparent"
             CompactModeThresholdWidth="480"
             CompactPaneLength="48"
             ExpandedModeThresholdWidth="640"
@@ -49,6 +50,12 @@
             OpenPaneLength="220"
             PaneDisplayMode="Left"
             SelectionChanged="Nav_SelectionChanged">
+
+            <NavigationView.Resources>
+                <!-- 右侧内容区不再铺不透明页面底色，让窗口的 Mica 贯穿整块内容。 -->
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+            </NavigationView.Resources>
 
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="HomeItem" Content="概览" Tag="home">
@@ -106,13 +113,13 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Frame x:Name="ContentFrame" />
+            <Frame x:Name="ContentFrame" Background="Transparent" />
         </NavigationView>
 
         <Grid
             x:Name="LoadingPanel"
             Grid.Row="1"
-            Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+            Background="Transparent">
             <StackPanel
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"

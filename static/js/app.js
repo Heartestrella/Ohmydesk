@@ -605,6 +605,7 @@
     columns: 4,
     layoutMode: 'grid',
     componentOpacity: 1,
+    desktopGlass: false,
     idleFade: true,
     idleSeconds: 60,
     lyrics: {
@@ -806,6 +807,7 @@
     out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
     out.layoutMode = out.layoutMode === 'free' ? 'free' : 'grid';
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
+    out.desktopGlass = out.desktopGlass === true || out.desktopGlass === 'true';
     out.idleFade = out.idleFade !== false && out.idleFade !== 'false';
     out.idleSeconds = clamp(Number.isFinite(Number(out.idleSeconds)) ? Number(out.idleSeconds) : 60, 5, 3600);
     out.lyrics = Object.assign(deepClone(DEFAULT_CONFIG.lyrics), (cfg && cfg.lyrics) || {});
@@ -3052,6 +3054,7 @@
     applySkin();
     applyMotion();
     applyComponentOpacity();
+    applyDesktopGlass();
     applySidebarState();
     buildSearchEngines();
     syncEditorFields();
@@ -4062,6 +4065,10 @@
     if (state.opacityApplied === pct) return;
     state.opacityApplied = pct;
     document.documentElement.style.setProperty('--ui-card-pct', pct);
+  }
+
+  function applyDesktopGlass() {
+    document.documentElement.classList.toggle('desktop-glass', state.config?.desktopGlass === true);
   }
 
   function validFontStack(v) {
