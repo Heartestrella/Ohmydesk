@@ -22,19 +22,19 @@ public sealed class TrayIcon : IDisposable
         _app = app;
 
         _menu = new ContextMenuStrip();
-        var open = new ToolStripMenuItem("打开控制台");
+        var open = new ToolStripMenuItem("打开设置");
         open.Click += (_, _) => OnUi(() => _app.ShowControlPanel());
 
         var toggle = new ToolStripMenuItem("显示 / 隐藏桌面插件");
         toggle.Click += (_, _) => OnUi(() => _app.ToggleDesktopOverlay());
 
-        _wallpaperItem = new ToolStripMenuItem("壁纸层（图标之下，卡片可点）");
+        _wallpaperItem = new ToolStripMenuItem("壁纸层 图标之下 卡片可点");
         _wallpaperItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Wallpaper));
 
-        _desktopItem = new ToolStripMenuItem("桌面层（图标之上，可点击）");
+        _desktopItem = new ToolStripMenuItem("桌面层 图标之上 可点击");
         _desktopItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Desktop));
 
-        _floatingItem = new ToolStripMenuItem("悬浮窗（置顶覆盖，旧的调试模式）");
+        _floatingItem = new ToolStripMenuItem("悬浮窗 置顶覆盖 旧的调试模式");
         _floatingItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Floating));
 
         var layerMenu = new ToolStripMenuItem("桌面层级");
@@ -42,7 +42,7 @@ public sealed class TrayIcon : IDisposable
         layerMenu.DropDownItems.Add(_desktopItem);
         layerMenu.DropDownItems.Add(_floatingItem);
 
-        var reload = new ToolStripMenuItem("重载壁纸层（画面不显示时用）");
+        var reload = new ToolStripMenuItem("重载壁纸层 画面不显示时用");
         reload.Click += (_, _) => OnUi(() => _app.ReloadOverlay("tray"));
 
         var openConfig = new ToolStripMenuItem("打开配置文件夹");
@@ -78,7 +78,7 @@ public sealed class TrayIcon : IDisposable
     public void ShowUpdateAvailable(string version)
     {
         _notifyIcon.ShowBalloonTip(8000, "Ohmydesk 更新",
-            $"发现新版本 {version}，右键托盘图标选择「检查更新」。", ToolTipIcon.Info);
+            $"发现新版本 {version} 右键托盘图标选择 检查更新", ToolTipIcon.Info);
     }
 
     private void SyncLayerChecks()

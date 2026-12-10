@@ -1,0 +1,264 @@
+<Page
+    x:Class="Ohmydesk.Settings.Pages.AppearancePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    FontFamily="Microsoft YaHei UI">
+
+    <Page.Resources>
+        <Style x:Key="CardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="20" />
+        </Style>
+    </Page.Resources>
+
+    <ScrollViewer
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollBarVisibility="Auto"
+        HorizontalScrollMode="Enabled">
+        <Grid Width="820" Padding="32" HorizontalAlignment="Left">
+            <StackPanel Spacing="20">
+
+            <StackPanel Spacing="4">
+                <TextBlock
+                    FontSize="28"
+                    FontWeight="SemiBold"
+                    Text="外观" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="页面文字 主题 字体 布局和待机行为" />
+            </StackPanel>
+
+            <InfoBar
+                x:Name="MessageBar"
+                IsClosable="True"
+                IsOpen="False" />
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="16">
+                    <TextBlock
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="页面文字" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="页面标题" />
+                        <TextBox x:Name="TitleBox" PlaceholderText="我的主页" />
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="副标题" />
+                        <TextBox x:Name="SubtitleBox" PlaceholderText="欢迎回来" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="16">
+                    <TextBlock
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="主题和字体" />
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="深浅模式" />
+                        <ComboBox x:Name="ThemeBox" HorizontalAlignment="Stretch">
+                            <ComboBoxItem Content="跟随系统" Tag="auto" />
+                            <ComboBoxItem Content="深色" Tag="dark" />
+                            <ComboBoxItem Content="浅色" Tag="light" />
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="强调色" />
+                        <TextBox
+                            x:Name="AccentBox"
+                            IsSpellCheckEnabled="False"
+                            PlaceholderText="#RRGGBB 留空跟随主题" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="字体" />
+                        <ComboBox x:Name="FontBox" HorizontalAlignment="Stretch" SelectionChanged="FontBox_SelectionChanged">
+                            <ComboBoxItem Content="系统无衬线" Tag="sans" />
+                            <ComboBoxItem Content="宋体 衬线" Tag="serif" />
+                            <ComboBoxItem Content="楷体 文楷" Tag="kai" />
+                            <ComboBoxItem Content="等宽 代码" Tag="mono" />
+                            <ComboBoxItem Content="圆体" Tag="rounded" />
+                            <ComboBoxItem Content="自定义" Tag="custom" />
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel x:Name="FontCustomPanel" Spacing="6">
+                        <TextBlock Text="自定义字体栈" />
+                        <TextBox
+                            x:Name="FontCustomBox"
+                            IsSpellCheckEnabled="False"
+                            PlaceholderText="&quot;LXGW WenKai&quot;, &quot;Noto Serif SC&quot;, serif" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="基础字号" />
+                            <TextBlock
+                                x:Name="FontSizeValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="14" />
+                        </Grid>
+                        <Slider
+                            x:Name="FontSizeSlider"
+                            Maximum="18"
+                            Minimum="12"
+                            StepFrequency="1"
+                            Value="14"
+                            ValueChanged="FontSizeSlider_ValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="界面主题" />
+                        <ComboBox x:Name="SkinBox" HorizontalAlignment="Stretch">
+                            <ComboBoxItem Content="Zcode" Tag="zcode" />
+                            <ComboBoxItem Content="Vercel" Tag="vercel" />
+                            <ComboBoxItem Content="Linear" Tag="linear" />
+                            <ComboBoxItem Content="GitHub" Tag="github" />
+                            <ComboBoxItem Content="Catppuccin" Tag="catppuccin" />
+                            <ComboBoxItem Content="Nord" Tag="nord" />
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="界面动效" />
+                        <ComboBox x:Name="MotionBox" HorizontalAlignment="Stretch">
+                            <ComboBoxItem Content="完整" Tag="full" />
+                            <ComboBoxItem Content="轻微 只淡入" Tag="subtle" />
+                            <ComboBoxItem Content="关闭" Tag="off" />
+                        </ComboBox>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="18">
+                    <TextBlock
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="布局" />
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="每行列数" />
+                            <TextBlock
+                                x:Name="ColumnsValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="4" />
+                        </Grid>
+                        <Slider
+                            x:Name="ColumnsSlider"
+                            Maximum="8"
+                            Minimum="2"
+                            StepFrequency="1"
+                            Value="4"
+                            ValueChanged="ColumnsSlider_ValueChanged" />
+                    </StackPanel>
+
+                    <ToggleSwitch
+                        x:Name="FreeLayoutSwitch"
+                        Header="自由桌面布局"
+                        OffContent="格子吸附"
+                        OnContent="自由摆放" />
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="组件不透明度" />
+                            <TextBlock
+                                x:Name="OpacityValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="100%" />
+                        </Grid>
+                        <Slider
+                            x:Name="OpacitySlider"
+                            Maximum="1"
+                            Minimum="0.2"
+                            StepFrequency="0.01"
+                            Value="1"
+                            ValueChanged="OpacitySlider_ValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="任务栏留白" />
+                            <TextBlock
+                                x:Name="TaskbarValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="自动" />
+                        </Grid>
+                        <Slider
+                            x:Name="TaskbarSlider"
+                            Maximum="120"
+                            Minimum="0"
+                            StepFrequency="1"
+                            Value="0"
+                            ValueChanged="TaskbarSlider_ValueChanged" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            FontSize="12"
+                            Text="0 表示自动读取 Windows 任务栏高度"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="16">
+                    <TextBlock
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="待机隐藏" />
+
+                    <ToggleSwitch
+                        x:Name="IdleFadeSwitch"
+                        Header="无操作后隐藏组件"
+                        OffContent="关闭"
+                        OnContent="开启" />
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="隐藏等待时间" />
+                            <TextBlock
+                                x:Name="IdleSecondsValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="60 秒" />
+                        </Grid>
+                        <Slider
+                            x:Name="IdleSecondsSlider"
+                            Maximum="3600"
+                            Minimum="5"
+                            StepFrequency="5"
+                            Value="60"
+                            ValueChanged="IdleSecondsSlider_ValueChanged" />
+                    </StackPanel>
+
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="隐藏后只保留桌面壁纸 单击任意位置淡入恢复"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button
+                    Click="Save_Click"
+                    Content="保存"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button Click="Reload_Click" Content="重新读取" />
+            </StackPanel>
+        </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

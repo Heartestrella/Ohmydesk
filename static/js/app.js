@@ -2946,7 +2946,12 @@
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) {
         notifyCompanionUIClosed();
-        flushNativeConfig().catch(() => { /* 页面正在销毁，不再提示 */ });
+        const native = window.__MYPAGE_NATIVE__ || {};
+        // 桌面覆盖层和独立设置窗都从磁盘配置启动，关闭时不能再把旧内存状态写回去
+        // 否则设置页刚保存的配置会被覆盖。
+        if (!native.desktopOverlay && !native.settingsWindow) {
+          flushNativeConfig().catch(() => { /* 页面正在销毁，不再提示 */ });
+        }
       }
     });
     try {
@@ -2969,7 +2974,7 @@
         persistConfig();
       }
       state.version = String(
-        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.7.10'
+        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.8.0'
       );
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });

@@ -13,6 +13,7 @@ public partial class App : System.Windows.Application
 {
     private Mutex? _singleInstance;
     private NativeHostService? _host;
+    private SettingsIpcServer? _ipc;
     private IDesktopOverlay? _overlay;
     private ControlPanelWindow? _controlPanel;
     private TrayIcon? _tray;
@@ -26,11 +27,18 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        var background = e.Args.Any(arg =>
+            string.Equals(arg, "--background", StringComparison.OrdinalIgnoreCase));
+
         _singleInstance = new Mutex(true, @"Local\Mypage.Desktop.SingleInstance", out var isFirst);
         if (!isFirst)
         {
-            MessageBox.Show("Mypage Desktop 已经在运行。", "Mypage Desktop",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            // 设置进程会把桌面宿主作为后台进程拉起。已有实例时静默退出。
+            if (!background)
+            {
+                MessageBox.Show("Mypage Desktop 已经在运行", "Mypage Desktop",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
             Shutdown();
             return;
         }
@@ -47,20 +55,30 @@ public partial class App : System.Windows.Application
             _host = new NativeHostService();
             await _host.StartAsync();
 
+            _ipc = new SettingsIpcServer(_host);
+            _ipc.Start();
+
             _overlay = CreateOverlay();
             _overlay.Show();
 
             _tray = new TrayIcon(this);
             _ = CheckForUpdatesOnStartupAsync();
 
+            // 用户直接双击宿主时，主界面就是 WinUI 设置程序；--background
+            // 只用于开机启动和设置程序拉起后台宿主，不弹窗。
+            if (!background)
+                _ = Dispatcher.BeginInvoke(new Action(ShowControlPanel));
+
             // 桌面层调试入口（/desktop/*）也走同一条切换逻辑。
             _host.RequestDesktopLayer = layer => Dispatcher.Invoke(() => SetDesktopLayer(layer));
             _host.ReadDesktopLayer = () => CurrentDesktopLayer;
             _host.RequestOverlayReload = () => Dispatcher.Invoke(() => ReloadOverlay("http"));
+            _host.RequestOverlayToggle = () => Dispatcher.Invoke(ToggleDesktopOverlay);
+            _host.RequestExit = () => Dispatcher.Invoke(ExitApplication);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"启动失败：{ex.Message}", "Mypage Desktop",
+            MessageBox.Show($"启动失败 {ex.Message}", "Mypage Desktop",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
         }
@@ -68,6 +86,7 @@ public partial class App : System.Windows.Application
 
     public void ShowControlPanel()
     {
+        if (SettingsLauncher.TryOpen()) return;
         if (_host is null) return;
 
         if (_controlPanel is null)
@@ -108,13 +127,13 @@ public partial class App : System.Windows.Application
             if (update is null)
             {
                 if (interactive)
-                    MessageBox.Show($"当前已是最新版本（{UpdateService.CurrentVersionText}）。", "Ohmydesk",
+                    MessageBox.Show($"当前已是最新版本 ({UpdateService.CurrentVersionText})", "Ohmydesk",
                         MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
             var answer = MessageBox.Show(
-                $"发现新版本 {update.Tag}（当前 {UpdateService.CurrentVersionText}）。\n\n是否现在下载并安装？",
+                $"发现新版本 {update.Tag} 当前 {UpdateService.CurrentVersionText}\n\n是否现在下载并安装",
                 "Ohmydesk 更新", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes) return;
 
@@ -125,7 +144,7 @@ public partial class App : System.Windows.Application
         catch (Exception ex)
         {
             if (interactive)
-                MessageBox.Show($"检查更新失败：{ex.Message}", "Ohmydesk 更新",
+                MessageBox.Show($"检查更新失败 {ex.Message}", "Ohmydesk 更新",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             else
                 DesktopLog.Write($"检查更新失败: {ex.GetType().Name} {ex.Message}");
@@ -280,6 +299,9 @@ public partial class App : System.Windows.Application
         _overlay?.CloseForExit();
         _overlay = null;
 
+        _ipc?.Dispose();
+        _ipc = null;
+
         _host?.Dispose();
         _host = null;
 
@@ -289,6 +311,8 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
+        _ipc?.Dispose();
+        _ipc = null;
         _host?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);

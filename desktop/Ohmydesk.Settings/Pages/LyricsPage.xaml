@@ -1,0 +1,89 @@
+<Page
+    x:Class="Ohmydesk.Settings.Pages.LyricsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    FontFamily="Microsoft YaHei UI">
+
+    <ScrollViewer
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollBarVisibility="Auto"
+        HorizontalScrollMode="Enabled">
+        <Grid Width="780" Padding="32" HorizontalAlignment="Left">
+            <StackPanel Spacing="20">
+
+            <StackPanel Spacing="4">
+                <TextBlock
+                    FontSize="28"
+                    FontWeight="SemiBold"
+                    Text="歌词" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="桌面歌词的独立显示和待机展开" />
+            </StackPanel>
+
+            <InfoBar
+                x:Name="MessageBar"
+                IsClosable="True"
+                IsOpen="False" />
+
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="20">
+                <StackPanel Spacing="18">
+                    <ToggleSwitch
+                        x:Name="IndependentSwitch"
+                        Header="歌词独立显示"
+                        OffContent="关闭"
+                        OnContent="开启" />
+
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="开启后歌词不会跟随其他组件一起淡出"
+                        TextWrapping="Wrap" />
+
+                    <ToggleSwitch
+                        x:Name="AmbientSwitch"
+                        Header="待机后展开歌词"
+                        OffContent="关闭"
+                        OnContent="开启" />
+
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock Text="展开等待时间" />
+                            <TextBlock
+                                x:Name="AmbientSecondsValue"
+                                HorizontalAlignment="Right"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="10 秒" />
+                        </Grid>
+                        <Slider
+                            x:Name="AmbientSecondsSlider"
+                            Maximum="120"
+                            Minimum="3"
+                            StepFrequency="1"
+                            Value="10"
+                            ValueChanged="AmbientSecondsSlider_ValueChanged" />
+                    </StackPanel>
+
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="桌面无操作后 歌词和歌曲信息会从底部向上展开 鼠标移动或按键后恢复 只在有系统媒体播放时生效"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button
+                    Click="Save_Click"
+                    Content="保存"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button Click="Reload_Click" Content="重新读取" />
+            </StackPanel>
+        </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

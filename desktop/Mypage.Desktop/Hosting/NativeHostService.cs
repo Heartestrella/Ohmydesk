@@ -30,7 +30,7 @@ public sealed class NativeHostService : IDisposable
     public static readonly string Version =
         typeof(NativeHostService).Assembly.GetName().Version is { } assemblyVersion
             ? $"{assemblyVersion.Major}.{assemblyVersion.Minor}.{assemblyVersion.Build}"
-            : "0.7.9";
+            : "0.8.0";
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -61,6 +61,8 @@ public sealed class NativeHostService : IDisposable
     public Action<DesktopLayer>? RequestDesktopLayer { get; set; }
     public Func<DesktopLayer>? ReadDesktopLayer { get; set; }
     public Action? RequestOverlayReload { get; set; }
+    public Action? RequestOverlayToggle { get; set; }
+    public Action? RequestExit { get; set; }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -208,6 +210,38 @@ public sealed class NativeHostService : IDisposable
                 return Results.Json(new { error = ex.Message }, Json, statusCode: 500);
             }
         });
+
+        app.MapPost("/desktop/toggle", () =>
+        {
+            if (RequestOverlayToggle is null)
+                return Results.Json(new { error = "toggle 不可用" }, Json, statusCode: 503);
+
+            try
+            {
+                RequestOverlayToggle();
+                return Results.Json(new { ok = true }, Json);
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new { error = ex.Message }, Json, statusCode: 500);
+            }
+        });
+
+        // 设置窗口的退出入口。先让响应回到客户端，再走正常的退出清理。
+        app.MapPost("/app/exit", () =>
+        {
+            if (RequestExit is null)
+                return Results.Json(new { error = "exit 不可用" }, Json, statusCode: 503);
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(150);
+                try { RequestExit(); } catch { }
+            });
+
+            return Results.Json(new { ok = true }, Json);
+        });
+
 
         HttpProxyEndpoint.Map(app, Json);
 
@@ -1213,7 +1247,7 @@ public sealed class NativeHostService : IDisposable
         return (bytes, type, (int)response.StatusCode);
     }
 
-    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false, bool transparent = false)
+    public string BuildBootstrapScript(bool desktopOverlay, bool hitTest = false, bool transparent = false, bool settingsWindow = false)
     {
         var config = new
         {
@@ -1221,6 +1255,7 @@ public sealed class NativeHostService : IDisposable
             native = true,
             standalone = true,
             desktopOverlay,
+            settingsWindow,
             // 真注入（Progman 子窗口）时窗口在图标层下面，点击会先被 DefView 接走；
             // 页面要持续上报交互区域，热区窗口才能把鼠标转发进来。
             hitTest,

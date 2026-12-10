@@ -17,7 +17,7 @@
     <Icon Id="AppIcon" SourceFile="$(var.PublishDir)\Mypage.Desktop.exe" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPNOMODIFY" Value="1" />
-    <Property Id="ARPCOMMENTS" Value="Ohmydesk 桌面宿主" />
+    <Property Id="ARPCOMMENTS" Value="Ohmydesk 桌面组件宿主" />
 
     <Feature Id="MainFeature" Title="Ohmydesk" Level="1">
       <Files Include="$(var.PublishDir)\**" Directory="INSTALLFOLDER" />
@@ -41,9 +41,9 @@
     <Component Id="StartMenuShortcut" Directory="ProgramMenuDir" Guid="*">
       <Shortcut
           Id="StartMenuShortcut"
-          Name="Ohmydesk"
-          Description="Ohmydesk 桌面宿主"
-          Target="[INSTALLFOLDER]Mypage.Desktop.exe"
+          Name="Ohmydesk 设置"
+          Description="打开 Ohmydesk 设置"
+          Target="[INSTALLFOLDER]settings\Ohmydesk.Settings.exe"
           WorkingDirectory="INSTALLFOLDER" />
       <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
@@ -52,8 +52,8 @@
     <Component Id="StartupShortcut" Directory="StartupFolder" Guid="*">
       <Shortcut
           Id="StartupShortcut"
-          Name="Ohmydesk"
-          Description="开机启动 Ohmydesk"
+          Name="Ohmydesk 桌面组件"
+          Description="开机启动 Ohmydesk 桌面组件"
           Target="[INSTALLFOLDER]Mypage.Desktop.exe"
           WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="Startup" Type="integer" Value="1" KeyPath="yes" />

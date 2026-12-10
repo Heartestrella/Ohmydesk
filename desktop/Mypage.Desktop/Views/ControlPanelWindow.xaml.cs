@@ -26,12 +26,12 @@ public partial class ControlPanelWindow : Window
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
             await WebViewHostSetup.PrepareAsync(core, _host);
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(false, transparent: false));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(_host.BuildBootstrapScript(false, transparent: false, settingsWindow: true));
             View.Source = new Uri(WebViewHostSetup.IndexUrl + "#edit");
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"控制台 WebView2 初始化失败：{ex.Message}", "Mypage Desktop",
+            MessageBox.Show($"控制台 WebView2 初始化失败 {ex.Message}", "Mypage Desktop",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
