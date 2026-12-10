@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Ohmydesk.Settings.Services;
 
@@ -23,7 +24,15 @@ public sealed class ConfigDraft
     public static readonly JsonSerializerOptions PrettyJson = new()
     {
         WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+    };
+
+    private static readonly JsonSerializerOptions CompactJson = new()
+    {
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
 
     public static ConfigDraft FromEnvelope(JsonObject envelope)
@@ -146,5 +155,5 @@ public sealed class ConfigDraft
 
     public void Set(string key, double value) => Root[key] = value;
 
-    public string ToJson() => Root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+    public string ToJson() => Root.ToJsonString(CompactJson);
 }

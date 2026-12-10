@@ -8,6 +8,8 @@ namespace Ohmydesk.Settings.Pages;
 
 public sealed partial class LyricsPage : Page
 {
+    private bool _loading;
+
     public LyricsPage()
     {
         InitializeComponent();
@@ -18,16 +20,37 @@ public sealed partial class LyricsPage : Page
     {
         try
         {
+            _loading = true;
             var draft = await App.LoadConfigAsync();
             var lyrics = draft.GetObject("lyrics");
 
             IndependentSwitch.IsOn = GetBool(lyrics, "independent", true);
             AmbientSwitch.IsOn = GetBool(lyrics, "ambient", true);
+            BilingualSwitch.IsOn = GetBool(lyrics, "bilingual", true);
             AmbientSecondsSlider.Value = Math.Clamp(GetInt(lyrics, "ambientSeconds", 10), 3, 120);
+
+            var media = lyrics["mediaSource"] as JsonObject;
+            var mode = GetString(media, "mode", "auto");
+            MediaSourceModeCombo.SelectedIndex = mode switch
+            {
+                "playing" => 1,
+                "priority" => 2,
+                _ => 0
+            };
+            MediaPriorityBox.Text = string.Join(Environment.NewLine,
+                GetArray(media, "apps").Select(node => node?.GetValue<string>() ?? "")
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Select(value => value.Trim()));
+            MediaOnlySwitch.IsOn = GetBool(media, "only", false);
+            UpdateMediaSourceControls();
         }
         catch (Exception ex)
         {
             ShowMessage("读取配置失败 " + ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
@@ -41,7 +64,23 @@ public sealed partial class LyricsPage : Page
             var lyrics = draft.GetObject("lyrics");
             lyrics["independent"] = IndependentSwitch.IsOn;
             lyrics["ambient"] = AmbientSwitch.IsOn;
+            lyrics["bilingual"] = BilingualSwitch.IsOn;
             lyrics["ambientSeconds"] = (int)AmbientSecondsSlider.Value;
+
+            var media = lyrics["mediaSource"] as JsonObject ?? new JsonObject();
+            media["mode"] = SelectedMediaMode();
+            var apps = new JsonArray();
+            foreach (var line in MediaPriorityBox.Text.Split(
+                         new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var value = line.Trim();
+                if (value.Length > 0 && !apps.Any(node =>
+                        string.Equals(node?.GetValue<string>(), value, StringComparison.OrdinalIgnoreCase)))
+                    apps.Add(value);
+            }
+            media["apps"] = apps;
+            media["only"] = MediaOnlySwitch.IsOn && SelectedMediaMode() == "priority";
+            lyrics["mediaSource"] = media;
 
             await App.SaveConfigAsync(draft);
             ShowMessage("歌词设置已保存 桌面组件已重载", InfoBarSeverity.Success);
@@ -51,6 +90,21 @@ public sealed partial class LyricsPage : Page
             ShowMessage("保存失败 " + ex.Message, InfoBarSeverity.Error);
         }
     }
+
+    private void MediaSourceModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading) UpdateMediaSourceControls();
+    }
+
+    private void UpdateMediaSourceControls()
+    {
+        var priority = SelectedMediaMode() == "priority";
+        MediaPriorityBox.IsEnabled = priority;
+        MediaOnlySwitch.IsEnabled = priority;
+    }
+
+    private string SelectedMediaMode()
+        => (MediaSourceModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
 
     private void AmbientSecondsSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
@@ -64,9 +118,9 @@ public sealed partial class LyricsPage : Page
         MessageBar.IsOpen = true;
     }
 
-    private static bool GetBool(JsonObject obj, string key, bool fallback)
+    private static bool GetBool(JsonObject? obj, string key, bool fallback)
     {
-        try { return obj[key]?.GetValue<bool>() ?? fallback; }
+        try { return obj?[key]?.GetValue<bool>() ?? fallback; }
         catch { return fallback; }
     }
 
@@ -75,4 +129,13 @@ public sealed partial class LyricsPage : Page
         try { return obj[key]?.GetValue<int>() ?? fallback; }
         catch { return fallback; }
     }
+
+    private static string GetString(JsonObject? obj, string key, string fallback)
+    {
+        try { return obj?[key]?.GetValue<string>()?.Trim() ?? fallback; }
+        catch { return fallback; }
+    }
+
+    private static JsonArray GetArray(JsonObject? obj, string key)
+        => obj?[key] as JsonArray ?? new JsonArray();
 }

@@ -46,7 +46,7 @@
       retryAt: 0,
       retryCount: 0
     },
-    config: { independent: true, ambient: true, ambientSeconds: 10 },
+    config: { independent: true, ambient: true, ambientSeconds: 10, bilingual: true },
     ambientTimer: 0,
     busy: false,
     failures: 0,
@@ -61,6 +61,7 @@
   var coverEl = null;
   var placeholderEl = null;
   var currentEl = null;
+  var transEl = null;
   var nextEl = null;
   var progressEl = null;
   var progressFill = null;
@@ -85,8 +86,9 @@
     raw = raw && typeof raw === 'object' ? raw : {};
     var independent = raw.independent !== false && raw.independent !== 'false';
     var ambient = raw.ambient !== false && raw.ambient !== 'false';
+    var bilingual = raw.bilingual !== false && raw.bilingual !== 'false';
     var seconds = clamp(numberOr(raw.ambientSeconds, 10), 3, 120);
-    return { independent: independent, ambient: ambient, ambientSeconds: seconds };
+    return { independent: independent, ambient: ambient, ambientSeconds: seconds, bilingual: bilingual };
   }
 
   function readLyricsConfig() {
@@ -122,6 +124,7 @@
           '</div>' +
           '<div class="we-np-lyrics" aria-live="polite">' +
             '<div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div>' +
+            '<div class="we-np-line we-np-trans" hidden><span class="we-np-line-inner"></span></div>' +
             '<div class="we-np-line we-np-next"><span class="we-np-line-inner"></span></div>' +
           '</div>' +
           '<div class="we-np-progress" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>' +
@@ -139,6 +142,7 @@
     coverEl = card.querySelector('.we-np-cover');
     placeholderEl = card.querySelector('.we-np-placeholder');
     currentEl = card.querySelector('.we-np-current');
+    transEl = card.querySelector('.we-np-trans');
     nextEl = card.querySelector('.we-np-next');
     progressEl = card.querySelector('.we-np-progress');
     progressFill = progressEl.querySelector('i');
@@ -231,18 +235,26 @@
   function renderLyrics() {
     var lyrics = state.lyrics;
     var current = '';
+    var trans = '';
     var next = '';
     var token = lyrics.key + '|' + lyrics.status;
 
     if (lyrics.status === 'ready' && lyrics.lines.length) {
       var index = lyricIndex(lyrics.lines, currentPosition());
+      var currentLine;
+      var nextLine;
       if (index < 0) {
-        current = lyrics.lines[0] ? lyrics.lines[0].text : '';
-        next = lyrics.lines[1] ? lyrics.lines[1].text : '';
+        currentLine = lyrics.lines[0] || null;
+        nextLine = lyrics.lines[1] || null;
       } else {
-        current = lyrics.lines[index] ? lyrics.lines[index].text : '';
-        next = lyrics.lines[index + 1] ? lyrics.lines[index + 1].text : '';
+        currentLine = lyrics.lines[index] || null;
+        nextLine = lyrics.lines[index + 1] || null;
       }
+      current = currentLine ? currentLine.text : '';
+      trans = state.config.bilingual && currentLine
+        ? String(currentLine.trans || currentLine.translation || '').trim()
+        : '';
+      next = nextLine ? nextLine.text : '';
       token += '|' + index;
     } else if (lyrics.status === 'loading') {
       current = '正在匹配歌词…';
@@ -262,6 +274,10 @@
     }
 
     setLine(currentEl, current, token + '|current|' + current);
+    if (transEl) {
+      setLine(transEl, trans, token + '|trans|' + trans);
+      transEl.hidden = !trans;
+    }
     setLine(nextEl, next, token + '|next|' + next);
   }
 
@@ -446,24 +462,36 @@
   }
 
   // 原生宿主旧版载荷只有 time，没有 start；统一成 time，并按时间排序。
+  function appendTrans(target, value) {
+    value = String(value || '').trim();
+    if (!value) return;
+    if (!target.trans) {
+      target.trans = value;
+      return;
+    }
+    if (target.trans.indexOf(value) < 0) target.trans += ' / ' + value;
+  }
+
   function normalizeMappedLines(rows) {
     var mapped = (Array.isArray(rows) ? rows : []).map(function (line) {
       return {
         time: Math.max(0, numberOr(line && (line.start != null ? line.start : line.time), 0)),
-        text: String((line && (line.text || line.line)) || '').trim()
+        text: String((line && (line.text || line.line)) || '').trim(),
+        trans: String((line && (line.trans || line.translation)) || '').trim()
       };
     }).filter(function (line) { return !!line.text; }).sort(function (a, b) {
       return a.time - b.time;
     });
 
-    // 网易云双语歌词同一时间会有一条原文和一条翻译，桌面卡只保留一条，
-    // 否则同一行会被重复索引，当前行/下一行也会跳得很怪。
+    // 同一时间戳的第二行是翻译，不是下一句。旧载荷可能把原文和翻译
+    // 拆成两条；这里合并成 text + trans，副字幕就不会再顶到下一句。
     var result = [];
     for (var i = 0; i < mapped.length; i++) {
       var line = mapped[i];
       var prev = result[result.length - 1];
-      if (prev && Math.abs(prev.time - line.time) < 0.08) {
-        if (line.text.length > prev.text.length) result[result.length - 1] = line;
+      if (prev && Math.abs(prev.time - line.time) < 0.12) {
+        if (line.text !== prev.text) appendTrans(prev, line.text);
+        appendTrans(prev, line.trans);
         continue;
       }
       result.push(line);

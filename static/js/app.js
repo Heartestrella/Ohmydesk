@@ -612,6 +612,12 @@
       independent: true,
       ambient: true,
       ambientSeconds: 10,
+      bilingual: true,
+      mediaSource: {
+        mode: 'auto',
+        apps: [],
+        only: false,
+      },
     },
     taskbarInset: 0,
     background: {
@@ -813,7 +819,12 @@
     out.lyrics = Object.assign(deepClone(DEFAULT_CONFIG.lyrics), (cfg && cfg.lyrics) || {});
     out.lyrics.independent = out.lyrics.independent !== false && out.lyrics.independent !== 'false';
     out.lyrics.ambient = out.lyrics.ambient !== false && out.lyrics.ambient !== 'false';
+    out.lyrics.bilingual = out.lyrics.bilingual !== false && out.lyrics.bilingual !== 'false';
     out.lyrics.ambientSeconds = clamp(Number.isFinite(Number(out.lyrics.ambientSeconds)) ? Number(out.lyrics.ambientSeconds) : 10, 3, 120);
+    if (!out.lyrics.mediaSource || typeof out.lyrics.mediaSource !== 'object') out.lyrics.mediaSource = { mode: 'auto', apps: [], only: false };
+    out.lyrics.mediaSource.mode = ['auto', 'playing', 'priority'].includes(out.lyrics.mediaSource.mode) ? out.lyrics.mediaSource.mode : 'auto';
+    out.lyrics.mediaSource.apps = Array.isArray(out.lyrics.mediaSource.apps) ? out.lyrics.mediaSource.apps.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()) : [];
+    out.lyrics.mediaSource.only = Boolean(out.lyrics.mediaSource.only);
     out.taskbarInset = clamp(Number.isFinite(Number(out.taskbarInset)) ? Number(out.taskbarInset) : 0, 0, 120);
     out.background.opacity = clamp(Number.isFinite(Number(out.background.opacity)) ? Number(out.background.opacity) : 0.72, 0, 1);
     out.background.blur = clamp(Number.isFinite(Number(out.background.blur)) ? Number(out.background.blur) : 0, 0, 40);

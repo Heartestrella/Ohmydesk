@@ -181,6 +181,17 @@
   opacity: 0.7;
 }
 
+.we-np-trans {
+  min-height: 0;
+  margin-top: 1px;
+  color: color-mix(in srgb, var(--color-foreground) 74%, var(--color-foreground-subtle));
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.82;
+}
+
+.we-np-trans[hidden] { display: none !important; }
+
 .we-np-current.is-line-in,
 .we-np-line.is-line-in {
   animation: we-np-line-in 320ms cubic-bezier(.16, 1, .3, 1) both;
@@ -282,6 +293,13 @@ body.lyrics-ambient .we-np-next {
   min-height: 24px;
   font-size: 15px;
   opacity: 0.66;
+}
+
+body.lyrics-ambient .we-np-trans {
+  min-height: 22px;
+  margin-top: 2px;
+  font-size: 15px;
+  opacity: 0.84;
 }
 
 @keyframes we-lyrics-rise {

@@ -244,49 +244,37 @@ public static class LyricsService
             var synced = lyricDoc.RootElement.TryGetProperty("lrc", out var lrc) ? Str(lrc, "lyric").Trim() : "";
             if (synced.Length == 0 || !synced.Contains('[')) continue;
             var trans = lyricDoc.RootElement.TryGetProperty("tlyric", out var tlrc) ? Str(tlrc, "lyric").Trim() : "";
+            var lines = ParseLrc(synced);
+            if (lines.Count == 0) continue;
+            if (trans.Contains('[')) AttachTranslations(lines, trans);
             hits.Add(new LyricHit
             {
                 Id = "netease:" + id,
                 TrackName = name,
                 ArtistName = artists,
                 Duration = Num(song, "duration") / 1000.0,
-                SyncedLyrics = trans.Contains('[') ? MergeTranslation(synced, trans) : synced,
+                SyncedLyrics = synced,
+                ParsedLines = lines,
                 Source = "NetEase",
             });
         }
         return hits;
     }
 
-    /// <summary>把翻译按同一时间戳拼到原文后面，播放器的 LRC 解析会当成双语行。</summary>
-    private static string MergeTranslation(string original, string translation)
+    /// <summary>
+    /// 把翻译按时间戳附加到原文行，而不是把翻译行塞进 LRC。
+    /// 翻译是当前行的副字幕，不能占用下一句的位置。
+    /// </summary>
+    private static List<LyricLine> AttachTranslations(List<LyricLine> lines, string translation)
     {
-        var trans = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var raw in translation.Split('\n'))
+        var trans = ParseTimedText(translation);
+        if (trans.Count == 0) return lines;
+        foreach (var line in lines)
         {
-            var line = raw.Trim();
-            var close = line.IndexOf(']');
-            if (close <= 0) continue;
-            var key = line[..(close + 1)].Trim();
-            var value = line[(close + 1)..].Trim();
-            if (value.Length == 0) continue;
-            if (!trans.TryGetValue(key, out var bucket)) trans[key] = bucket = new List<string>();
-            bucket.Add(value);
+            var value = NearestText(trans, line.Start);
+            if (!string.IsNullOrWhiteSpace(value)) line.Trans = value;
         }
-        if (trans.Count == 0) return original;
-
-        var output = new List<string>();
-        foreach (var raw in original.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.Length == 0) continue;
-            output.Add(line);
-            var close = line.IndexOf(']');
-            if (close <= 0) continue;
-            var key = line[..(close + 1)].Trim();
-            if (!trans.TryGetValue(key, out var values)) continue;
-            foreach (var value in values) output.Add(key + value);
-        }
-        return string.Join('\n', output);
+        return lines;
     }
 
     // ---- QQ 音乐 ------------------------------------------------------------
@@ -774,8 +762,8 @@ public static class LyricsService
 
     public static List<LyricLine> ParseLrc(string lrc)
     {
-        var output = new List<LyricLine>();
-        if (string.IsNullOrWhiteSpace(lrc)) return output;
+        var parsed = new List<LyricLine>();
+        if (string.IsNullOrWhiteSpace(lrc)) return parsed;
 
         var offset = 0.0;
         var offsetIndex = lrc.IndexOf("[offset:", StringComparison.OrdinalIgnoreCase);
@@ -801,14 +789,31 @@ public static class LyricsService
             {
                 var start = StampTime(match) + offset;
                 if (start < 0) start = 0;
-                if (output.Any(x => Math.Abs(x.Start - start) < 0.001 && x.Text == text)) continue;
-                output.Add(new LyricLine { Start = Math.Round(start, 3), Text = text });
+                parsed.Add(new LyricLine { Start = Math.Round(start, 3), Text = text });
             }
         }
 
-        var sorted = output.OrderBy(line => line.Start).ToList();
-        for (var i = 0; i < sorted.Count - 1; i++) sorted[i].End = sorted[i + 1].Start;
-        return sorted;
+        // 有些来源把原文和翻译写成同一时间戳的两行。合并成“原文 + trans”，
+        // 否则前端会把翻译当成下一句，当前行也会被翻译顶掉。
+        var sorted = parsed.OrderBy(line => line.Start).ToList();
+        var output = new List<LyricLine>();
+        foreach (var line in sorted)
+        {
+            var previous = output.Count > 0 ? output[^1] : null;
+            if (previous != null && Math.Abs(previous.Start - line.Start) < 0.12)
+            {
+                if (string.Equals(previous.Text, line.Text, StringComparison.Ordinal)) continue;
+                if (string.IsNullOrWhiteSpace(previous.Trans))
+                    previous.Trans = line.Text;
+                else if (!previous.Trans.Contains(line.Text, StringComparison.Ordinal))
+                    previous.Trans += " / " + line.Text;
+                continue;
+            }
+            output.Add(line);
+        }
+
+        for (var i = 0; i < output.Count - 1; i++) output[i].End = output[i + 1].Start;
+        return output;
     }
 
     // ---- 工具 ----------------------------------------------------------------

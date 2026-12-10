@@ -48,6 +48,7 @@ public sealed class NativeHostService : IDisposable
     private PluginCatalogService? _catalog;
     private WallpaperSettingsService? _settings;
     private OhmydeskConfigStore? _configStore;
+    private MediaSourcePolicy _mediaPolicy = MediaSourcePolicy.Default;
     private WebApplication? _app;
     private HttpClient? _client;
 
@@ -88,6 +89,7 @@ public sealed class NativeHostService : IDisposable
         _catalog ??= new PluginCatalogService(staticRoot);
         _settings ??= new WallpaperSettingsService(dataDir);
         _configStore ??= new OhmydeskConfigStore();
+        _mediaPolicy = MediaSourcePolicy.FromConfig(_configStore.Load());
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -658,6 +660,7 @@ public sealed class NativeHostService : IDisposable
                     return Results.Json(new { ok = false, error = "config 必须是 JSON 对象" }, Json, statusCode: 400);
 
                 var saved = _configStore!.Save(config);
+                _mediaPolicy = MediaSourcePolicy.FromConfig(config);
                 return Results.Json(new
                 {
                     ok = true,
@@ -758,13 +761,13 @@ public sealed class NativeHostService : IDisposable
 
     private MediaStatusInfo BuildMediaStatus()
     {
-        var status = _media.Snapshot();
+        var status = _mediaPolicy.Apply(_media.Snapshot());
         string Url(string version) =>
             version.Length == 0
                 ? ""
                 : $"{BaseUrl}media/cover?token={Uri.EscapeDataString(Token)}&v={Uri.EscapeDataString(version)}";
 
-        status.Thumbnail = Url(_media.CoverVersion(""));
+        status.Thumbnail = Url(_media.CoverVersion(status.Source ?? ""));
         if (status.Sessions != null)
         {
             foreach (var session in status.Sessions)
