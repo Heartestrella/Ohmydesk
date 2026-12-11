@@ -1,6 +1,6 @@
-# 发布第三方插件（Mypage Desktop）
+# 发布第三方插件（Ohmydesk）
 
-这个分支是独立的 Windows 桌面宿主，不再依赖 Wallpaper Engine 或 companion 进程。第三方插件仍然独立成仓库，主仓库只维护 `static/plugins/plugins.json` 注册表。
+Ohmydesk 是独立的 Windows 桌面宿主，插件不需要依赖外部壁纸宿主或伴生进程。第三方插件仍然独立成仓库，主仓库只维护 `static/plugins/plugins.json` 注册表。
 
 ## 1. 从模板创建仓库
 
@@ -9,7 +9,7 @@
 3. 根目录至少包含：
    - `plugin.js`：默认导出 `run(ctx)`；
    - `plugin.manifest.json`：声明 id、name、version、author、entry、cors、apis、tags。
-4. 桌面分支不声明 `companion` 和 `weapi`。需要系统信息、剪贴板、打开链接或媒体控制时，使用 `apis` 里的宿主能力，由 C# 主进程直接提供。
+4. 新插件不声明 `weapi`。需要系统信息、剪贴板、打开链接或媒体控制时，使用 `apis` 里的宿主能力；需要 `sysinfo`、`shortcuts`、`lyrics` 等 Native Host 操作时，在 `companion` 数组里声明实际用到的 op。`companion` 是历史字段名，不代表外部进程。
 
 ## 2. manifest 最小示例
 
@@ -77,7 +77,7 @@ npm run registry:entry -- --repo your-name/my-clock
 }
 ```
 
-脚本会读取 `plugin.manifest.json` 做基本校验；如果还声明了 `companion` / `weapi`，会提示删除。
+脚本会读取 `plugin.manifest.json` 做基本校验；如果还声明了 `weapi`，会提示删除。声明 `companion` 时只保留实际用到的 Native Host op。
 
 ## 6. 提交注册表 PR
 

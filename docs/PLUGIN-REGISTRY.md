@@ -1,14 +1,12 @@
 # 插件注册表（plugins.json）
 
-> 桌面版：注册表格式不变，但不再接受 weapi 权限；第三方发布请直接看 [PLUGIN-PUBLISHING.md](PLUGIN-PUBLISHING.md)。
+Ohmydesk 的第三方插件不托管在主仓库，各自独立成仓库；主仓库只维护一份注册表：
 
-第三方插件不再托管在主仓库，各自独立成仓库；主仓库只维护一份注册表：
-
-```
+```text
 Heartestrella/Ohmydesk
 └── static/plugins/plugins.json        # 注册表：内置 + 外部仓库
         │
-        ├── source: bundled  → ./plugins/xxx.js（官方内置，随壁纸打包）
+        ├── source: bundled  → ./plugins/xxx.js（官方内置，随安装包分发）
         └── source: repo     → owner/repo（第三方，客户端读最新 tag）
 ```
 
@@ -21,17 +19,15 @@ Heartestrella/Ohmydesk
 - 首次安装/更新时，客户端会把安装地址固定到解析出的 tag，而不是一直跟随 `@latest`；
 - 已安装插件不会在后台静默换代码；新版本需要用户点“更新”，并确认新的权限。
 
-代价是：主仓库 CI 只在**首次收录**时审查一次仓库；后续版本由插件仓库自己的 CI / CodeQL /
-Copilot review 把关，客户端在更新时展示权限变化。这个取舍适合“仓库公开、作者可信、更新频繁”
-的社区插件；官方插件仍走 `bundled`。
+代价是：主仓库 CI 只在**首次收录**时审查一次仓库；后续版本由插件仓库自己的 CI / CodeQL / Copilot review 把关，客户端在更新时展示权限变化。这个取舍适合“仓库公开、作者可信、更新频繁”的社区插件；官方插件仍走 `bundled`。
 
 ## 2. 注册表格式
 
 ```json
 {
   "schema": 2,
-  "name": "Mypage Desktop 插件注册表",
-  "updated": "2026-12-06",
+  "name": "Ohmydesk 插件注册表",
+  "updated": "2026-12-11",
   "spec": "https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
@@ -41,7 +37,7 @@ Copilot review 把关，客户端在更新时展示权限变化。这个取舍�
       "manifest": "./plugins/github.manifest.json",
       "name": "GitHub",
       "version": "1.0.0",
-      "author": "Mypage",
+      "author": "Ohmydesk",
       "official": true,
       "engine": "js",
       "permissions": { "cors": [], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },
@@ -49,7 +45,7 @@ Copilot review 把关，客户端在更新时展示权限变化。这个取舍�
     },
     {
       "source": "repo",
-      "repo": "your-name/wallpaper-plugin-my-clock"
+      "repo": "your-name/ohmydesk-plugin-my-clock"
     }
   ]
 }
@@ -66,15 +62,13 @@ Copilot review 把关，客户端在更新时展示权限变化。这个取舍�
 | `path` | 否 | 仓库内子目录前缀，默认根目录 |
 | `id` / `name` | 否 | 仅用于审核备注；实际以 manifest 为准 |
 
-外部条目**不要写** `commit`、`sha256`、`version`、`permissions`。这些字段由注册表 CI 在
-PR 阶段直接拒绝，避免和插件仓库的真实版本漂移。
+外部条目**不要写** `commit`、`sha256`、`version`、`permissions`。这些字段由注册表 CI 在 PR 阶段直接拒绝，避免和插件仓库的真实版本漂移。
 
-内置条目继续使用完整的 `id` / `name` / `version` / `entry` / `manifest` / `permissions`。
+内置条目继续使用完整的 `id` / `name` / `version` / `entry` / `manifest` / `permissions`。`companion` / `weapi` 仍出现在权限对象里，是为了兼容旧 manifest；新第三方插件不应再声明 `weapi`。
 
 ## 3. 开发者发布流程
 
-1. 用 [插件模板仓库](https://github.com/Heartestrella/Plugin-Template) 的
-   **Use this template** 创建自己的公开仓库。
+1. 用 [插件模板仓库](https://github.com/Heartestrella/Plugin-Template) 的 **Use this template** 创建自己的公开仓库。
 2. 修改 `plugin.js` / `plugin.manifest.json` 的 `id`、`name`、`version`、`author`。
 3. 本地通过：
 
@@ -104,16 +98,14 @@ npm run registry:entry
 ```json
 {
   "source": "repo",
-  "repo": "your-name/wallpaper-plugin-my-clock"
+  "repo": "your-name/ohmydesk-plugin-my-clock"
 }
 ```
 
-6. Fork 主仓库，把这一条加进 `static/plugins/plugins.json` 的 `plugins` 数组，提 PR。
-   PR 只允许改这一个文件，且只增/删一条。
+6. Fork 主仓库，把这一条加进 `static/plugins/plugins.json` 的 `plugins` 数组，提 PR。PR 只允许改这一个文件，且只增/删一条。
 7. CI 通过、维护者 review 后合并。用户下次打开插件页即可看到。
 
-**以后发版**：改代码 → 升 `version` → `git tag vX.Y.Z` → `git push --tags`。不需要再改
-`plugins.json`。
+**以后发版**：改代码 → 升 `version` → `git tag vX.Y.Z` → `git push --tags`。不需要再改 `plugins.json`。
 
 ## 4. PR CI 做什么
 
@@ -136,8 +128,7 @@ npm run registry:entry
 
 ### 更新
 
-repo-only 条目没有版本字段，注册表 PR **不允许更新已有条目**。更新插件直接在插件仓库
-发新 tag，客户端会读到新版本并显示“更新”。
+repo-only 条目没有版本字段，注册表 PR **不允许更新已有条目**。更新插件直接在插件仓库发新 tag，客户端会读到新版本并显示“更新”。
 
 ## 5. 客户端如何解析
 
@@ -148,8 +139,7 @@ repo-only 条目没有版本字段，注册表 PR **不允许更新已有条目*
 https://cdn.jsdelivr.net/gh/<repo>@latest/plugin.manifest.json
 ```
 
-3. 从响应头读取 `x-jsd-version`（jsDelivr 解析出的具体 tag）和
-   `x-jsd-version-type`；只有 `version` 类型才接受，`HEAD`/`branch` 说明仓库还没发版；
+3. 从响应头读取 `x-jsd-version`（jsDelivr 解析出的具体 tag）和 `x-jsd-version-type`；只有 `version` 类型才接受，`HEAD`/`branch` 说明仓库还没发版；
 4. 把安装地址固定到该 tag：
 
 ```text
@@ -166,28 +156,23 @@ https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.manifest.json
 
 Copilot code review 有两种触发方式：
 
-- **仓库 Rules（推荐）**：Settings → Rules → New branch ruleset → 勾选
-  **Automatically request Copilot code review**。不需要 token。
-- **Actions**：在仓库 Secrets 里配置 `COPILOT_REVIEW_TOKEN`（一个有 Copilot 权限的账号
-  的 PAT），workflow 会调用：
+- **仓库 Rules（推荐）**：Settings → Rules → New branch ruleset → 勾选 **Automatically request Copilot code review**。不需要 token。
+- **Actions**：在仓库 Secrets 里配置 `COPILOT_REVIEW_TOKEN`（一个有 Copilot 权限的账号的 PAT），workflow 会调用：
 
 ```text
 POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers
 {"reviewers":["copilot-pull-request-reviewer[bot]"]}
 ```
 
-Copilot 只审查 PR diff。对于注册表 PR，diff 只有 `plugins.json`；真正的插件代码审查
-发生在插件仓库自己的 PR。注册表 CI 的确定性扫描是首次收录的合并门禁，两者不能互相替代。
+Copilot 只审查 PR diff。对于注册表 PR，diff 只有 `plugins.json`；真正的插件代码审查发生在插件仓库自己的 PR。注册表 CI 的确定性扫描是首次收录的合并门禁，两者不能互相替代。
 
 ## 7. 官方内置插件
 
-现有 31 个官方插件暂时保留 `source: bundled`，继续随壁纸打包，避免官方插件依赖 CDN。
-新增官方插件可以由维护者直接以 `bundled` 形式提交；第三方一律 `source: repo`。
+现有官方插件暂时保留 `source: bundled`，继续随安装包分发，避免官方插件依赖 CDN。新增官方插件可以由维护者直接以 `bundled` 形式提交；第三方一律 `source: repo`。
 
 ## 8. 安全边界
 
-- repo-only 模式不再对每个版本做主线 CI；首次收录审查的是当时的最新 tag，后续版本依赖
-  插件仓库自己的 CI / CodeQL / Copilot review。
+- repo-only 模式不再对每个版本做主线 CI；首次收录审查的是当时的最新 tag，后续版本依赖插件仓库自己的 CI / CodeQL / Copilot review。
 - tag 仍然可以被 force push 改写；建议插件仓库开启 tag protection / branch protection。
 - 已安装插件固定到安装时的 tag，不会静默跟随 `@latest`；但 tag 被改写仍可能影响下次加载。
 - 静态扫描会被高级混淆绕过；它只负责把常见后门模式变成硬失败。
