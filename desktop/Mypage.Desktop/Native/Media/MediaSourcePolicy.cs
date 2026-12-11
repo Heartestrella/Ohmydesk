@@ -19,16 +19,22 @@ public sealed class MediaSourcePolicy
         var lyrics = config?["lyrics"] as JsonObject;
         var media = lyrics?["mediaSource"] as JsonObject;
         var mode = Text(media?["mode"]).ToLowerInvariant();
-        if (mode is not ("auto" or "playing" or "priority")) mode = "auto";
+        // priority 是 0.8.0 初版的旧名字；对外统一叫 keyword，
+        // 但旧配置仍然按关键词匹配解释，避免升级后来源策略被重置。
+        if (mode == "priority") mode = "keyword";
+        if (mode is not ("auto" or "playing" or "keyword")) mode = "auto";
 
         var apps = new List<string>();
         if (media?["apps"] is JsonArray rows)
         {
             foreach (var row in rows)
             {
-                var value = Text(row);
-                if (value.Length > 0 && !apps.Contains(value, StringComparer.OrdinalIgnoreCase))
-                    apps.Add(value);
+                // 老配置可能把多个关键词挤在一行里；逗号/分号也当成分隔符。
+                foreach (var value in SplitKeywords(Text(row)))
+                {
+                    if (value.Length > 0 && !apps.Contains(value, StringComparer.OrdinalIgnoreCase))
+                        apps.Add(value);
+                }
             }
         }
 
@@ -36,7 +42,7 @@ public sealed class MediaSourcePolicy
         {
             Mode = mode,
             Apps = apps,
-            Only = Flag(media?["only"]) && apps.Count > 0
+            Only = Flag(media?["only"]) && mode == "keyword" && apps.Count > 0
         };
     }
 
@@ -55,11 +61,11 @@ public sealed class MediaSourcePolicy
             .ToList();
 
         MediaSessionInfo? selected = null;
-        if (Mode == "priority" && matches.Count > 0)
+        if (Mode == "keyword" && matches.Count > 0)
         {
             selected = matches[0];
         }
-        else if (Mode == "priority" && Only)
+        else if (Mode == "keyword" && Only)
         {
             return Empty(status);
         }
@@ -77,7 +83,7 @@ public sealed class MediaSourcePolicy
                            string.Equals(session.App, status.Source, StringComparison.OrdinalIgnoreCase));
         }
 
-        // 优先列表未命中时允许回退到系统当前会话；只有显式开启“只监听”
+        // 关键词未命中时允许回退到系统当前会话；只有显式开启“只监听”
         // 才空掉卡片，避免其他 SMTC 会话乱入。
         if (selected is null && Only)
             return Empty(status);
@@ -87,7 +93,7 @@ public sealed class MediaSourcePolicy
                      ?? sessions.FirstOrDefault(IsPlaying)
                      ?? sessions[0];
 
-        var outputSessions = Only && Mode == "priority" ? matches : sessions;
+        var outputSessions = Only && Mode == "keyword" ? matches : sessions;
         foreach (var session in outputSessions)
             session.IsCurrent = ReferenceEquals(session, selected);
 
@@ -169,5 +175,17 @@ public sealed class MediaSourcePolicy
     {
         try { return node?.GetValue<bool>() ?? false; }
         catch { return false; }
+    }
+
+    private static IEnumerable<string> SplitKeywords(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) yield break;
+        foreach (var part in text.Split(
+                     new[] { ',', '，', ';', '；', '\r', '\n' },
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var value = part.Trim().Trim('"', '\'');
+            if (value.Length > 0) yield return value;
+        }
     }
 }

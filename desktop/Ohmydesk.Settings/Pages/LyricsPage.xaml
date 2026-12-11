@@ -119,26 +119,26 @@
                         SelectionChanged="MediaSourceModeCombo_SelectionChanged">
                         <ComboBoxItem Content="跟随系统当前会话" Tag="auto" />
                         <ComboBoxItem Content="优先播放中的会话" Tag="playing" />
-                        <ComboBoxItem Content="按应用优先级" Tag="priority" />
+                        <ComboBoxItem Content="按关键词匹配" Tag="keyword" />
                     </ComboBox>
 
                     <TextBox
-                        x:Name="MediaPriorityBox"
-                        Header="应用优先级"
-                        PlaceholderText="每行一个 例如 cloudmusic.exe"
+                        x:Name="MediaKeywordsBox"
+                        Header="应用关键词"
+                        PlaceholderText="每行一个 例如 cloudmusic 或 Games"
                         AcceptsReturn="True"
                         TextWrapping="Wrap"
                         MinHeight="76" />
 
                     <ToggleSwitch
                         x:Name="MediaOnlySwitch"
-                        Header="只监听列表内应用"
+                        Header="只监听关键词匹配的应用"
                         OffContent="允许回退"
                         OnContent="严格过滤" />
 
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="匹配进程名或 AUMID 片段 越靠前优先级越高 严格过滤时列表内没有会话就不显示桌面歌词"
+                        Text="关键词不区分大小写 匹配进程名或 AUMID 片段 越靠前优先级越高 严格过滤时没有匹配会话就不显示桌面歌词"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </Border>

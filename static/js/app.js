@@ -822,7 +822,9 @@
     out.lyrics.bilingual = out.lyrics.bilingual !== false && out.lyrics.bilingual !== 'false';
     out.lyrics.ambientSeconds = clamp(Number.isFinite(Number(out.lyrics.ambientSeconds)) ? Number(out.lyrics.ambientSeconds) : 10, 3, 120);
     if (!out.lyrics.mediaSource || typeof out.lyrics.mediaSource !== 'object') out.lyrics.mediaSource = { mode: 'auto', apps: [], only: false };
-    out.lyrics.mediaSource.mode = ['auto', 'playing', 'priority'].includes(out.lyrics.mediaSource.mode) ? out.lyrics.mediaSource.mode : 'auto';
+    // priority 是 0.8.0 初版的名字，0.8.1 起统一叫 keyword；旧配置继续按关键词匹配。
+    if (out.lyrics.mediaSource.mode === 'priority') out.lyrics.mediaSource.mode = 'keyword';
+    out.lyrics.mediaSource.mode = ['auto', 'playing', 'keyword'].includes(out.lyrics.mediaSource.mode) ? out.lyrics.mediaSource.mode : 'auto';
     out.lyrics.mediaSource.apps = Array.isArray(out.lyrics.mediaSource.apps) ? out.lyrics.mediaSource.apps.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()) : [];
     out.lyrics.mediaSource.only = Boolean(out.lyrics.mediaSource.only);
     out.taskbarInset = clamp(Number.isFinite(Number(out.taskbarInset)) ? Number(out.taskbarInset) : 0, 0, 120);

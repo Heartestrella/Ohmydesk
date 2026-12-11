@@ -34,10 +34,10 @@ public sealed partial class LyricsPage : Page
             MediaSourceModeCombo.SelectedIndex = mode switch
             {
                 "playing" => 1,
-                "priority" => 2,
+                "keyword" or "priority" => 2,
                 _ => 0
             };
-            MediaPriorityBox.Text = string.Join(Environment.NewLine,
+            MediaKeywordsBox.Text = string.Join(Environment.NewLine,
                 GetArray(media, "apps").Select(node => node?.GetValue<string>() ?? "")
                     .Where(value => !string.IsNullOrWhiteSpace(value))
                     .Select(value => value.Trim()));
@@ -70,8 +70,9 @@ public sealed partial class LyricsPage : Page
             var media = lyrics["mediaSource"] as JsonObject ?? new JsonObject();
             media["mode"] = SelectedMediaMode();
             var apps = new JsonArray();
-            foreach (var line in MediaPriorityBox.Text.Split(
-                         new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var line in MediaKeywordsBox.Text.Split(
+                         new[] { "\r\n", "\n", "\r", ",", "，", ";", "；" },
+                         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var value = line.Trim();
                 if (value.Length > 0 && !apps.Any(node =>
@@ -79,7 +80,7 @@ public sealed partial class LyricsPage : Page
                     apps.Add(value);
             }
             media["apps"] = apps;
-            media["only"] = MediaOnlySwitch.IsOn && SelectedMediaMode() == "priority";
+            media["only"] = MediaOnlySwitch.IsOn && SelectedMediaMode() == "keyword";
             lyrics["mediaSource"] = media;
 
             await App.SaveConfigAsync(draft);
@@ -98,9 +99,9 @@ public sealed partial class LyricsPage : Page
 
     private void UpdateMediaSourceControls()
     {
-        var priority = SelectedMediaMode() == "priority";
-        MediaPriorityBox.IsEnabled = priority;
-        MediaOnlySwitch.IsEnabled = priority;
+        var keyword = SelectedMediaMode() == "keyword";
+        MediaKeywordsBox.IsEnabled = keyword;
+        MediaOnlySwitch.IsEnabled = keyword;
     }
 
     private string SelectedMediaMode()
