@@ -67,7 +67,7 @@ public sealed class TrayIcon : IDisposable
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = LoadAppIcon(),
             Text = "Mypage Desktop",
             Visible = true,
             ContextMenuStrip = _menu
@@ -79,6 +79,25 @@ public sealed class TrayIcon : IDisposable
     {
         _notifyIcon.ShowBalloonTip(8000, "Ohmydesk 更新",
             $"发现新版本 {version} 右键托盘图标选择 检查更新", ToolTipIcon.Info);
+    }
+
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            var processPath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(processPath))
+            {
+                var icon = Icon.ExtractAssociatedIcon(processPath);
+                if (icon is not null) return icon;
+            }
+        }
+        catch
+        {
+            // 图标资源缺失时回退到系统图标，不能影响托盘启动。
+        }
+
+        return SystemIcons.Application;
     }
 
     private void SyncLayerChecks()

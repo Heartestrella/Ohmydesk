@@ -14,8 +14,8 @@
         DowngradeErrorMessage="已安装更高版本的 Ohmydesk，请先卸载旧版本。" />
     <MediaTemplate EmbedCab="yes" />
 
-    <Icon Id="AppIcon" SourceFile="$(var.PublishDir)\Mypage.Desktop.exe" />
-    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Icon Id="AppIcon.ico" SourceFile="$(var.PublishDir)\logo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPCOMMENTS" Value="Ohmydesk 桌面组件宿主" />
 
@@ -24,6 +24,7 @@
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="StartupShortcut" />
       <ComponentRef Id="UninstallShortcut" />
+      <ComponentRef Id="ArpDisplayIcon" />
     </Feature>
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -66,8 +67,21 @@
           Name="卸载 Ohmydesk"
           Description="卸载 Ohmydesk"
           Target="[SystemFolder]msiexec.exe"
-          Arguments="/x [ProductCode]" />
+          Arguments="/x [ProductCode]"
+          Icon="AppIcon.ico" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="Uninstall" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="ArpDisplayIcon" Directory="INSTALLFOLDER" Guid="*">
+      <!-- Windows 11 的“已安装的应用”不总是从 ARPPRODUCTICON 继承图标，
+           显式写入 DisplayIcon，确保应用列表显示新 Logo。 -->
+      <RegistryValue
+          Root="HKLM"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\[ProductCode]"
+          Name="DisplayIcon"
+          Type="string"
+          Value="[INSTALLFOLDER]logo.ico"
+          KeyPath="yes" />
     </Component>
   </Package>
 </Wix>
