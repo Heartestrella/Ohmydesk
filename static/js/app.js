@@ -6111,13 +6111,22 @@
     const card = $(`.card[data-id="${cssEscape(id)}"]`);
     const body = card && $('[data-body]', card);
     if (!body) return;
-    body.classList.add('busy');
+    // 启动快捷方式只是把请求交给 ShellExecute，列表内容不会变。
+    // 旧逻辑把整张卡置灰并锁住交互等启动请求返回，打开较慢的应用时
+    // 会长时间像“死掉”一样；启动动作不再进入 busy，也不重绘列表。
+    const launchOnly = action === 'launch';
+    if (!launchOnly) body.classList.add('busy');
     try {
       const data = await fetchJsPlugin({
         ...(w.options || {}),
         __action: action,
         __payload: target ? { id: target } : null,
       });
+      if (launchOnly) {
+        const hint = String(data?.hint || '').trim();
+        if (hint) toast(hint, 'err');
+        return;
+      }
       body.innerHTML = renderByType(w, data);
       bindPlayers(body);
       bindPluginActions(body);
@@ -6126,7 +6135,7 @@
     } catch (err) {
       toast(err.message || '操作失败', 'err');
     } finally {
-      body.classList.remove('busy');
+      if (!launchOnly) body.classList.remove('busy');
     }
   }
 
