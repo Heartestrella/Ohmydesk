@@ -7,7 +7,7 @@
     <RootNamespace>Ohmydesk.Settings</RootNamespace>
     <AssemblyName>Ohmydesk.Settings</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\..\wallpaper_mypage\companion\logo.ico</ApplicationIcon>
+    <ApplicationIcon>..\Assets\logo.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -20,7 +20,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <PublishSingleFile>false</PublishSingleFile>
-    <Version>0.8.0</Version>
+    <Version>0.8.3</Version>
     <AssemblyTitle>Ohmydesk 设置</AssemblyTitle>
     <Product>Ohmydesk</Product>
   </PropertyGroup>

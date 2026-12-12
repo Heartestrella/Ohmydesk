@@ -31,7 +31,7 @@ public partial class App : Application
         return Config;
     }
 
-    public static async Task SaveConfigAsync(ConfigDraft draft)
+    public static async Task<bool> SaveConfigAsync(ConfigDraft draft)
     {
         var result = await Host.PostJsonAsync("/config", draft.ToJson());
         if (result["ok"]?.GetValue<bool>() != true)
@@ -41,7 +41,15 @@ public partial class App : Application
         if (!string.IsNullOrWhiteSpace(draft.RootPath)) ConfigRoot = draft.RootPath;
 
         // 覆盖层关闭时不再回写旧配置，这里可以让它重新读盘。
-        await Host.PostJsonAsync("/desktop/reload");
+        try
+        {
+            var reload = await Host.PostJsonAsync("/desktop/reload");
+            return reload["ok"]?.GetValue<bool>() == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static async Task<string> GetVersionAsync()
