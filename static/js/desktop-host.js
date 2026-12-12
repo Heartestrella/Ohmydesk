@@ -47,6 +47,7 @@
     // 尤其菜单：只显示不上报时，鼠标会被判成穿透到桌面，整张菜单点不动。
     '.we-nowplaying',
     '.we-nowplaying *',
+    '.ctx-backdrop',
     '.ctx-menu',
     '.ctx-menu *'
   ].join(',');

@@ -47,8 +47,12 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private DesktopHotZone? _hotZone;
     private KeyboardForwarder? _keyboard;
     private DispatcherTimer? _keyboardGuard;
+    private DispatcherTimer? _pauseWatch;
     private bool _closing;
     private bool _webViewReady;
+    private bool _paused;
+    private bool _pauseTransition;
+    private bool _manualHidden;
 
     public event EventHandler? Lost;
     public event EventHandler? Closed;
@@ -74,24 +78,37 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         if (_hwnd == IntPtr.Zero) CreateHostWindow();
         if (_hwnd == IntPtr.Zero) return;
 
+        _manualHidden = false;
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
             Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE |
             Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
 
         _ = InitializeWebViewAsync();
+        _ = EvaluatePauseAsync();
     }
 
     public void ToggleForcedVisibility()
     {
         if (_hwnd == IntPtr.Zero) return;
-        if (Win32.IsWindowVisible(_hwnd)) NativeMethods.ShowWindow(_hwnd, 0);
-        else NativeMethods.ShowWindow(_hwnd, 5);
+        if (Win32.IsWindowVisible(_hwnd))
+        {
+            _manualHidden = true;
+            NativeMethods.ShowWindow(_hwnd, 0);
+        }
+        else
+        {
+            _manualHidden = false;
+            NativeMethods.ShowWindow(_hwnd, 5);
+            _ = EvaluatePauseAsync();
+        }
     }
 
     public void CloseForExit()
     {
         _closing = true;
         _watchdog.Stop();
+        _pauseWatch?.Stop();
+        _pauseWatch = null;
         _keyboardGuard?.Stop();
         _keyboard?.Dispose();
         _keyboard = null;
@@ -250,6 +267,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 _host.BuildBootstrapScript(desktopOverlay: true, hitTest, transparent: true));
             _core.Navigate(WebViewHostSetup.IndexUrl + (widgetsOnly ? "?desktop=1" : ""));
             _controller.IsVisible = true;
+            StartPauseWatch();
 
             DesktopLog.Write($"native shell webview ready 0x{_hwnd.ToInt64():X} widgetsOnly={widgetsOnly} navigated={WebViewHostSetup.IndexUrl}");
         }
@@ -257,6 +275,89 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         {
             DesktopLog.Write($"native shell webview init failed: {ex.GetType().Name} {ex.Message}");
         }
+    }
+
+    private void StartPauseWatch()
+    {
+        _pauseWatch ??= new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(700)
+        };
+        _pauseWatch.Tick -= OnPauseWatchTick;
+        _pauseWatch.Tick += OnPauseWatchTick;
+        _pauseWatch.Start();
+        _ = EvaluatePauseAsync();
+    }
+
+    private async void OnPauseWatchTick(object? sender, EventArgs e)
+        => await EvaluatePauseAsync();
+
+    private async Task EvaluatePauseAsync()
+    {
+        if (_closing || _manualHidden || _core is null || _controller is null) return;
+
+        var reason = PauseDetector.Evaluate(_hwnd, _host.AutoPause);
+        if (reason == PauseReason.None)
+        {
+            if (_paused) await ResumeAsync();
+            return;
+        }
+
+        if (!_paused) await PauseAsync(reason);
+    }
+
+    private async Task PauseAsync(PauseReason reason)
+    {
+        if (_paused || _pauseTransition || _closing || _controller is null || _core is null) return;
+        _pauseTransition = true;
+        _paused = true;
+        try
+        {
+            DesktopLog.Write($"desktop pause -> {reason}");
+
+            // TrySuspendAsync 要求控制器不可见，否则会抛 ERROR_INVALID_STATE。
+            // IsVisible=false 本身就会让 WebView 透明并停止渲染；挂起再冻结脚本/动画。
+            _controller.IsVisible = false;
+            var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
+            if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 0);
+            var suspended = await _core.TrySuspendAsync();
+            DesktopLog.Write($"desktop pause applied -> {reason} suspended={suspended}");
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"desktop pause failed -> {reason}: {ex.GetType().Name} {ex.Message}");
+        }
+        finally
+        {
+            _pauseTransition = false;
+        }
+    }
+
+    private Task ResumeAsync()
+    {
+        if (!_paused || _pauseTransition || _closing || _controller is null || _core is null)
+            return Task.CompletedTask;
+
+        _pauseTransition = true;
+        _paused = false;
+        try
+        {
+            _core.Resume();
+            _controller.IsVisible = true;
+            var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
+            if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 5);
+            DesktopLog.Write("desktop resume");
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"desktop resume failed: {ex.GetType().Name} {ex.Message}");
+        }
+        finally
+        {
+            _pauseTransition = false;
+        }
+
+        return Task.CompletedTask;
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

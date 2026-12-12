@@ -11,6 +11,10 @@ internal static class Win32
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TRANSPARENT = 0x00000020;
     public const int WS_EX_LAYERED = 0x00080000;
+    public const uint GW_OWNER = 4;
+
+    public const uint MONITOR_DEFAULTTOPRIMARY = 0x00000001;
+    public const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
     /// <summary>只能在 CreateWindowEx 阶段给：窗口自带 DWM 交换链，不参与重定向位图合成。</summary>
     public const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
@@ -85,6 +89,15 @@ internal static class Win32
 
         public int Width => Right - Left;
         public int Height => Bottom - Top;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -166,6 +179,27 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
@@ -288,6 +322,12 @@ internal static class Win32
     {
         var buffer = new StringBuilder(256);
         return GetClassNameW(hWnd, buffer, buffer.Capacity) > 0 ? buffer.ToString() : "";
+    }
+
+    public static string GetWindowText(IntPtr hWnd)
+    {
+        var buffer = new StringBuilder(256);
+        return GetWindowTextW(hWnd, buffer, buffer.Capacity) > 0 ? buffer.ToString() : "";
     }
 
     [DllImport("user32.dll", SetLastError = true)]

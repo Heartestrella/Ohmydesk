@@ -49,6 +49,7 @@ public sealed class NativeHostService : IDisposable
     private WallpaperSettingsService? _settings;
     private OhmydeskConfigStore? _configStore;
     private MediaSourcePolicy _mediaPolicy = MediaSourcePolicy.Default;
+    private PausePolicy _autoPause = PausePolicy.Default;
     private WebApplication? _app;
     private HttpClient? _client;
 
@@ -57,6 +58,7 @@ public sealed class NativeHostService : IDisposable
     public string BaseUrl => "https://mypage.local/";
     public string StaticRoot { get; private set; } = "";
     public string ConfigRoot => _configStore?.Root ?? "";
+    internal PausePolicy AutoPause => Volatile.Read(ref _autoPause);
 
     /// <summary>桌面注入的调试钩子：由 App 在窗口建好后接上，HTTP 线程里调用会自动切回 UI 线程。</summary>
     public Action<DesktopLayer>? RequestDesktopLayer { get; set; }
@@ -89,7 +91,9 @@ public sealed class NativeHostService : IDisposable
         _catalog ??= new PluginCatalogService(staticRoot);
         _settings ??= new WallpaperSettingsService(dataDir);
         _configStore ??= new OhmydeskConfigStore();
-        _mediaPolicy = MediaSourcePolicy.FromConfig(_configStore.Load());
+        var initialConfig = _configStore.Load();
+        _mediaPolicy = MediaSourcePolicy.FromConfig(initialConfig);
+        Volatile.Write(ref _autoPause, PausePolicy.FromConfig(initialConfig));
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -661,6 +665,7 @@ public sealed class NativeHostService : IDisposable
 
                 var saved = _configStore!.Save(config);
                 _mediaPolicy = MediaSourcePolicy.FromConfig(config);
+                Volatile.Write(ref _autoPause, PausePolicy.FromConfig(config));
                 return Results.Json(new
                 {
                     ok = true,
@@ -961,7 +966,13 @@ public sealed class NativeHostService : IDisposable
             }
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
             {
-                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 502);
+                DesktopLog.Write($"/arknights 失败: {ex.GetType().Name} {ex.Message}");
+                // 上游明确返回 401/403 时不要把“凭证过期”伪装成 502。
+                var statusCode = ex is HttpRequestException &&
+                    (ex.Message.Contains("HTTP 401") || ex.Message.Contains("HTTP 403"))
+                    ? StatusCodes.Status401Unauthorized
+                    : StatusCodes.Status502BadGateway;
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: statusCode);
             }
         });
     }

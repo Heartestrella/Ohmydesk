@@ -608,6 +608,8 @@
     desktopGlass: false,
     idleFade: true,
     idleSeconds: 60,
+    pauseOnMaximized: true,
+    pauseOnFocus: false,
     lyrics: {
       independent: true,
       ambient: true,
@@ -816,6 +818,8 @@
     out.desktopGlass = out.desktopGlass === true || out.desktopGlass === 'true';
     out.idleFade = out.idleFade !== false && out.idleFade !== 'false';
     out.idleSeconds = clamp(Number.isFinite(Number(out.idleSeconds)) ? Number(out.idleSeconds) : 60, 5, 3600);
+    out.pauseOnMaximized = out.pauseOnMaximized !== false && out.pauseOnMaximized !== 'false';
+    out.pauseOnFocus = out.pauseOnFocus === true || out.pauseOnFocus === 'true';
     out.lyrics = Object.assign(deepClone(DEFAULT_CONFIG.lyrics), (cfg && cfg.lyrics) || {});
     out.lyrics.independent = out.lyrics.independent !== false && out.lyrics.independent !== 'false';
     out.lyrics.ambient = out.lyrics.ambient !== false && out.lyrics.ambient !== 'false';
@@ -1478,25 +1482,33 @@
     return cookie;
   }
 
-  async function pluginCompanionHttpRequest(manifest, url, options, cookie) {
-    requireCompanionOp(manifest, 'http');
+  async function pluginCompanionHttpRequest(manifest, url, options, cookie, allowWithoutCompanionPermission = false) {
+    if (!allowWithoutCompanionPermission) {
+      requireCompanionOp(manifest, 'http');
+    } else {
+      // apis: ["http"] 已经授权 HTTP，只是旧 companion 没声明时也允许走本机代理。
+      requirePluginApi(manifest, 'http');
+      const check = PluginSecurity.originAllowed(manifest, url);
+      if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
+    }
     const { init, timeout } = pluginHttpOptions(options);
     const headers = {};
     for (const [key, value] of Object.entries(init.headers || {})) {
       if (key.toLowerCase() === 'cookie' || key.toLowerCase() === 'host') continue;
       headers[key] = String(value);
     }
-    const result = await pluginCompanionCall(manifest, 'http', {
-      body: {
-        url,
-        method: init.method,
-        headers,
-        body: init.body == null ? '' : String(init.body),
-        cookie,
-        timeout,
-        allowLocalNetwork: manifest.allowLocalNetwork === true,
-      },
-    });
+    const body = {
+      url,
+      method: init.method,
+      headers,
+      body: init.body == null ? '' : String(init.body),
+      cookie,
+      timeout,
+      allowLocalNetwork: manifest.allowLocalNetwork === true,
+    };
+    const result = allowWithoutCompanionPermission
+      ? await companionRequest(manifest, 'http', { body })
+      : await pluginCompanionCall(manifest, 'http', { body });
     if (!result || result.ok === false) {
       throw new Error((result && result.error) || 'Native Host 请求失败');
     }
@@ -1516,7 +1528,7 @@
     const rawOptions = params.options && typeof params.options === 'object' ? params.options : {};
     const cookie = pluginCookieValue(rawOptions);
     if (cookie || rawOptions.credentials === 'include') {
-      if (!cookie) throw new Error('带 Cookie 的请求需要传 options.cookie；companion 没有浏览器 Cookie 罐');
+      if (!cookie) throw new Error('带 Cookie 的请求需要传 options.cookie；本机服务没有浏览器 Cookie 罐');
       return pluginCompanionHttpRequest(manifest, url, rawOptions, cookie);
     }
     const { init, timeout } = pluginHttpOptions(params.options);
@@ -1527,7 +1539,13 @@
       res = await fetch(url, { ...init, signal: controller.signal });
     } catch (err) {
       if (err && err.name === 'AbortError') throw new Error('请求超时');
-      throw new Error(`网络或 CORS 拒绝：${err.message || '无法访问接口'}`);
+      // WebView2 直连失败时改走 Native Host 的本机 HTTP 代理：它能走系统代理，
+      // 也绕开浏览器 CORS。apis: ["http"] 已在上面校验，cors 白名单保持不变。
+      try {
+        return await pluginCompanionHttpRequest(manifest, url, rawOptions, '', true);
+      } catch (nativeErr) {
+        throw new Error(`网络或 CORS 拒绝：${err.message || '无法访问接口'}；本机代理也失败：${nativeErr.message || nativeErr}`);
+      }
     } finally {
       clearTimeout(timer);
     }
@@ -1539,7 +1557,15 @@
     if (length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
     const text = await res.text();
     if (text.length > PLUGIN_HTTP_LIMIT) throw new Error('接口响应超过 5MB，已拦截');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      // GitHub 一类站点在国内直连常被 403/429 或 TLS 拦截；改走本机代理再试一次。
+      if (res.status === 403 || res.status === 429 || res.status >= 500) {
+        try {
+          return await pluginCompanionHttpRequest(manifest, url, rawOptions, '', true);
+        } catch (_) { /* 本机代理也失败时保留原始 HTTP 状态 */ }
+      }
+      throw new Error(`HTTP ${res.status}`);
+    }
     return text;
   }
 
@@ -1623,12 +1649,12 @@
       if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
     }
     const path = COMPANION_PATHS[op];
-    if (!path) throw new Error(`未知 companion 接口：${op}`);
+    if (!path) throw new Error(`未知本机服务接口：${op}`);
     const query = { ...(params && typeof params.query === 'object' ? params.query : {}) };
     delete query.op;
     delete query.token;
     const method = String(params && params.method || (params && params.body != null ? 'POST' : 'GET')).toUpperCase();
-    if (method !== 'GET' && method !== 'POST') throw new Error('companion 只允许 GET / POST');
+    if (method !== 'GET' && method !== 'POST') throw new Error('本机服务只允许 GET / POST');
     const endpoint = companionEndpoint(path, method === 'GET' ? query : {});
     if (!endpoint) throw new Error('Native Host 未启动或没有配置地址');
     if (method === 'GET' && PLUGIN_COMPANION_READ.has(op)) {
@@ -1650,7 +1676,15 @@
       init.body = JSON.stringify((params && params.body) || {});
     }
     const res = await fetch(endpoint, init);
-    if (!res.ok) throw new Error(`companion HTTP ${res.status}`);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const payload = await res.json();
+        const raw = payload && (payload.error || payload.message);
+        if (raw) detail = typeof raw === 'string' ? raw : JSON.stringify(raw);
+      } catch (_) { /* 错误体不是 JSON 时保留状态码 */ }
+      throw new Error(`本机服务 HTTP ${res.status}${detail ? `：${detail}` : ''}`);
+    }
     return res.json();
   }
 
@@ -3331,7 +3365,7 @@
       return {
         ok: false,
         reason: err && err.name === 'AbortError' ? 'timeout' : 'offline',
-        message: err && err.message ? err.message : '无法连接 companion',
+        message: err && err.message ? err.message : '无法连接本机服务',
       };
     } finally {
       clearTimeout(timer);
@@ -3724,7 +3758,7 @@
     } else if (lib.error) {
       statusEl.textContent = lib.error;
     } else if (!items.length) {
-      statusEl.textContent = q ? '没有匹配的壁纸 ' : '壁纸库是空的 或 companion 找不到 Wallpaper Engine 目录 ';
+      statusEl.textContent = q ? '没有匹配的壁纸 ' : '壁纸库是空的 或本机服务找不到 Wallpaper Engine 目录 ';
     } else {
       statusEl.textContent = `找到 ${items.length} 张壁纸背景${q ? '（已筛选）' : ''}`;
     }
@@ -3760,7 +3794,7 @@
     const url = companionEndpoint('/wallpapers', refresh ? { refresh: 1 } : {});
     if (!url) {
       state.library.loading = false;
-      state.library.error = '没有可用的 companion 地址 请先启动 companion 并在下方填入带 token 的地址 ';
+      state.library.error = '没有可用的本机服务地址，请先启动 Native Host ';
       renderLibraryGrid();
       return;
     }
@@ -4874,16 +4908,40 @@
 
   // ---------- 右键菜单 ----------
   let ctxMenuEl = null;
+  let ctxBackdropEl = null;
 
   function closeCtxMenu() {
-    if (!ctxMenuEl) return false;
-    ctxMenuEl.remove();
-    ctxMenuEl = null;
-    return true;
+    let closed = false;
+    if (ctxBackdropEl) {
+      ctxBackdropEl.remove();
+      ctxBackdropEl = null;
+      closed = true;
+    }
+    if (ctxMenuEl) {
+      ctxMenuEl.remove();
+      ctxMenuEl = null;
+      closed = true;
+    }
+    if (closed) window.__mypageReportHitRegions?.();
+    return closed;
   }
 
   function showContextMenu(x, y, items) {
     closeCtxMenu();
+    // 桌面空白点击会被原生热区转给 DefView，页面收不到 pointerdown。
+    // 菜单打开时铺一层透明 backdrop，让整屏暂时归 WebView 命中；
+    // 点空白先关闭菜单并吃掉这一下，和系统菜单的行为一致。
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ctx-backdrop';
+    backdrop.setAttribute('aria-hidden', 'true');
+    backdrop.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCtxMenu();
+    }, true);
+    document.body.appendChild(backdrop);
+    ctxBackdropEl = backdrop;
+
     const menu = document.createElement('div');
     menu.className = 'ctx-menu';
     menu.id = 'ctxMenu';
@@ -4922,6 +4980,7 @@
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     ctxMenuEl = menu;
+    window.__mypageReportHitRegions?.();
   }
 
   function resetWindowLayout() {
@@ -4998,15 +5057,26 @@
     document.addEventListener('pointerdown', (e) => {
       if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu();
     });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCtxMenu();
+    });
+    window.addEventListener('blur', closeCtxMenu);
     document.addEventListener('scroll', closeCtxMenu, true);
     window.addEventListener('resize', closeCtxMenu);
   }
 
   function openPageMenuAt(x, y) {
+    const freeLayout = state.config?.layoutMode === 'free';
+    const railCollapsed = Boolean(state.config?.ui?.sidebarCollapsed);
     showContextMenu(x, y, [
       { label: '添加组件', run: openAddModal },
+      { label: '新建页面', run: createPage },
+      { sep: true },
+      { label: '刷新全部组件', run: () => { renderAll(); toast('全部组件已刷新'); } },
+      { label: freeLayout ? '切换为网格布局' : '切换为自由布局', run: () => setLayoutMode(freeLayout ? 'grid' : 'free') },
       { label: '整理窗口', run: resetWindowLayout },
       { sep: true },
+      { label: railCollapsed ? '展开侧栏' : '收起侧栏', run: toggleSidebar },
       { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
       { sep: true },
       { hint: window.__MYPAGE_NATIVE__?.desktopOverlay
@@ -8214,7 +8284,7 @@
         tags: Array.isArray(raw.tags) ? raw.tags : [],
       };
       if (!entry.url) {
-        toast(`companion 插件「${entry.name}」缺少安装地址`, 'err');
+        toast(`本机插件「${entry.name}」缺少安装地址`, 'err');
         continue;
       }
       try {

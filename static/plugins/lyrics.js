@@ -60,7 +60,7 @@ export const manifest = {
     },
     {
       "key": "providers",
-      "label": "companion 来源",
+      "label": "本机歌词来源",
       "type": "select",
       "default": "",
       "hint": "只在 Native Host 可用时生效",
@@ -118,7 +118,7 @@ export default {
     { key: 'duration', label: '时长（秒）', type: 'number', default: 0 },
     {
       key: 'providers',
-      label: 'companion 来源',
+      label: '本机歌词来源',
       type: 'select',
       default: '',
       hint: '只在 Native Host 可用时生效',

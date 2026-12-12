@@ -404,8 +404,9 @@ public sealed class ArknightsService
     private async Task<JsonObject> QueryLegacyAsync(string cred, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, ApiBase + "/api/v1/user/me");
+        // Go 的 Header.Set 对大小写不敏感，Cred/cred 会互相覆盖；
+        // .NET 的 TryAddWithoutValidation 会追加成 "Cred: xxx, xxx"，上游会判定未登录。
         request.Headers.TryAddWithoutValidation("Cred", cred);
-        request.Headers.TryAddWithoutValidation("cred", cred);
         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("Referer", Referer);
@@ -602,7 +603,6 @@ public sealed class ArknightsService
 
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         request.Headers.TryAddWithoutValidation("Cred", cred);
-        request.Headers.TryAddWithoutValidation("cred", cred);
         request.Headers.TryAddWithoutValidation("Origin", "https://www.skland.com");
         request.Headers.TryAddWithoutValidation("Referer", Referer);
         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -29,8 +30,9 @@ internal static class HttpProxyEndpoint
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36";
 
     private static readonly HttpClient Client = CreateClient();
+    private static readonly HttpClient DirectClient = CreateClient(false);
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(bool useProxy = true)
     {
         var handler = new HttpClientHandler
         {
@@ -38,7 +40,42 @@ internal static class HttpProxyEndpoint
             UseCookies = false,
             AutomaticDecompression = DecompressionMethods.All
         };
+
+        if (useProxy)
+        {
+            var proxy = ResolveProxy();
+            if (proxy is not null)
+            {
+                handler.Proxy = new WebProxy(proxy);
+                handler.UseProxy = true;
+            }
+        }
+
         return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    private static Uri? ResolveProxy()
+    {
+        var configured = Environment.GetEnvironmentVariable("OHMYDESK_PROXY")
+            ?? Environment.GetEnvironmentVariable("HTTPS_PROXY")
+            ?? Environment.GetEnvironmentVariable("HTTP_PROXY");
+        if (Uri.TryCreate(configured, UriKind.Absolute, out var configuredUri))
+            return configuredUri;
+
+        // 和 UpdateService 一致：本机 mihomo/Clash 常见端口可用时就走它。
+        try
+        {
+            using var client = new TcpClient();
+            var connect = client.ConnectAsync(IPAddress.Loopback, 7890);
+            if (connect.Wait(TimeSpan.FromMilliseconds(200)) && client.Connected)
+                return new Uri("http://127.0.0.1:7890");
+        }
+        catch
+        {
+            // 忽略探测失败，退回系统代理/直连。
+        }
+
+        return null;
     }
 
     public static void Map(WebApplication app, JsonSerializerOptions json)
@@ -97,11 +134,12 @@ internal static class HttpProxyEndpoint
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             cts.CancelAfter(TimeSpan.FromSeconds(timeout));
+            var client = target.IsLoopback ? DirectClient : Client;
 
             HttpResponseMessage response;
             try
             {
-                response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             }
             catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
             {

@@ -1065,13 +1065,20 @@ button.plugin-list-item {
 .plugin-list-item.is-grid .plugin-list-title { max-width: 100%; font-size: var(--text-ui-xs); }
 .plugin-list-item.is-grid .plugin-list-meta { display: none; }
 .plugin-list-item.is-grid .plugin-list-acts { margin: 2px 0 0; }
+.card-shortcuts .plugin-list-item,
+.card-shortcuts .plugin-list-item * {
+  cursor: default;
+}
 .card-shortcuts .plugin-list-item.is-grid {
-  cursor: grab;
   user-select: none;
   -webkit-user-select: none;
 }
-.card-shortcuts .plugin-list-item.is-grid:active { cursor: grabbing; }
-.card-shortcuts .plugin-list.is-reordering { cursor: grabbing; }
+/* 只有真正拖动排序时才显示抓取手；悬浮、双击、等待启动都保持
+   桌面图标应有的普通箭头，避免整块区域一直像可点击链接。 */
+.card-shortcuts .plugin-list-item.is-dragging,
+.card-shortcuts .plugin-list-item.is-dragging * {
+  cursor: grabbing;
+}
 .card-shortcuts .plugin-list-item.is-dragging {
   opacity: .42;
   border-color: var(--color-brand);
@@ -2571,6 +2578,10 @@ html[data-skin="nord"][data-theme="light"] {
   [data-motion="full"] .rail-item { transition: background 140ms ease, color 140ms ease; }
   [data-motion="full"] .rail-item:hover { background: var(--color-surface); }
   [data-motion="full"] .tabs .tab { transition: color 140ms ease, background 140ms ease; }
+  /* 桌面层常驻时，这两条无限动画曾把 WebView2 推到约 100% 单核：
+     body 的 background-position 漂移在桌面覆盖层不可见却仍持续重算，
+     .dot.ok 的 box-shadow 呼吸则每帧触发 paint。保留静态渐变和绿色状态点，
+     不再播放这两条纯装饰动画。 */
   [data-motion="full"] body {
     background-image:
       radial-gradient(46vmax 46vmax at 8% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
@@ -2578,17 +2589,7 @@ html[data-skin="nord"][data-theme="light"] {
     background-size: 150% 150%, 170% 170%;
     background-position: 0% 0%, 100% 100%;
     background-attachment: fixed;
-    animation: motion-drift 30s ease-in-out infinite alternate;
   }
-  @keyframes motion-drift {
-    from { background-position: 0% 0%, 100% 100%; }
-    to { background-position: 18% 10%, 82% 88%; }
-  }
-  @keyframes motion-dot {
-    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 45%, transparent); }
-    50% { box-shadow: 0 0 0 4px transparent; }
-  }
-  [data-motion="full"] .dot.ok { animation: motion-dot 2.6s ease-out infinite; }
   @keyframes motion-toast-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
   .toast { animation: motion-toast-in 180ms var(--motion-ease) both; }
   @keyframes motion-skeleton { 0% { opacity: .45; } 50% { opacity: .9; } 100% { opacity: .45; } }
@@ -2832,6 +2833,13 @@ html[data-windows="on"] .card .win-handle[data-dir="se"]::after {
 html[data-windows="on"] .card:hover .win-handle[data-dir="se"]::after { opacity: .55; }
 
 /* 右键菜单 */
+.ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 69;
+  background: transparent;
+  cursor: default;
+}
 .ctx-menu {
   position: fixed;
   z-index: 70;
