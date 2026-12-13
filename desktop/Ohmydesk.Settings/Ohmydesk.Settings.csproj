@@ -20,7 +20,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <PublishSingleFile>false</PublishSingleFile>
-    <Version>0.8.4</Version>
+    <Version>0.8.5</Version>
     <AssemblyTitle>Ohmydesk 设置</AssemblyTitle>
     <Product>Ohmydesk</Product>
   </PropertyGroup>

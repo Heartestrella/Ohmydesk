@@ -28,7 +28,8 @@ html.desktop-overlay .titlebar {
   background: transparent !important;
   border: 0 !important;
   pointer-events: none !important;
-  z-index: 90 !important;
+  /* 与 style.css 的标题栏层级保持一致，压住自由布局卡片。 */
+  z-index: 9999 !important;
 }
 html.desktop-overlay .tb-left,
 html.desktop-overlay .tb-right { display: none !important; }

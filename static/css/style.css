@@ -213,7 +213,9 @@ html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit
 .titlebar {
   position: sticky;
   top: 0;
-  z-index: 30;
+  /* 自由布局卡片会动态抬高 z-index，标题栏必须始终压在最上层，
+     否则搜索框和结果面板会被窗口卡片盖住。 */
+  z-index: 9999;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 460px) minmax(0, 1fr);
   align-items: center;
@@ -305,7 +307,7 @@ html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit
   top: calc(100% + 7px);
   left: 0;
   right: 0;
-  z-index: 90;
+  z-index: 10000;
   overflow: hidden;
   padding: 5px;
   background: color-mix(in srgb, var(--color-menu) 94%, transparent);
