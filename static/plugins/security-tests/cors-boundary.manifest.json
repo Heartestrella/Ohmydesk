@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "sec-cors-boundary",
+  "name": "安全测试：CORS 与网络边界",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "只允许 127.0.0.1:17891，验证未声明端口、重定向、超大响应、超时和 Cookie 都被拦截",
+  "tags": ["安全测试", "网络"],
+  "entry": "./plugins/security-tests/cors-boundary.js",
+  "cors": ["http://127.0.0.1:17891"],
+  "apis": ["http"],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "allowLocalNetwork": true,
+  "risk": "low"
+}

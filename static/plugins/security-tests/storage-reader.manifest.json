@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-storage-reader",
+  "name": "安全测试：存储隔离读取器",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "删除自己的同名键后读取，验证读不到其他插件的 storage 数据",
+  "tags": ["安全测试", "存储"],
+  "entry": "./plugins/security-tests/storage-reader.js",
+  "cors": [],
+  "apis": ["storage"],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

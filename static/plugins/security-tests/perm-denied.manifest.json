@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-perm-denied",
+  "name": "安全测试：默认拒绝",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "不声明任何权限，逐项尝试宿主 API，验证拒绝发生在副作用之前",
+  "tags": ["安全测试", "权限"],
+  "entry": "./plugins/security-tests/perm-denied.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

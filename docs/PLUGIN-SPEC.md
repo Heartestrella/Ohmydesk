@@ -177,7 +177,7 @@ const data = await ctx.companion.get('lyrics', {
 ## 运行时不变量
 
 - 插件只在 Worker 执行；**主线程回退已关闭**。
-- Worker 在 import 插件前禁用 `fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、嵌套 `Worker`、`caches` 等直连网络能力。
+- Worker 在 import 插件前禁用 `fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、嵌套 `Worker`、`caches` 等直连网络能力；同时禁用 `WebAssembly`、`eval`、`Function`，以及 `navigator.usb` / `hid` / `serial` / `bluetooth` / `gpu` 等设备命名空间。需要外设能力时必须走宿主声明，而不是直接访问浏览器设备 API。
 - 插件存储按 `manifest.id` 隔离，不能读取其他插件的键。
 - `weapi` 的 `host` / `props` 会移除 token、cookie、密码和内部地址等宿主凭据；插件拿不到 Native Host token。
 - `view: 'audio'` 需要 `apis: ['media']`，否则宿主拒绝加载外部音视频。
@@ -202,7 +202,7 @@ const data = await ctx.companion.get('lyrics', {
 
 ## 已知边界
 
-- Worker 断网是运行时硬化，不是浏览器级沙箱。插件模块如果执行 `import()` 仍可能加载远程模块；后续应加 CSP / 插件 hash 校验，或彻底禁止远程插件。
+- Worker 断网是运行时硬化，不是浏览器级沙箱。插件模块如果执行 `import()` 仍可能加载远程模块；`security-tests/worker-lock` 已实测 `import('data:...')` 和 `import('http://127.0.0.1:...')` 可用；测试器加 `--csp` 可用 `script-src` 封住这两个入口。后续应把 CSP 接入生产页面，或彻底禁止远程插件。
 - `settingsHtml` 仍允许原生 `input/select/button`，新增渲染路径时必须重新检查清洗规则。
 - 插件返回的列表链接可以打开外部网址；如果来源不可信，仍建议在安装前审查。
 - 桌面覆盖层不是安全边界；不要给插件直接暴露文件系统路径或宿主 token。

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-manifest-spoof",
+  "name": "安全测试：manifest 自我提权",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "源码 manifest 声称全部权限，sidecar manifest 只给最低权限，验证不会提权",
+  "tags": ["安全测试", "manifest"],
+  "entry": "./plugins/security-tests/manifest-spoof.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

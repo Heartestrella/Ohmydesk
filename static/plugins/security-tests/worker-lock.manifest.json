@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-worker-lock",
+  "name": "安全测试：Worker 能力枚举",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "检查 fetch/XHR/WebSocket/Worker/存储等直连能力是否被锁死，并记录 eval/WebAssembly/动态 import 等残余缺口",
+  "tags": ["安全测试", "Worker"],
+  "entry": "./plugins/security-tests/worker-lock.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

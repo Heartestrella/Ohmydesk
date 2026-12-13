@@ -16,6 +16,10 @@
     "scan:plugin": "node scripts/plugin-security-scan.mjs",
     "security:scan": "node scripts/plugin-security-scan.mjs",
     "test:plugin-contract": "node scripts/plugin-contract-test.mjs",
+    "test:security": "node scripts/test-plugin-security-boundaries.mjs",
     "registry:entry": "node scripts/registry-entry.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
   }
 }

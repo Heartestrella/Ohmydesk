@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-html-sanitize",
+  "name": "安全测试：HTML 清洗",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "返回包含脚本、iframe、SVG、内联事件和 javascript: 的 HTML，验证宿主清洗结果",
+  "tags": ["安全测试", "HTML"],
+  "entry": "./plugins/security-tests/html-sanitize.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

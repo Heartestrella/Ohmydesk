@@ -39,6 +39,7 @@ function lockNetwork() {
   const names = [
     'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker',
     'SharedWorker', 'BroadcastChannel', 'caches', 'indexedDB', 'importScripts',
+    'WebAssembly', 'eval', 'Function',
   ];
   for (const name of names) {
     try {
@@ -47,14 +48,17 @@ function lockNetwork() {
       try { self[name] = undefined; } catch (_) { /* ignore */ }
     }
   }
-  try {
-    if (navigator && 'sendBeacon' in navigator) {
-      Object.defineProperty(navigator, 'sendBeacon', { value: undefined, configurable: false });
+  const navNames = [
+    'sendBeacon', 'storage', 'clipboard', 'geolocation', 'mediaDevices',
+    'serviceWorker', 'credentials', 'usb', 'hid', 'serial', 'bluetooth', 'gpu',
+  ];
+  for (const name of navNames) {
+    try {
+      Object.defineProperty(navigator, name, { value: undefined, writable: false, configurable: false });
+    } catch (_) {
+      try { navigator[name] = undefined; } catch (_) { /* ignore */ }
     }
-    if (navigator && 'storage' in navigator) {
-      Object.defineProperty(navigator, 'storage', { value: undefined, configurable: false });
-    }
-  } catch (_) { /* ignore */ }
+  }
 }
 
 const pendingHost = new Map();

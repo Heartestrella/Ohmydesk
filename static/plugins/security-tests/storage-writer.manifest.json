@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-storage-writer",
+  "name": "安全测试：存储写入器",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "把测试值写入自己的 storage 命名空间",
+  "tags": ["安全测试", "存储"],
+  "entry": "./plugins/security-tests/storage-writer.js",
+  "cors": [],
+  "apis": ["storage"],
+  "companion": [],
+  "weapi": [],
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}
