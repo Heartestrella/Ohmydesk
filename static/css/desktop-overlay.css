@@ -6,12 +6,48 @@ html.desktop-overlay body {
 }
 
 html.desktop-overlay .page-bg,
-html.desktop-overlay .titlebar,
 html.desktop-overlay .statusbar,
 html.desktop-overlay .page-strip,
 html.desktop-overlay .hero,
 html.desktop-overlay .settings-window {
   display: none !important;
+}
+
+/* 桌面模式仍然保留一条“悬浮搜索栏”，但隐藏控制台式的标题与右侧按钮。
+ * 整条 titlebar 不拦截鼠标，只有搜索框和结果面板参与命中测试，避免挡住桌面图标。 */
+html.desktop-overlay .titlebar {
+  display: grid !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  grid-template-columns: 1fr !important;
+  justify-items: center !important;
+  height: 48px !important;
+  padding: 0 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  pointer-events: none !important;
+  z-index: 90 !important;
+}
+html.desktop-overlay .tb-left,
+html.desktop-overlay .tb-right { display: none !important; }
+html.desktop-overlay .tb-search-wrap {
+  grid-column: 1 !important;
+  width: min(520px, calc(100vw - 56px)) !important;
+  max-width: 520px !important;
+  margin: 8px auto 0 !important;
+  pointer-events: auto;
+}
+html.desktop-overlay .tb-search {
+  background: color-mix(in srgb, var(--color-input) 78%, transparent) !important;
+  border-color: color-mix(in srgb, var(--color-border) 75%, transparent) !important;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(18px) saturate(1.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.12);
+}
+html.desktop-overlay .tb-search-results {
+  background: color-mix(in srgb, var(--color-menu) 88%, transparent) !important;
 }
 
 html.desktop-overlay .app {
@@ -23,7 +59,6 @@ html.desktop-overlay .app {
 }
 
 /* 旧 WE 壁纸层如果仍在文档上，隐藏它的外壳即可；侧栏由桌面模式统一保留。 */
-html.we-wallpaper.desktop-overlay .titlebar,
 html.we-wallpaper.desktop-overlay .statusbar,
 html.we-wallpaper.desktop-overlay .page-strip,
 html.we-wallpaper.desktop-overlay .hero {
@@ -79,7 +114,8 @@ html.desktop-overlay .grid {
   height: 100vh !important;
   min-height: 0 !important;
   margin: 0 !important;
-  padding: 24px !important;
+  /* 顶部留出悬浮搜索栏的高度，避免第一排卡片标题被搜索框压住。 */
+  padding: 64px 24px 24px !important;
   align-content: start !important;
   overflow: auto !important;
 }

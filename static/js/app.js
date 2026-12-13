@@ -215,6 +215,14 @@
     windowZ: 40,
   };
 
+  const desktopSearchState = {
+    items: [],
+    results: [],
+    active: -1,
+    bound: false,
+  };
+  const desktopSearchPinyinCache = new Map();
+
   let confirmResolver = null;
 
   // =========================================================
@@ -3042,6 +3050,7 @@
       startClock();
       startPluginStatePolling();
       bindGlobal();
+      initDesktopSearch();
       installWallpaperFormGuards();
       bindExternalLinkGuard();
       startIdleFade();
@@ -6540,7 +6549,7 @@
               ${items.map((l) => {
                 const href = normalizeUrl(l.url);
                 return `
-                <a class="bm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}">
+                <a class="bm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}" data-search-link="${esc(l.title || hostOf(href) || href)}">
                   <span class="bm-ico">${iconHtml(l.icon, l)}</span>
                   <span class="bm-title">${esc(l.title || hostOf(href) || href)}</span>
                 </a>`;
@@ -9826,6 +9835,376 @@
     };
     document.addEventListener('wheel', onWheel, { passive: false, capture: true });
     document.addEventListener('mousewheel', onWheel, { passive: false, capture: true });
+  }
+
+  // =========================================================
+  // 标题栏全局搜索：整个桌面（页面 / 组件 / 桌面应用图标）
+  // =========================================================
+  function desktopSearchCompact(value) {
+    return normalizeShortcutSearch(value).replace(/\s+/g, '');
+  }
+
+  function desktopSearchPinyinVariants(text) {
+    const key = String(text || '');
+    if (desktopSearchPinyinCache.has(key)) return desktopSearchPinyinCache.get(key);
+    const matcher = window.MypagePinyin;
+    let fulls = [''];
+    let initials = [''];
+    for (const ch of key) {
+      const readings = matcher?.chars?.[ch]
+        || (SHORTCUT_PINYIN_EXTRA[ch] ? [SHORTCUT_PINYIN_EXTRA[ch]] : null);
+      if (readings?.length) {
+        const nextFull = [];
+        const nextInitials = [];
+        for (const base of fulls) {
+          for (const reading of readings.slice(0, 2)) nextFull.push(base + reading);
+        }
+        for (const base of initials) {
+          for (const reading of readings.slice(0, 2)) nextInitials.push(base + reading.charAt(0));
+        }
+        fulls = nextFull.slice(0, 16);
+        initials = nextInitials.slice(0, 16);
+      } else if (/[a-z0-9]/i.test(ch)) {
+        const c = ch.toLowerCase();
+        fulls = fulls.map((v) => v + c);
+        initials = initials.map((v) => v + c);
+      } else if (/[一-鿿]/.test(ch)) {
+        // 字典未覆盖的生僻字保留原文，仍可用汉字精确匹配。
+        fulls = fulls.map((v) => v + ch);
+        initials = initials.map((v) => v + ch);
+      }
+    }
+    const compactList = (list) => [...new Set(list.map((v) => desktopSearchCompact(v)).filter(Boolean))];
+    const result = { full: compactList(fulls), initials: compactList(initials) };
+    if (desktopSearchPinyinCache.size > 800) desktopSearchPinyinCache.clear();
+    desktopSearchPinyinCache.set(key, result);
+    return result;
+  }
+
+  function desktopSearchExact(text, token) {
+    const raw = desktopSearchCompact(text);
+    if (raw.includes(token)) return true;
+    const variants = desktopSearchPinyinVariants(text);
+    // 一字多音（例如“音乐”的“乐”）保留两种读音，避免全拼搜索漏掉常用词。
+    return variants.full.some((v) => v.includes(token))
+      || variants.initials.some((v) => v.includes(token));
+  }
+
+  function desktopSearchFuzzy(text, token) {
+    if (!/^[\x00-\x7f]+$/.test(token) || token.length < 2) return false;
+    const raw = desktopSearchCompact(text);
+    const variants = desktopSearchPinyinVariants(text);
+    // 英文/拼音首字母支持“跳字”模糊匹配，例如 ghub -> GitHub、mrfz -> 明日方舟。
+    // 只对名称做跳字，避免 g...h 跨过整段拼音/描述误命中无关组件。
+    return shortcutSubsequence(raw, token)
+      || variants.initials.some((v) => shortcutSubsequence(v, token));
+  }
+
+  function desktopSearchItemMatches(item, token) {
+    // 精确包含逐字段判断，避免两个字段拼音首尾相接后产生 “jz” 这类假命中；
+    // 跳字匹配只对名称生效。
+    const fields = Array.isArray(item.fields) ? item.fields : [item.haystack];
+    return fields.some((field) => desktopSearchExact(field, token))
+      || desktopSearchExact(item.label, token)
+      || desktopSearchFuzzy(item.label, token);
+  }
+
+  function desktopSearchScore(item, query) {
+    const tokens = shortcutSearchTokens(query);
+    if (!tokens.length) return Infinity;
+    if (!tokens.every((token) => desktopSearchItemMatches(item, token))) return Infinity;
+    const raw = desktopSearchCompact(item.label);
+    const pinyin = desktopSearchCompact(shortcutPinyinIndex(item.label));
+    const q = desktopSearchCompact(query);
+    let score = 12;
+    if (raw === q) score = 0;
+    else if (raw.startsWith(q)) score = 1;
+    else if (raw.includes(q)) score = 2;
+    else if (pinyin === q) score = 3;
+    else if (pinyin.startsWith(q)) score = 4;
+    else if (pinyin.includes(q)) score = 5;
+    // 同名/同拼音时优先桌面应用，其次组件，最后页面导航。
+    const kindWeight = item.kind === 'shortcut' ? 0 : item.kind === 'widget' ? 1 : 2;
+    return score * 10 + kindWeight;
+  }
+
+  function buildDesktopSearchIndex() {
+    const items = [];
+    if (!state.config) return items;
+    const activePageId = String(state.config.activePage || '');
+    const pages = Array.isArray(state.config.pages) && state.config.pages.length
+      ? state.config.pages
+      : [{ id: activePageId || 'home', name: '主页', widgets: state.config.widgets || [] }];
+    const seenWidgets = new Set();
+
+    for (const page of pages) {
+      const pageId = String(page?.id || '');
+      const pageName = String(page?.name || '主页');
+      const pageWidgets = Array.isArray(page?.widgets) ? page.widgets : [];
+      if (pageId) {
+        items.push({
+          kind: 'page',
+          label: pageName,
+          meta: `${pageWidgets.length} 个组件`,
+          pageId,
+          widgetId: '',
+          targetId: '',
+          fields: [pageName, '页面', 'page', `${pageWidgets.length} 个组件`],
+          haystack: [pageName, '页面', 'page', `${pageWidgets.length} 个组件`].join(' '),
+        });
+      }
+      for (const w of pageWidgets) {
+        if (!w || !w.id || seenWidgets.has(`${pageId}:${w.id}`)) continue;
+        seenWidgets.add(`${pageId}:${w.id}`);
+        const preset = presetOf(w.type);
+        const title = String(w.title || preset?.name || w.type || '未命名组件').trim();
+        const typeName = String(preset?.name || w.type || '').trim();
+        const options = w.options && typeof w.options === 'object' ? w.options : {};
+        const extra = [title, typeName, pageName, w.type, options.pluginName, options.pluginUrl, options.openUrl];
+        if (Array.isArray(options.links)) {
+          for (const link of options.links) {
+            if (!link || typeof link !== 'object') continue;
+            extra.push(link.title, link.group, link.url);
+          }
+        }
+        items.push({
+          kind: 'widget',
+          label: title,
+          meta: [pageName, typeName].filter(Boolean).join(' · '),
+          pageId,
+          widgetId: String(w.id),
+          targetId: '',
+          fields: extra.filter((v) => v != null && String(v).trim() !== ''),
+          haystack: extra.filter((v) => v != null && String(v).trim() !== '').join(' '),
+        });
+        if (w.type === 'bookmarks' && Array.isArray(options.links)) {
+          const seenLinks = new Set();
+          for (const link of options.links) {
+            if (!link || typeof link !== 'object') continue;
+            const linkTitle = String(link.title || link.url || '').trim();
+            if (!linkTitle || seenLinks.has(linkTitle)) continue;
+            seenLinks.add(linkTitle);
+            items.push({
+              kind: 'link',
+              label: linkTitle,
+              meta: [pageName, '导航书签', link.group].filter(Boolean).join(' · '),
+              pageId,
+              widgetId: String(w.id),
+              targetId: '',
+              selector: `[data-search-link="${cssEscape(linkTitle)}"]`,
+              fields: [linkTitle, link.group, link.url, '书签', '导航', 'link'].filter(Boolean),
+              haystack: [linkTitle, link.group, link.url, '书签', '导航', 'link'].filter(Boolean).join(' '),
+            });
+          }
+        }
+      }
+    }
+
+    // 桌面应用插件的内容只在当前页渲染；从 DOM 读取可见图标，避免搜索只命中卡片标题。
+    const seenShortcuts = new Set();
+    $$('.card-shortcuts .plugin-list-item').forEach((el) => {
+      const card = el.closest('.card');
+      const cardId = card?.dataset.id || '';
+      if (!cardId) return;
+      const title = (el.querySelector('.plugin-list-title')?.textContent || el.getAttribute('title') || '').trim();
+      if (!title) return;
+      const meta = (el.querySelector('.plugin-list-meta')?.textContent || '').trim();
+      const targetId = String(el.dataset.pluginTarget || '');
+      const key = `${activePageId}:${cardId}:${targetId || title}`;
+      if (seenShortcuts.has(key)) return;
+      seenShortcuts.add(key);
+      const pageName = String(activePage()?.name || '主页');
+      items.push({
+        kind: 'shortcut',
+        label: title,
+        meta: ['桌面应用', pageName, meta].filter(Boolean).join(' · '),
+        pageId: activePageId,
+        widgetId: cardId,
+        targetId,
+        fields: [title, meta, '桌面应用', '快捷方式', 'shortcut', pageName, cardId].filter(Boolean),
+        haystack: [title, meta, '桌面应用', '快捷方式', 'shortcut', pageName, cardId].join(' '),
+      });
+    });
+
+    return items;
+  }
+
+  function desktopSearchResultHtml(item, index, active) {
+    const kindLabel = item.kind === 'shortcut' ? '应用' : item.kind === 'page' ? '页面' : item.kind === 'link' ? '链接' : '组件';
+    return `<button type="button" class="tb-search-result${active ? ' is-active' : ''}" data-search-index="${index}" role="option" aria-selected="${active ? 'true' : 'false'}">
+      <span class="tb-search-kind" data-kind="${esc(item.kind)}">${kindLabel}</span>
+      <span class="tb-search-body">
+        <span class="tb-search-title">${esc(item.label)}</span>
+        <span class="tb-search-meta">${esc(item.meta || '')}</span>
+      </span>
+    </button>`;
+  }
+
+  function closeDesktopSearchResults() {
+    const panel = $('#desktopSearchResults');
+    const input = $('#desktopSearchInput');
+    if (panel) panel.hidden = true;
+    if (input) input.setAttribute('aria-expanded', 'false');
+    desktopSearchState.active = -1;
+  }
+
+  function setDesktopSearchActive(index) {
+    const panel = $('#desktopSearchResults');
+    if (!panel || !desktopSearchState.results.length) return;
+    const max = desktopSearchState.results.length;
+    const next = Math.max(0, Math.min(max - 1, Number(index) || 0));
+    desktopSearchState.active = next;
+    $$('.tb-search-result', panel).forEach((el, i) => {
+      const active = i === next;
+      el.classList.toggle('is-active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function renderDesktopSearchResults() {
+    const input = $('#desktopSearchInput');
+    const panel = $('#desktopSearchResults');
+    const list = $('[data-search-list]', panel);
+    const empty = $('[data-search-empty]', panel);
+    const count = $('[data-search-count]', panel);
+    const clear = $('#desktopSearchClear');
+    if (!input || !panel || !list || !empty || !count) return;
+    const query = input.value.trim();
+    if (clear) clear.hidden = !query;
+    if (!query) {
+      closeDesktopSearchResults();
+      return;
+    }
+    desktopSearchState.items = buildDesktopSearchIndex();
+    const scored = desktopSearchState.items
+      .map((item) => ({ item, score: desktopSearchScore(item, query) }))
+      .filter((row) => Number.isFinite(row.score))
+      .sort((a, b) => a.score - b.score || a.item.label.localeCompare(b.item.label, 'zh-CN'))
+      .slice(0, 14);
+    desktopSearchState.results = scored.map((row) => row.item);
+    desktopSearchState.active = -1;
+    list.innerHTML = desktopSearchState.results
+      .map((item, index) => desktopSearchResultHtml(item, index, index === 0))
+      .join('');
+    empty.hidden = desktopSearchState.results.length > 0;
+    empty.textContent = `没有找到与「${query}」匹配的组件、页面或应用`;
+    count.textContent = desktopSearchState.results.length
+      ? `${desktopSearchState.results.length} 个结果`
+      : '';
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    if (desktopSearchState.results.length) setDesktopSearchActive(0);
+  }
+
+  function focusDesktopSearchTarget(item, tries = 0) {
+    const card = item.widgetId
+      ? $(`.card[data-id="${cssEscape(item.widgetId)}"]`)
+      : null;
+    if (!card) {
+      if (tries < 24) setTimeout(() => focusDesktopSearchTarget(item, tries + 1), 90);
+      return;
+    }
+    const target = item.targetId
+      ? $(`[data-plugin-target="${cssEscape(item.targetId)}"]`, card)
+      : item.selector
+        ? $(item.selector, card)
+        : card;
+    if (!target) {
+      if (tries < 24) setTimeout(() => focusDesktopSearchTarget(item, tries + 1), 90);
+      else focusDesktopSearchTarget({ ...item, targetId: '', selector: '' }, tries + 1);
+      return;
+    }
+    try {
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    } catch (_) { /* 旧版 WebView 不支持平滑滚动时忽略 */ }
+    const hit = target === card ? card : target;
+    hit.classList.remove('is-search-hit');
+    void hit.offsetWidth;
+    hit.classList.add('is-search-hit');
+    setTimeout(() => hit.classList.remove('is-search-hit'), 1900);
+  }
+
+  function activateDesktopSearchResult(index = desktopSearchState.active) {
+    const item = desktopSearchState.results[index];
+    if (!item) return;
+    closeDesktopSearchResults();
+    if (item.kind === 'page') {
+      switchPage(item.pageId);
+      return;
+    }
+    if (state.config && state.config.activePage !== item.pageId) switchPage(item.pageId);
+    setTimeout(() => focusDesktopSearchTarget(item), 0);
+  }
+
+  function initDesktopSearch() {
+    if (desktopSearchState.bound) return;
+    const wrap = $('#desktopSearchWrap');
+    const form = $('#desktopSearchForm');
+    const input = $('#desktopSearchInput');
+    const panel = $('#desktopSearchResults');
+    const clear = $('#desktopSearchClear');
+    if (!wrap || !form || !input || !panel) return;
+    desktopSearchState.bound = true;
+
+    input.addEventListener('input', renderDesktopSearchResults);
+    input.addEventListener('focus', () => {
+      if (input.value.trim()) renderDesktopSearchResults();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!panel.hidden) {
+          e.preventDefault();
+          closeDesktopSearchResults();
+        }
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (panel.hidden || !desktopSearchState.results.length) return;
+        e.preventDefault();
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const max = desktopSearchState.results.length;
+        setDesktopSearchActive((desktopSearchState.active + delta + max) % max);
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (!panel.hidden && desktopSearchState.results.length) {
+          e.preventDefault();
+          activateDesktopSearchResult();
+        } else if (input.value.trim()) {
+          e.preventDefault();
+          renderDesktopSearchResults();
+          if (desktopSearchState.results.length) activateDesktopSearchResult(0);
+        }
+      }
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!desktopSearchState.results.length) renderDesktopSearchResults();
+      activateDesktopSearchResult(desktopSearchState.active >= 0 ? desktopSearchState.active : 0);
+    });
+    clear?.addEventListener('click', () => {
+      input.value = '';
+      clear.hidden = true;
+      closeDesktopSearchResults();
+      input.focus();
+    });
+    panel.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest('[data-search-index]');
+      if (!btn) return;
+      e.preventDefault();
+      activateDesktopSearchResult(Number(btn.dataset.searchIndex));
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (!wrap.contains(e.target)) closeDesktopSearchResults();
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+        e.preventDefault();
+        input.focus();
+        input.select();
+      }
+    });
   }
 
   function bindGlobal() {
