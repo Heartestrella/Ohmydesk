@@ -94,6 +94,10 @@ function createCtx(payload) {
     storageEstimate: () => call('storage.estimate', {}),
     sleep: (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))),
     api: { call },
+    // 只有 manifest 声明了 sidecar 才暴露；宿主会再校验一次目录和入口。
+    sidecar: payload.manifest && payload.manifest.sidecar
+      ? { call: (method, params = {}) => call('sidecar.call', { method, params }) }
+      : undefined,
     companion: {
       get: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'GET' } }),
       post: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'POST' } }),

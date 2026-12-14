@@ -23,3 +23,7 @@ plugins/__pycache__/
 # Wallpaper Engine 构建产物
 /build/
 /dist/
+
+# 插件 Python 运行时（由 scripts/fetch-python-runtime.ps1 准备）
+/runtime/python/
+/runtime/**/__pycache__/

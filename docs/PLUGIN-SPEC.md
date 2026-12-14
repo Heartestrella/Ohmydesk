@@ -91,6 +91,52 @@ await ctx.api.call('companion.call', { op: 'media' });  // 等价底层调用
 - `clipboard` 目前只提供 `readText()`，返回最多 100KB；不提供静默写剪贴板，避免插件覆盖用户内容。
 - `ui.openExternal` 只允许 http(s)，按插件每分钟最多 10 次。
 
+## Python sidecar（T2 可信扩展）
+
+标准 API 覆盖不到的设备、文件和本地命令，可以交给插件自带的 Python 脚本。宿主内置一份
+embeddable Python 3.12（win-x64），按需为每个插件拉起独立进程，插件脚本通过 stdin/stdout
+的私有协议收发 JSON，不占端口、不经过 HTTP。
+
+```json
+{
+  "id": "peripheral-battery",
+  "sidecar": { "entry": "sidecar/main.py", "timeoutMs": 15000 }
+}
+```
+
+```js
+const data = await ctx.sidecar.call('battery.scan', { includeSystem: true });
+```
+
+```python
+# sidecar/main.py
+from sidecar_rt import serve
+
+def scan(ctx, params):
+    return {"devices": [{"name": "鼠标", "percent": 62, "kind": "ble"}]}
+
+serve({"battery.scan": scan})
+```
+
+协议：4 字节小端长度前缀 + UTF-8 JSON（JSON-RPC 2.0 子集）。宿主先发 `init`
+（`pluginId` / `dataDir` / `tmpDir` / `trust`），之后每次 `ctx.sidecar.call(method, params)`
+就是一帧请求；插件用 `serve({...})` 注册方法即可，`stdout` 被协议独占，`print` 自动转到 stderr。
+
+约束与边界：
+
+- **sidecar 不是沙箱**：脚本以当前用户身份运行，能读写文件、调用任意系统接口；manifest 声明
+  `sidecar` 一律判定为 `high` 风险，安装/启用时必须让用户看到「外部脚本」警告。
+- 只能是**目录形式**的插件（`static/plugins/<id>/`），入口必须是目录内的 `.py`，越界路径、符号链接、
+  绝对路径和 `/` 开头的路径全部拒绝；目录里堆着别人的 manifest 也会拒绝。
+- 进程由 Job Object 兜底（宿主退出即整棵进程树结束），单次调用超时立即强杀并回收会话，
+  下一次调用重新拉起；连续 5 分钟无调用自动退出。
+- 每个插件同一时刻只有一个请求在飞，避免插件自己把协议写乱；响应帧上限 8MB。
+- 插件数据目录是 `%LOCALAPPDATA%\MypageDesktop\plugin-data\<pluginId>`，`tmp` 子目录用于临时文件。
+- embeddable 发行版没有 pip。纯 Python 依赖放插件自己的 `sidecar/vendor/` 并插入 `sys.path`；
+  需要编译扩展的包请改走宿主 API，或随插件附带已编译的 `.pyd`。
+- 宿主只保证「进程隔离 + 路径校验 + 超时回收」，不承诺防住恶意脚本；第三方插件仍然靠代码审查，
+  这也是它只能作为 T2 可信扩展、不能替代标准 API 的原因。
+
 ### 带 Cookie 的请求
 
 浏览器直连仍然不允许插件携带 Cookie。需要登录态时，插件在 manifest 声明 `companion: ["http"]`，并通过标准 `fetchJson` / `fetchText` 传 `cookie`：
@@ -185,6 +231,7 @@ const data = await ctx.companion.get('lyrics', {
 - 远程插件必须 HTTPS；远程 manifest 必须与插件同源。
 - 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `companion: ["http"]`，由 Native Host 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
 - `cors: ["*"]`、`apis: ["*"]`、`companion: ["*"]`、`weapi: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
+- `sidecar` 声明的脚本不在 Worker 里，也不受上面的断网限制；它和宿主同权限，只能靠 manifest 审查和用户确认兜底。
 
 ## 安装器行为
 
@@ -215,6 +262,7 @@ node scripts/check-plugins.mjs          # 内置插件与注册表静态审查
 node scripts/test-plugins.mjs           # 内置插件契约和运行时冒烟
 node scripts/plugin-security-scan.mjs   # 单个外部插件的后门 / 危险 API 扫描
 node scripts/plugin-contract-test.mjs   # 单个外部插件的禁网契约测试
+node scripts/test-plugin-sidecar.mjs   # sidecar manifest 校验 + 外设电量插件回归
 node scripts/test-registry-runtime.mjs  # 无头浏览器验证 plugins.json 解析
 ```
 

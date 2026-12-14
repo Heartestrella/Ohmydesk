@@ -45,6 +45,8 @@
     <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 安装器的 ARP 图标直接取这个多尺寸 ico，避免从 exe 提取图标时丢失。 -->
     <Content Include="..\Assets\logo.ico" Link="logo.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 插件 Python 运行时（embeddable 3.12，runtime/ 由 scripts/fetch-python-runtime.ps1 准备）。 -->
+    <Content Include="..\..\runtime\**\*" Exclude="..\..\runtime\**\__pycache__\**" Link="runtime\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

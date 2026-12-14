@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "peripheral-battery",
+  "name": "外设电量",
+  "version": "0.1.0",
+  "author": "Ohmydesk",
+  "description": "读取蓝牙 / HID 外设电量：插件自带 Python sidecar，直接调用系统 BLE GATT 与电源接口",
+  "tags": [
+    "系统与硬件",
+    "外设"
+  ],
+  "entry": "./plugins/peripheral-battery/plugin.js",
+  "cors": [],
+  "apis": [
+    "storage",
+    "notify"
+  ],
+  "companion": [],
+  "weapi": [],
+  "sidecar": {
+    "entry": "sidecar/main.py",
+    "timeoutMs": 20000
+  },
+  "settings": [
+    {
+      "key": "threshold",
+      "label": "低电量阈值",
+      "type": "number",
+      "default": 20,
+      "min": 1,
+      "max": 100,
+      "hint": "低于该百分比时提醒"
+    },
+    {
+      "key": "notify",
+      "label": "低电量提醒",
+      "type": "switch",
+      "default": true
+    },
+    {
+      "key": "includeSystem",
+      "label": "包含本机电池",
+      "type": "switch",
+      "default": false,
+      "hint": "笔记本内置电池"
+    }
+  ],
+  "risk": "high"
+}

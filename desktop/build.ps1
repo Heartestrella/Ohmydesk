@@ -9,6 +9,13 @@ $output = Join-Path $root "desktop\publish\win-x64"
 
 $selfContained = if ($FrameworkDependent) { "false" } else { "true" }
 
+# 插件 Python 运行时是构建产物（21 MB），不在 git 里；发布前补一次，缺了就下载。
+$runtimeScript = Join-Path $root "scripts\fetch-python-runtime.ps1"
+if (Test-Path $runtimeScript) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $runtimeScript
+    if ($LASTEXITCODE -ne 0) { throw "准备 Python 运行时失败" }
+}
+
 Write-Host "Publishing Mypage.Desktop (win-x64, self-contained=$selfContained) ..."
 dotnet publish $project `
     -c Release `

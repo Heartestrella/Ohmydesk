@@ -90,6 +90,7 @@ function normalizeOrigin(value) {
 }
 
 function riskOf(m) {
+  if (m.sidecar) return 'high';
   if (['cors', 'apis', 'companion', 'weapi'].some((key) => (m[key] || []).includes('*'))) return 'high';
   if ((m.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x))) return 'medium';
   if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(x))) return 'medium';
@@ -120,9 +121,28 @@ function checkManifest(entry, manifestFile) {
   const apis = stringList(manifest.apis, 'apis', APIS);
   const companion = stringList(manifest.companion, 'companion', COMPANION);
   const weapi = stringList(manifest.weapi, 'weapi', WEAPI);
-  const expectedRisk = riskOf({ cors, apis, companion, weapi });
+  if (manifest.sidecar != null) {
+    const sidecar = manifest.sidecar;
+    if (typeof sidecar !== 'object' || Array.isArray(sidecar)) {
+      fail(`${where}.sidecar 必须是对象`);
+    } else {
+      const script = String(sidecar.entry || '').trim();
+      if (!script) fail(`${where}.sidecar.entry 不能为空`);
+      else if (/^[\\/]/.test(script) || /^[A-Za-z]:[\\/]/.test(script) || script.split(/[\\/]/).includes('..')) fail(`${where}.sidecar.entry 必须是插件目录内的相对路径`);
+      else if (!/\.py$/i.test(script)) fail(`${where}.sidecar.entry 必须是 .py`);
+      else {
+        const dir = path.dirname(manifestFile);
+        const scriptPath = path.join(dir, script);
+        if (!fs.existsSync(scriptPath)) fail(`${where}.sidecar.entry 指向的脚本不存在：${script}`);
+      }
+      if (sidecar.timeoutMs != null && (!Number.isFinite(Number(sidecar.timeoutMs)) || Number(sidecar.timeoutMs) < 1000 || Number(sidecar.timeoutMs) > 120000)) {
+        fail(`${where}.sidecar.timeoutMs 必须在 1000-120000 之间`);
+      }
+    }
+  }
+  const expectedRisk = riskOf({ cors, apis, companion, weapi, sidecar: manifest.sidecar });
   if (manifest.risk !== expectedRisk) fail(`${where}.risk=${manifest.risk} 应为 ${expectedRisk}`);
-  if (manifest.risk === 'high') warn(`${where} 是高危 manifest（含 * 权限）`);
+  if (manifest.risk === 'high') warn(`${where} 是高危 manifest（通配权限或 Python sidecar）`);
   if (manifest.settings != null && !Array.isArray(manifest.settings)) fail(`${where}.settings 必须是数组`);
   if (manifest.settings && manifest.settings.length > 48) fail(`${where}.settings 条目过多`);
   if (manifest.settingsHtml != null && typeof manifest.settingsHtml !== 'string') fail(`${where}.settingsHtml 必须是字符串`);

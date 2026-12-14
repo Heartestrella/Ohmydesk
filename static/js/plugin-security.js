@@ -138,6 +138,24 @@
     return out;
   }
 
+  // Python sidecar：插件自带的 .py 入口，由宿主拉起独立进程。
+  // 它拿的是和宿主同级的用户权限，不是沙箱，所以一律按高危对待。
+  function normalizeSidecar(value) {
+    if (value == null || value === false) return null;
+    if (typeof value !== 'object' || Array.isArray(value)) throw new Error('manifest.sidecar 必须是对象');
+    const entry = String(value.entry || '').trim();
+    if (!entry) throw new Error('manifest.sidecar.entry 不能为空');
+    if (/^[\\/]/.test(entry) || /^[A-Za-z]:[\\/]/.test(entry) || entry.split(/[\\/]/).includes('..')) {
+      throw new Error('manifest.sidecar.entry 必须是插件目录内的相对路径');
+    }
+    if (!/\.py$/i.test(entry)) throw new Error('manifest.sidecar.entry 必须是 .py 脚本');
+    const timeout = Number(value.timeoutMs);
+    return {
+      entry,
+      timeoutMs: Number.isFinite(timeout) ? Math.min(120000, Math.max(1000, Math.round(timeout))) : 30000,
+    };
+  }
+
   function normalizeSettings(value) {
     if (value == null) return [];
     if (!Array.isArray(value)) throw new Error('manifest.settings 必须是数组');
@@ -163,6 +181,7 @@
   }
 
   function riskOf(manifest) {
+    if (manifest.sidecar) return 'high';
     if (['cors', 'apis', 'companion', 'weapi'].some((key) => list(manifest[key]).includes('*'))) return 'high';
     if (list(manifest.apis).some((item) => RISKY_APIS.has(item))) return 'medium';
     if (list(manifest.companion).some((item) => RISKY_COMPANION.has(item))) return 'medium';
@@ -201,6 +220,7 @@
       settings: normalizeSettings(raw.settings),
       settingsHtml: typeof raw.settingsHtml === 'string' ? raw.settingsHtml.slice(0, MAX_SETTINGS_HTML) : '',
       allowLocalNetwork: raw.allowLocalNetwork === true,
+      sidecar: normalizeSidecar(raw.sidecar),
     };
     manifest.risk = riskOf(manifest);
     return manifest;
@@ -220,6 +240,7 @@
     if (manifest.cors.length) bits.push(`CORS：${manifest.cors.includes('*') ? '任意域（*）' : manifest.cors.join('、')}`);
     else bits.push('CORS：不联网');
     if (manifest.apis.length) bits.push(`API：${manifest.apis.join('、')}`);
+    if (manifest.sidecar) bits.push(`外部脚本：${manifest.sidecar.entry}（Python，用户权限）`);
     return bits.join('；');
   }
 
@@ -236,6 +257,9 @@
     }
     if (manifest.cors.includes('http://') || manifest.cors.some((origin) => origin.startsWith('http://'))) {
       warnings.push('CORS 含明文 http:// 域：数据可能被中间人读取。');
+    }
+    if (manifest.sidecar) {
+      warnings.push('声明了 Python sidecar：脚本以你的用户权限运行，可以读写文件、调用系统接口，不受插件 Worker 沙箱限制。');
     }
     return warnings;
   }

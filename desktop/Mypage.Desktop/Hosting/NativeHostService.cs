@@ -46,6 +46,7 @@ public sealed class NativeHostService : IDisposable
     private ArknightsService _arknights = new();
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
+    private PluginSidecarService? _sidecar;
     private WallpaperSettingsService? _settings;
     private OhmydeskConfigStore? _configStore;
     private MediaSourcePolicy _mediaPolicy = MediaSourcePolicy.Default;
@@ -89,6 +90,7 @@ public sealed class NativeHostService : IDisposable
 
         _plugins ??= new PluginRegistry(Path.Combine(dataDir, "plugins.json"));
         _catalog ??= new PluginCatalogService(staticRoot);
+        _sidecar ??= new PluginSidecarService(staticRoot, DesktopLog.Write);
         _settings ??= new WallpaperSettingsService(dataDir);
         _configStore ??= new OhmydeskConfigStore();
         var initialConfig = _configStore.Load();
@@ -636,6 +638,50 @@ public sealed class NativeHostService : IDisposable
             {
                 return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 404);
             }
+        });
+
+        // 插件 Python sidecar：只有 static/plugins/<id> 且 manifest 声明了 sidecar 才能跑。
+        app.MapGet("/plugins/sidecar/status", async () =>
+            Results.Json(await _sidecar!.StatusAsync(), Json));
+
+        app.MapPost("/plugins/sidecar/call", async (HttpContext context) =>
+        {
+            SidecarCallRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<SidecarCallRequest>(Json);
+            }
+            catch (JsonException)
+            {
+                return Results.Json(new { ok = false, error = "bad json" }, Json, statusCode: 400);
+            }
+
+            var pluginId = (request?.PluginId ?? "").Trim();
+            var method = (request?.Method ?? "").Trim();
+            if (pluginId.Length == 0 || method.Length == 0)
+                return Results.Json(new { ok = false, error = "pluginId 和 method 必填" }, Json, statusCode: 400);
+
+            try
+            {
+                var data = await _sidecar!.CallAsync(pluginId, method, request?.Params, context.RequestAborted);
+                return Results.Json(new { ok = true, data }, Json);
+            }
+            catch (TimeoutException ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 504);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"[sidecar] {pluginId}.{method} 失败: {ex.Message}");
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 400);
+            }
+        });
+
+        app.MapPost("/plugins/sidecar/stop", async (HttpContext context) =>
+        {
+            var request = await context.Request.ReadFromJsonAsync<PluginIdRequest>(Json);
+            await _sidecar!.StopAsync((request?.Id ?? "").Trim());
+            return Results.Json(new { ok = true }, Json);
         });
     }
 
@@ -1392,6 +1438,7 @@ public sealed class NativeHostService : IDisposable
 
     public void Dispose()
     {
+        _sidecar?.Dispose();
         _media.Dispose();
         _client?.Dispose();
         _client = null;
@@ -1416,4 +1463,5 @@ public sealed class NativeHostService : IDisposable
     private sealed record PluginSyncRequest(List<InstalledPlugin>? Plugins, bool? Authoritative);
     private sealed record PluginToggleRequest(string? Id, bool? Enabled);
     private sealed record PluginIdRequest(string? Id);
+    private sealed record SidecarCallRequest(string? PluginId, string? Method, JsonNode? Params);
 }

@@ -1739,6 +1739,38 @@
     }
   }
 
+  const PLUGIN_SIDECAR_CALLS = new Map();
+
+  // Python sidecar：真正的外部脚本通道。方法名由插件自定义，
+  // 宿主只负责进程与超时；权限边界写在 manifest（sidecar 一律高危）。
+  async function pluginSidecarCall(manifest, params = {}) {
+    const sidecar = manifest && manifest.sidecar;
+    if (!sidecar) throw new Error('插件没有声明 sidecar');
+    const method = String(params.method || '').trim();
+    if (!/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(method)) throw new Error(`sidecar 方法名非法：${method}`);
+    const key = String(manifest.id || '');
+    const now = Date.now();
+    const recent = (PLUGIN_SIDECAR_CALLS.get(key) || []).filter((ts) => now - ts < 60000);
+    if (recent.length >= 60) throw new Error('sidecar 调用过于频繁，请稍后再试');
+    recent.push(now);
+    PLUGIN_SIDECAR_CALLS.set(key, recent);
+
+    const args = params && typeof params.params === 'object' && params.params ? params.params : {};
+    const res = await fetch('/plugins/sidecar/call', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pluginId: key, method, params: args }),
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* 非 JSON 错误体 */ }
+    if (!res.ok || !data || data.ok !== true) {
+      const detail = data && (data.error || data.message);
+      throw new Error(`sidecar 调用失败${detail ? `：${detail}` : `（HTTP ${res.status}）`}`);
+    }
+    return data.data;
+  }
+
   const PluginHostApi = {
     async dispatch(manifest, method, params = {}) {
       switch (method) {
@@ -1769,6 +1801,8 @@
             : null;
         case 'companion.call':
           return pluginCompanionCall(manifest, String(params.op || ''), params.params || {});
+        case 'sidecar.call':
+          return pluginSidecarCall(manifest, params);
         case 'we.get':
           return pluginWeGet(manifest, String(params.key || ''));
         case 'ui.openExternal':
@@ -1801,6 +1835,9 @@
       api: {
         call: (method, params = {}) => PluginHostApi.dispatch(manifest, method, params),
       },
+      sidecar: manifest && manifest.sidecar
+        ? { call: (method, params = {}) => PluginHostApi.dispatch(manifest, 'sidecar.call', { method, params }) }
+        : undefined,
       companion: {
         get: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'GET' } }),
         post: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'POST' } }),

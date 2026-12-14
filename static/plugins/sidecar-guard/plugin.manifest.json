@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "sidecar-guard",
+  "name": "sidecar 越界守卫",
+  "version": "0.0.1",
+  "author": "test",
+  "description": "安全边界夹具：sidecar.entry 指向插件目录之外，宿主必须拒绝启动",
+  "tags": ["测试"],
+  "entry": "./plugins/sidecar-guard/plugin.js",
+  "cors": [],
+  "apis": [],
+  "companion": [],
+  "weapi": [],
+  "sidecar": { "entry": "../peripheral-battery/sidecar/main.py" },
+  "risk": "high"
+}
