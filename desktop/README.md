@@ -1,6 +1,6 @@
 # Mypage Desktop（C# 桌面宿主）
 
-主分支 `ohmydesk` 的桌面工程。它把原来的「Wallpaper Engine Web 壁纸 + Go companion」整体替换为 Windows 进程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI，WinUI 3 设置程序负责日常设置。
+主分支 `ohmydesk` 的桌面工程。它把原来的「Wallpaper Engine Web 壁纸 + Go companion」整体替换为 Windows 进程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI，设置窗口由同一个宿主进程里的第二个 WebView2 承载。
 
 ## 运行
 
@@ -18,25 +18,24 @@ dotnet build -c Release
 2. 启动进程内 `TestServer`，**不监听任何端口**；
 3. WebView2 导航到虚拟主机 `https://mypage.local/index.html?desktop=1`；
 4. 托盘提供设置入口、桌面层级、显示/隐藏、退出；
-5. 开始菜单的 `Ohmydesk 设置` 启动 WinUI 3 设置程序，设置程序会按需拉起后台宿主。
+5. 开始菜单的 `Ohmydesk 设置` 直接启动宿主 exe；宿主已在后台运行时，新实例只发一个命名事件，让第一个实例弹出设置窗口。
 
-## 设置进程
+## 设置窗口
 
-`desktop\Ohmydesk.Settings` 是独立的 WinUI 3 程序，主页面是原生设置页：
+设置不再是独立 exe，也不再有 WinUI 3 工程：`Views/ControlPanelWindow` 是宿主进程内的一个 WPF 窗口，里面再放一个 WebView2，加载同一份 `static/index.html#edit`。
 
-- 概览：宿主状态、桌面层级、显示/隐藏、重载、打开配置目录、退出宿主；
-- 外观：标题、副标题、主题、强调色、动效、列数、不透明度、待机隐藏；
-- 歌词：独立显示、待机展开、展开等待时间；
-- 完整编辑器：WebView2 承载现有 `#edit` 页面，页面、组件、插件、备份等能力保持不变。
+- 页面、组件、插件、外观、关于这些页签全部复用前端既有实现；
+- 窗口注入一段 CSS，把右上角 440px 的设置浮层铺满整个窗口，并隐藏壁纸、关闭按钮和滚动工具；
+- 设置页通过 `mypageBridge` host object 直接调用 `NativeHostBridge`，和桌面层共用同一个 `NativeHostService`，不存在跨进程通信；
+- 关闭窗口即销毁这个 WebView2，内存释放；下次打开重新创建。
 
-设置进程不直接改窗口，也不启动第二个 `NativeHostService`。它通过当前用户专属命名管道 `Ohmydesk.Settings.<SID>` 调用后台宿主的 `/config`、`/settings`、`/desktop/*` 接口；管道用 `PipeOptions.CurrentUserOnly` 限制连接用户。WebView2 完整编辑器复用同一座桥，所以 `native-bridge.js` 不需要区分 WPF 和 WinUI。
+单实例行为：`Local\Mypage.Desktop.SingleInstance` 保证只有一个宿主；第二个实例 Set `Local\Mypage.Desktop.ShowSettings` 事件后退出，第一个实例收到事件后在 UI 线程打开设置窗口。托盘菜单、开始菜单、双击 exe 走的是同一条路。
 
 ## 通信
 
 页面和主进程不再走 `127.0.0.1` HTTP：
 
-- 普通 API：`static/js/native-bridge.js` 覆写 `window.fetch`，通过 `chrome.webview.hostObjects.mypageBridge.Request(method, path, body, headers)` 直接调用 `NativeHostBridge`，C# 再用 `TestServer` 的 `HttpClient` 在进程内完成请求；
-- 设置进程：`SettingsWebBridge` 把同样的 `Request` 转成命名管道消息，后台 `SettingsIpcServer` 再调用 `NativeHostService.Request`；
+- 普通 API：`static/js/native-bridge.js` 覆写 `window.fetch`，通过 `chrome.webview.hostObjects.mypageBridge.Request(method, path, body, headers)` 直接调用 `NativeHostBridge`，C# 再用 `TestServer` 的 `HttpClient` 在进程内完成请求；设置窗口用的是同一个 host object，没有第二套桥；
 - 二进制资源：`/media/`、`/media-file`、`/icon/`、`/wallpaper-cover`、`/wallpaper-media`、`/convert/file` 由 `WebResourceRequested` 在进程内取字节返回；
 - 静态文件：`SetVirtualHostNameToFolderMapping("mypage.local", staticRoot, Allow)`，没有本地静态服务器；
 - `window.__MYPAGE_NATIVE__` 包含 `embedded/native/standalone/desktopOverlay/settingsWindow/hitTest/transparent/version`，不再暴露 companion 地址、token 或 WE 属性。
@@ -92,11 +91,11 @@ dotnet build -c Release
 ## 架构
 
 ```
-Mypage.Desktop.exe            后台桌面宿主，开机启动
+Mypage.Desktop.exe            桌面宿主 + 设置窗口，开机启动
 ├─ NativeDesktopShell        原生 HWND + CoreWebView2Controller
 │  └─ https://mypage.local/index.html?desktop=1
+├─ ControlPanelWindow        设置窗口（同进程 WebView2 + index.html#edit）
 ├─ NativeDesktopHotZone      空白右键 / 左键转发 / 图标让路
-├─ SettingsIpcServer         当前用户命名管道，供设置进程调用
 ├─ NativeHostService         TestServer（无端口）+ 本机能力
 │  ├─ /health /sysinfo /shortcuts /clipboard
 │  ├─ /api /settings /plugins
@@ -106,17 +105,9 @@ Mypage.Desktop.exe            后台桌面宿主，开机启动
    ├─ WorkerW / Progman 挂载、WM_NCHITTEST
    ├─ IShellLink / IPersistFile
    └─ ShellExecute / 剪贴板
-
-Ohmydesk.Settings.exe         WinUI 3 设置中心，开始菜单入口
-├─ 概览 / 页面 / 组件 / 插件 / 外观 / 歌词 / 搜索 / 数据 / 调试 / 关于
-├─ 旧版 WebView 设置            只放在调试页，按需加载
-└─ HostClient                   命名管道客户端
 ```
 
-设置程序发布在 `settings\Ohmydesk.Settings.exe`。它和 WPF 宿主分目录，
-避免两套 hostfxr/coreclr 和 WebView2 组件互相覆盖。设置程序是框架依赖发布，
-需要本机安装 .NET 8 Desktop Runtime 或 .NET 8 SDK；桌面宿主本身是自包含发布，
-不依赖本机运行时。
+只有一个可执行文件：设置窗口是 `Mypage.Desktop.exe` 进程里的第二个 WebView2，不存在第二套 hostfxr/coreclr，也不需要额外安装设置程序的运行时。
 
 不向 `explorer.exe` 注入 DLL；explorer 重启后由看门狗等 shell 回来再重建窗口。
 

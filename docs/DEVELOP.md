@@ -72,12 +72,10 @@ git diff --check
 | `desktop/<host>/Views/WebViewHostSetup.cs` | 虚拟主机、桥脚本、二进制资源转发 |
 | `desktop/<host>/Views/NativeDesktopShell.cs` | 原生桌面覆盖层 |
 | `desktop/<host>/Views/OverlayWindow.xaml.cs` | WPF 覆盖层和回退路径 |
+| `desktop/<host>/Views/ControlPanelWindow.xaml.cs` | 内置设置窗口（同进程 WebView2 加载 `index.html#edit`） |
 | `desktop/<host>/Native/` | 快捷方式、媒体、歌词、系统信息、插件等 Native 服务 |
-| `desktop/Ohmydesk.Settings/` | 独立 WinUI 3 设置程序 |
-| `desktop/Ohmydesk.Settings/Pages/*.xaml` | 概览、页面、组件、插件、外观、歌词等原生设置页 |
-| `desktop/Ohmydesk.Settings/Services/HostClient.cs` | 设置程序到宿主的命名管道客户端 |
 | `desktop/installer/Ohmydesk.wxs` | MSI 安装包定义 |
-| `scripts/build-installer.ps1` | 发布宿主和设置程序并生成 MSI |
+| `scripts/build-installer.ps1` | 发布宿主并生成 MSI |
 | `desktop/build.ps1` | 发布到 `desktop/publish/win-x64` |
 | `build/validation/` | 调试脚本、日志、截图，不进入发布包 |
 
@@ -116,8 +114,8 @@ git diff --check
 | 文件系统、快捷方式、进程、媒体 | `desktop/<host>/Native/` |
 | 桌面层、窗口层级、图标让路 | `desktop/<host>/Native/DesktopHost.cs` + `Views/` |
 | 构建、发布、安装 | `desktop/build.ps1`、`scripts/build-installer.ps1` 和发布目录 |
-| WinUI 3 设置页 | `desktop/Ohmydesk.Settings/Pages/*.xaml` + `.xaml.cs` |
-| 设置进程通信 | `desktop/Ohmydesk.Settings/Services/HostClient.cs` + 宿主 `SettingsIpcServer` |
+| 设置窗口 UI | `static/index.html#edit` + `static/js/app.js`，外壳在 `Views/ControlPanelWindow.xaml.cs` |
+| 设置保存链路 | `mypageBridge` → `NativeHostBridge` → `NativeHostService` |
 
 硬边界：
 
@@ -126,7 +124,7 @@ git diff --check
 - 不能从页面直接启动任意程序；只能走 `/launch` 的受控清单。
 - 插件运行在 Worker 中，不能直接 `fetch`、操作 DOM、读 `localStorage`；走 `ctx` 宿主 API。
 - 内部 `fetch` 只在 WebView2 虚拟主机里生效；普通浏览器预览不会走宿主桥。
-- WinUI 3 设置页不直接读写配置文件或窗口句柄；统一走 `App.Host` / `HostClient` 的命名管道请求。
+- 设置页不直接读写配置文件或窗口句柄；它和桌面页共用 `mypageBridge` host object。
 
 ## 4. 开发链路
 
@@ -158,7 +156,6 @@ git diff --check
 - `static/js/app.js` 里的版本兜底常量
 - 桌面宿主项目文件
 - 桌面宿主 `NativeHostService` 的版本常量
-- `desktop/Ohmydesk.Settings/Ohmydesk.Settings.csproj`
 - `desktop/installer/Ohmydesk.wxs`
 - 文档中的当前版本说明
 
@@ -203,15 +200,14 @@ npm run test:plugins:strict
 产物：
 
 ```text
-desktop\publish\win-x64\                  # 桌面宿主
-desktop\publish\win-x64\settings\         # WinUI 3 设置程序
+desktop\publish\win-x64\                  # 桌面宿主 + 内置设置窗口
 ```
 
 说明：
 
-- `desktop\build.ps1` 会同时发布桌面宿主和 WinUI 3 设置程序。
-- 桌面宿主默认 self-contained；只在本机调试时可加 `-FrameworkDependent` 减少体积。
-- 设置程序固定发布到 `settings` 子目录，框架依赖，需要本机 .NET 8 Desktop Runtime 或 SDK。
+- `desktop\build.ps1` 现在只发布一个项目：`Mypage.Desktop`。
+- 默认 self-contained；只在本机调试时可加 `-FrameworkDependent` 减少体积。
+- 不再有 `settings\` 子目录和第二个运行时；设置窗口随宿主进程一起启动。
 - 构建会复制 `static/` 到发布目录；确认 `static/index.html` 和本次改动的 JS/CSS 已进入发布目录。
 - 发布完成后检查文件时间和大小，不要拿旧目录交付。
 
@@ -259,14 +255,14 @@ cd C:\Users\Administrator\AppData\Local\Temp\Ohmydesk_clean
 
 ### 6.2 打开设置
 
-从开始菜单 `Ohmydesk 设置` 或托盘菜单打开 `Ohmydesk.Settings.exe`。
+从开始菜单 `Ohmydesk 设置`、托盘菜单或双击 exe 打开设置窗口。
 
-设置程序是独立的 WinUI 3 进程：
+设置窗口是宿主进程里的第二个 WebView2（`Views/ControlPanelWindow.xaml.cs`）：
 
-- 概览、页面、组件、插件、外观、歌词、搜索、数据、调试、关于都在 `Pages/*.xaml`。
-- 页面通过 `App.Host` / `HostClient` 连接当前用户命名管道 `Ohmydesk.Settings.<SID>`。
-- 宿主未运行时，设置页显示“桌面宿主未连接”；先启动桌面组件再刷新。
-- 旧 WebView 设置只保留在调试入口，按需加载，不是主设置界面。
+- 页面、组件、插件、外观、关于五个页签都用前端既有实现（`static/index.html#edit`）。
+- 页面通过 `mypageBridge` host object 直接调用 `NativeHostBridge`，不经过命名管道。
+- 窗口注入 CSS 把 440px 浮层铺满窗口；关闭窗口即销毁 WebView2。
+- 宿主已在后台时，新实例只 Set `Local\Mypage.Desktop.ShowSettings` 事件，由第一个实例打开窗口。
 
 设置页不要直接读写 `main.json` / `deskN.json`，统一走 `/config`、`/settings` 和 `/desktop/*`，由宿主负责校验、落盘和重载覆盖层。
 
@@ -283,7 +279,7 @@ cd C:\Users\Administrator\AppData\Local\Temp\Ohmydesk_clean
 
 ### 7.1 DevTools
 
-桌面覆盖层启用了 WebView2 DevTools，聚焦桌面后按 `F12` 打开。WinUI 3 设置页是原生 XAML，不使用 DevTools；调试设置页看 Visual Studio 输出、`Debug.WriteLine` 和宿主日志。设置程序里的旧 WebView 调试入口仍可使用 DevTools。
+桌面覆盖层启用了 WebView2 DevTools，聚焦桌面后按 `F12` 打开。设置窗口默认关闭 DevTools，需要时用 `MYPAGE_WEBVIEW_DEBUG_PORT=9222` 启动宿主，再按 F12 调试 `index.html#edit`。
 
 在 DevTools 里优先检查：
 
@@ -320,15 +316,14 @@ await (await fetch('/desktop/status')).json();
 build/validation/0.8.0-card-drag.png
 ```
 
-### 7.4 WinUI 3 设置页
+### 7.4 设置窗口
 
-设置页是原生 XAML，不走 WebView2：
+设置窗口是宿主里的第二个 WebView2：
 
-- 先启动桌面宿主，再运行 `desktop\publish\win-x64\settings\Ohmydesk.Settings.exe`。
-- 页面通过 `App.Host` 连接命名管道；连接失败先检查宿主进程和管道名 `Ohmydesk.Settings.<SID>`。
+- 启动宿主后从托盘、开始菜单或再次双击 exe 打开；宿主在跑时第二次启动只会发信号，不会起第二个进程。
+- 页面加载 `index.html#edit`，注入 CSS 铺满窗口；打不开先看 `desktop-host.log` 里的 `settings window opened` / `settings navigation failed`。
 - 保存后看宿主日志和 `%USERPROFILE%\ohmydesk` 下的 JSON 是否更新。
-- 需要截图或点击验证时，用 WinUI UIAutomation 按控件名查找，不要靠固定坐标。
-- 修改页面时保持 `Microsoft YaHei UI` 和现有文案标点规范。
+- 需要 DevTools 时用 `MYPAGE_WEBVIEW_DEBUG_PORT=9222` 启动宿主。
 
 ### 7.5 环境坑
 
@@ -364,14 +359,14 @@ build/validation/0.8.0-card-drag.png
 - 操作后等待超过 `persistSoon()` 的延迟，再读 `%USERPROFILE%\ohmydesk\main.json` / `deskN.json`。
 - 页面重新加载/重启宿主后，标题、位置、顺序仍然保留。
 - 保存列表时没有丢掉“当前不可见但已选中”的 ID。
-- WinUI 设置页保存后，`main.json` / `deskN.json` 与页面显示一致，宿主已收到 `/desktop/reload`。
+- 设置窗口保存后，`main.json` / `deskN.json` 与页面显示一致，宿主已收到 `/desktop/reload`。
 
 ### 8.4 桌面真机层
 
 - 发布目录来自干净构建，不是脏工作区。
 - 覆盖层在 `Wallpaper`、`Desktop`、`Floating` 三种层级下都能显示。
 - 桌面图标区域可点击，卡片区域可交互，切换层级后不白屏。
-- `settings\Ohmydesk.Settings.exe` 能启动、连接宿主、逐页导航并保存。
+- `Mypage.Desktop.exe` 能启动设置窗口、逐页导航并保存。
 - MSI 安装后开始菜单和开机启动快捷方式正常，卸载不删除用户配置。
 - 截图保存在 `build/validation/`，文件名带版本号和场景。
 - 不把测试值留在用户页面上：测试标题、测试位置、测试顺序必须恢复；不能恢复时要明确告知用户当前状态。
@@ -383,9 +378,9 @@ build/validation/0.8.0-card-drag.png
 | 改了但页面没变化 | 运行的是发布目录还是源码、静态文件时间 | 重新构建并启动；确认打开的是正确目录 |
 | 页面白屏 | 宿主日志、覆盖层是否重建、WebView2 初始化 | 看 `DesktopLog`；尝试 `/desktop/reload` 或重启宿主 |
 | `fetch('/health')` 失败 | 是否在 WebView2 宿主页面 | 用桌面覆盖层的 DevTools，不要用普通浏览器 |
-| 设置程序显示宿主未连接 | 宿主是否运行、命名管道名、`HostClient` 异常 | 先启动桌面组件；确认 `Ohmydesk.Settings.<SID>` 管道存在 |
+| 设置窗口打不开 | 宿主是否运行、`desktop-host.log` 是否有 `settings window opened` | 重启宿主；确认 WebView2 Runtime 已安装 |
 | 设置页保存后页面没变 | `/config` 是否成功、宿主是否 `/desktop/reload` | 看宿主日志和 `%USERPROFILE%\ohmydesk` JSON；必要时手动重载覆盖层 |
-| WinUI 设置页控件找不到 | 控件是否在可视树、页面是否加载完成 | 用 UIAutomation 等待页面加载，再按控件名查找 |
+| 设置窗口一片黑或字看不见 | 注入 CSS 是否覆盖了页面主题变量 | 保持 `var(--color-popover)` 等主题变量，不要写死背景色 |
 | 内部 API 404 | `native-bridge.js` 路径列表、`NativeHostService` 路由 | 两处一起补，缺一不可 |
 | 桌面突然空白 | explorer 是否重启、DWM 表面是否丢失 | 看日志中的 `rebuild` / `lost`；等宿主自动重建 |
 | 卡片整张都能拖 | `bindWindowInteractions` 是否在 grip 后 return | 桌面应用卡片命中后直接返回，只允许 grip 启动移动 |
@@ -443,7 +438,7 @@ git push origin ohmydesk
 2. 只改与需求相关的文件，禁止 git add -A，禁止把用户 WIP 混进提交。
 3. 涉及版本时同步所有版本入口；涉及插件时同步 manifest 和 plugins.json。
 4. 改完必须构建、运行发布目录，并在真实桌面上验收。
-5. 保存类功能必须检查 `%USERPROFILE%\ohmydesk` 下的 JSON 和 WinUI 设置页，不能只看 DOM。
+5. 保存类功能必须检查 `%USERPROFILE%\ohmydesk` 下的 JSON 和设置窗口，不能只看 DOM。
 6. 测试结束恢复用户的标题、位置、图标顺序；不能恢复时明确说明。
 7. 提交前给出 git diff --cached，确认只包含本次改动。
 8. 推送直接用 git push 到当前分支，不创建 PR，不使用 gh。
@@ -458,4 +453,4 @@ git push origin ohmydesk
 - 双击启动时整卡进入 `.busy`，会等待 `ShellExecute` 完成并重绘，应用启动慢时卡片长时间变灰；启动动作不应加 busy。
 - 内部 API 只在 `native-bridge.js` 的路径列表里才会走宿主桥；新增路由时前端列表和 `NativeHostService` 必须同时改。
 - 覆盖层切换层级必须整窗重建，不能复用旧 hwnd；否则分层窗口可能失去 DWM 表面。
-- WinUI 3 设置程序必须发布到 `settings` 子目录，并保持框架依赖；和 WPF 宿主混在同一目录会让两套 hostfxr/coreclr 和 WebView2 组件互相覆盖。
+- 设置窗口是宿主进程内的第二个 WebView2，和桌面层共用同一个 WebView2 用户数据目录；不要再引入独立的设置进程或第二套运行时。

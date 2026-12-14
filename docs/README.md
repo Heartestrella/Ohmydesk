@@ -1,6 +1,6 @@
 # Ohmydesk 文档
 
-Ohmydesk 是 Windows 桌面组件宿主：桌面覆盖层负责显示，WebView2 负责页面渲染，WinUI 3 设置程序负责日常设置，进程内的 Native Host 负责系统能力。桌面页面不监听 localhost 端口，业务请求通过 WebView2 host object 直接进入主进程；设置程序通过当前用户命名管道调用同一个宿主。
+Ohmydesk 是 Windows 桌面组件宿主：桌面覆盖层负责显示，WebView2 负责页面渲染，设置窗口是宿主进程里的第二个 WebView2，进程内的 Native Host 负责系统能力。桌面页面不监听 localhost 端口，业务请求通过 WebView2 host object 直接进入主进程；设置窗口复用同一座桥。
 
 ## 文档索引
 
@@ -13,7 +13,7 @@ Ohmydesk 是 Windows 桌面组件宿主：桌面覆盖层负责显示，WebView2
 ## 快速开始
 
 ```powershell
-# 发布桌面宿主和 WinUI 3 设置程序
+# 发布桌面宿主（含设置窗口）
 .\desktop\build.ps1
 
 # 运行 WPF 宿主调试版
@@ -26,18 +26,17 @@ Ohmydesk 是 Windows 桌面组件宿主：桌面覆盖层负责显示，WebView2
 发布目录：
 
 ```text
-desktop\publish\win-x64\                     # 桌面宿主
-desktop\publish\win-x64\settings\            # WinUI 3 设置程序
+desktop\publish\win-x64\                     # 桌面宿主 + 内置设置窗口
 dist\Ohmydesk-<version>-x64.msi              # 安装包
 ```
 
-发布完成后运行发布目录中的宿主程序；设置程序在 `settings` 子目录。首次启动会在本机应用数据目录创建日志、快捷方式缓存和插件注册表，用户配置写入 `%USERPROFILE%\ohmydesk`。
+发布完成后运行发布目录中的宿主程序；设置窗口随宿主进程启动。首次启动会在本机应用数据目录创建日志、快捷方式缓存和插件注册表，用户配置写入 `%USERPROFILE%\ohmydesk`。
 
 ## 目录约定
 
 | 路径 | 内容 |
 | --- | --- |
-| `desktop/` | WPF 宿主、WinUI 3 设置程序、桌面层、Native Host |
+| `desktop/` | WPF 宿主、内置设置窗口、桌面层、Native Host |
 | `static/` | WebView2 页面、样式、插件和前端宿主 API |
 | `scripts/` | 插件检查、注册表校验、发布和 MSI 构建脚本 |
 | `docs/` | 本目录，只保留 Ohmydesk 文档 |

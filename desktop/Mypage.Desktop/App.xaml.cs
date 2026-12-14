@@ -12,8 +12,9 @@ namespace Mypage.Desktop;
 public partial class App : System.Windows.Application
 {
     private Mutex? _singleInstance;
+    private EventWaitHandle? _showSettingsSignal;
+    private Thread? _settingsSignalThread;
     private NativeHostService? _host;
-    private SettingsIpcServer? _ipc;
     private IDesktopOverlay? _overlay;
     private ControlPanelWindow? _controlPanel;
     private TrayIcon? _tray;
@@ -31,17 +32,19 @@ public partial class App : System.Windows.Application
             string.Equals(arg, "--background", StringComparison.OrdinalIgnoreCase));
 
         _singleInstance = new Mutex(true, @"Local\Mypage.Desktop.SingleInstance", out var isFirst);
+        // 第二个实例不再弹"已经在运行"：它只负责叫醒第一个实例打开设置窗口，
+        // 这样开始菜单/桌面快捷方式双击宿主 exe 也能直接进设置。
+        _showSettingsSignal = new EventWaitHandle(
+            false, EventResetMode.AutoReset, @"Local\Mypage.Desktop.ShowSettings", out _);
+
         if (!isFirst)
         {
-            // 设置进程会把桌面宿主作为后台进程拉起。已有实例时静默退出。
-            if (!background)
-            {
-                MessageBox.Show("Mypage Desktop 已经在运行", "Mypage Desktop",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
+            try { _showSettingsSignal.Set(); } catch { /* 对方正在退出 */ }
             Shutdown();
             return;
         }
+
+        StartSettingsSignalPump();
 
         DispatcherUnhandledException += (_, args) =>
         {
@@ -54,9 +57,6 @@ public partial class App : System.Windows.Application
         {
             _host = new NativeHostService();
             await _host.StartAsync();
-
-            _ipc = new SettingsIpcServer(_host);
-            _ipc.Start();
 
             _overlay = CreateOverlay();
             _overlay.Show();
@@ -86,7 +86,6 @@ public partial class App : System.Windows.Application
 
     public void ShowControlPanel()
     {
-        if (SettingsLauncher.TryOpen()) return;
         if (_host is null) return;
 
         if (_controlPanel is null)
@@ -100,6 +99,38 @@ public partial class App : System.Windows.Application
             _controlPanel.WindowState = WindowState.Normal;
 
         _controlPanel.Activate();
+        _controlPanel.Topmost = true;
+        _controlPanel.Topmost = false;
+    }
+
+    /// <summary>
+    /// 第二个实例按下 exe 时只会 Set 这个事件；这里在后台等信号，
+    /// 回到 UI 线程打开设置窗口。用 500ms 轮询是为了退出时能干净收线程。
+    /// </summary>
+    private void StartSettingsSignalPump()
+    {
+        var signal = _showSettingsSignal;
+        if (signal is null) return;
+
+        _settingsSignalThread = new Thread(() =>
+        {
+            while (!_exitRequested)
+            {
+                bool hit;
+                try { hit = signal.WaitOne(TimeSpan.FromMilliseconds(500)); }
+                catch (ObjectDisposedException) { return; }
+                catch { return; }
+
+                if (!hit) continue;
+                if (_exitRequested) return;
+                Dispatcher.BeginInvoke(new Action(ShowControlPanel));
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "settings-signal"
+        };
+        _settingsSignalThread.Start();
     }
 
     public void ToggleDesktopOverlay()
@@ -299,11 +330,11 @@ public partial class App : System.Windows.Application
         _overlay?.CloseForExit();
         _overlay = null;
 
-        _ipc?.Dispose();
-        _ipc = null;
-
         _host?.Dispose();
         _host = null;
+
+        try { _showSettingsSignal?.Dispose(); } catch { }
+        _showSettingsSignal = null;
 
         Shutdown();
     }
@@ -311,9 +342,9 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
-        _ipc?.Dispose();
-        _ipc = null;
         _host?.Dispose();
+        try { _showSettingsSignal?.Dispose(); } catch { }
+        _showSettingsSignal = null;
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

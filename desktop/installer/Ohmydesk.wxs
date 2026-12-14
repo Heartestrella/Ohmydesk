@@ -44,7 +44,7 @@
           Id="StartMenuShortcut"
           Name="Ohmydesk 设置"
           Description="打开 Ohmydesk 设置"
-          Target="[INSTALLFOLDER]settings\Ohmydesk.Settings.exe"
+          Target="[INSTALLFOLDER]Mypage.Desktop.exe"
           WorkingDirectory="INSTALLFOLDER" />
       <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />

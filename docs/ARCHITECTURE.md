@@ -21,15 +21,14 @@ Windows 桌面
 │  │              ├─ 插件注册表与安装
 │  │              ├─ 本地媒体与转码
 │  │              └─ 配置读写
-│  └─ SettingsIpcServer（当前用户命名管道）
-│     └─ Ohmydesk.Settings.exe（WinUI 3 设置程序）
-│        └─ Pages/*.xaml + HostClient
+│  └─ ControlPanelWindow（同进程 WebView2）
+│     └─ index.html#edit + 同一座 host object 桥
 ```
 
 四个关键约束：
 
 1. **不监听 localhost 端口**。页面通过 WebView2 虚拟主机加载，API 通过 host object 进入主进程内的 TestServer。
-2. **设置程序不启动第二套宿主**。WinUI 3 设置程序通过命名管道调用正在运行的桌面宿主。
+2. **设置不另起进程**。设置窗口是宿主进程里的第二个 WebView2，直接走同一座 host object 桥。
 3. **静态资源和二进制资源分开走**。HTML/JS/CSS 走虚拟主机；封面、图标、视频等二进制走 `WebResourceRequested`。
 4. **插件不能直接碰系统**。插件只在 Worker 中执行，所有文件和系统能力都通过宿主 API。
 
@@ -39,7 +38,7 @@ Windows 桌面
 
 桌面宿主是单实例 WPF 进程，启动时依次完成：
 
-1. 获取单实例互斥量，重复启动只提示已在运行。
+1. 获取单实例互斥量；已有实例时通过 `Local\Mypage.Desktop.ShowSettings` 事件让第一个实例打开设置，自己退出。
 2. 创建并启动 `NativeHostService`。
 3. 创建桌面覆盖层并显示。
 4. 创建托盘图标。
@@ -47,26 +46,26 @@ Windows 桌面
 
 托盘菜单负责打开设置、切换桌面层、显示/隐藏覆盖层和退出。
 
-### 2.2 窗口与设置进程
+### 2.2 窗口与设置
 
 | 对象 | 作用 |
 | --- | --- |
 | 桌面覆盖层 | 承载桌面卡片和页面，位于桌面图标下方、图标上方或独立悬浮层 |
 | 托盘菜单 | 不占任务栏的常驻入口 |
-| `Ohmydesk.Settings.exe` | 独立 WinUI 3 设置程序，从开始菜单或托盘打开 |
+| `ControlPanelWindow` | 宿主进程内的设置窗口，加载 `static/index.html#edit` |
 
-设置程序不直接改桌面窗口，也不启动第二个 Native Host。它通过当前用户专属命名管道 `Ohmydesk.Settings.<SID>` 调用后台宿主：
+设置窗口是同一个进程里的第二个 WPF 窗口 + WebView2，不启动第二个 Native Host，也不走命名管道：
 
 ```text
-Ohmydesk.Settings.exe
-  → HostClient
-  → NamedPipeClientStream（CurrentUserOnly）
-  → SettingsIpcServer
+ControlPanelWindow
+  → WebView2（https://mypage.local/index.html#edit）
+  → mypageBridge host object
+  → NativeHostBridge
   → NativeHostService.Request
   → /config、/settings、/desktop/* 等路由
 ```
 
-设置程序的主页面是原生 WinUI 3 页面，旧 WebView 设置只保留在调试入口，按需加载。
+页面注入一段 CSS，把原本 440px 的设置浮层铺满窗口；关闭窗口即销毁这个 WebView2。单实例信号由 `App.StartSettingsSignalPump` 在后台线程等待，收到后切回 UI 线程打开窗口。
 
 ### 2.3 桌面层
 
@@ -96,21 +95,19 @@ explorer 重启会销毁注入到桌面的子窗口。宿主检测到 shell 恢�
 
 只有内部路径会被改写，外部 HTTP 仍走 WebView2 原生 `fetch`。在普通浏览器里打开 `static/index.html` 时没有 host object，内部请求不会生效；这是调试时最常见的误判。
 
-### 3.2 设置进程 IPC
+### 3.2 设置窗口
 
-WinUI 3 设置页不通过 HTTP 访问宿主，也不直接读配置文件：
+设置页和桌面页走同一套桥，不经过 HTTP 端口：
 
 ```text
-WinUI Page
-  → App.Host.GetJsonAsync/PostJsonAsync
-  → HostClient.RequestAsync
-  → NamedPipeClientStream("Ohmydesk.Settings.<SID>", CurrentUserOnly)
-  → SettingsIpcServer
+index.html#edit（ControlPanelWindow 里的第二个 WebView2）
+  → chrome.webview.hostObjects.mypageBridge.Request
+  → NativeHostBridge
   → NativeHostService.Request
   → JSON 返回设置页
 ```
 
-设置程序只负责编辑配置草稿；保存时调用 `/config`，宿主写入 `%USERPROFILE%\ohmydesk` 后再触发 `/desktop/reload`。设置程序不能绕过宿主直接改窗口或覆盖层。
+设置页保存时调用 `/config`，宿主写入 `%USERPROFILE%\ohmydesk` 后再触发 `/desktop/reload`；窗口本身不能绕过宿主改覆盖层。
 
 ### 3.3 二进制资源
 
@@ -146,7 +143,7 @@ Native Host 仍保留 token 校验，保护 `/api`、`/desktop`、`/plugins`、`
 | 插件 | `/plugins`、`/plugins/sync`、`/plugins/install` | 注册表、安装、启停、删除和目录读取 |
 | 本地媒体 | `/media-file` | 以 Range 方式转发本地图片和视频 |
 | 转码 | `/convert`、`/convert/status`、`/convert/file` | 上传文件、转码、轮询和下载 |
-| 配置 | `/config` | 读写 `main.json` 和 `deskN.json`，供 WinUI 设置程序使用 |
+| 配置 | `/config` | 读写 `main.json` 和 `deskN.json`，设置窗口也走这条 |
 | 桌面控制 | `/desktop/status`、`/desktop/layer`、`/desktop/reload`、`/desktop/toggle` | 宿主状态、切层、重载和显示/隐藏 |
 | 宿主设置 | `/settings` | 读写宿主设置，不直接改页面内存 |
 
@@ -189,21 +186,21 @@ Native Host 仍保留 token 校验，保护 `/api`、`/desktop`、`/plugins`、`
 → 创建托盘
 ```
 
-### 设置程序启动
+### 设置窗口启动
 
 ```text
-开始菜单 / 托盘打开 Ohmydesk.Settings.exe
-→ WinUI 3 MainWindow
-→ HostClient 连接命名管道
-→ /health 探测宿主
-→ 宿主未运行时提示先启动桌面组件
+开始菜单 / 托盘 / 双击 exe
+→ 第二个实例 Set ShowSettings 事件后退出
+→ 第一个实例后台线程收到事件
+→ UI 线程 ShowControlPanel
+→ 新建 ControlPanelWindow + WebView2，导航 index.html#edit
 ```
 
-设置程序可以单独关闭，关闭它不会退出宿主。
+设置窗口可以单独关闭，关闭它不会退出宿主。
 
 ### 退出
 
-宿主退出会按顺序关闭覆盖层、Native Host 和单实例互斥量。设置程序由用户自行关闭。开发时不要直接杀进程来验证“保存是否生效”，应先正常退出再重启。
+宿主退出会按顺序关闭覆盖层、Native Host 和单实例互斥量；设置窗口也在退出时一起关闭。开发时不要直接杀进程来验证“保存是否生效”，应先正常退出再重启。
 
 ### 覆盖层自愈
 
@@ -230,15 +227,12 @@ Native Host 仍保留 token 校验，保护 `/api`、`/desktop`、`/plugins`、`
 | 桌面层 | `desktop/<host>/Native/DesktopHost.cs` |
 | 原生桌面窗口 | `desktop/<host>/Views/NativeDesktopShell.cs` |
 | WPF 覆盖层 | `desktop/<host>/Views/OverlayWindow.xaml.cs` |
-| 旧 WebView 设置窗口（调试） | `desktop/<host>/Views/ControlPanelWindow.xaml.cs` |
+| 设置窗口 | `desktop/<host>/Views/ControlPanelWindow.xaml.cs` |
 | 快捷方式 | `desktop/<host>/Native/ShortcutService.cs` |
 | 媒体 | `desktop/<host>/Native/Media/` |
 | 歌词 | `desktop/<host>/Native/Lyrics/` |
 | 插件 | `desktop/<host>/Native/Plugins/` |
 | 转码 | `desktop/<host>/Native/Convert/` |
 | 配置存储 | `desktop/<host>/Native/OhmydeskConfigStore.cs` |
-| WinUI 3 设置壳 | `desktop/Ohmydesk.Settings/MainWindow.xaml` |
-| WinUI 3 设置页 | `desktop/Ohmydesk.Settings/Pages/*.xaml` |
-| 设置 IPC 客户端 | `desktop/Ohmydesk.Settings/Services/HostClient.cs` |
 | MSI 定义 | `desktop/installer/Ohmydesk.wxs` |
 | MSI 构建 | `scripts/build-installer.ps1` |
