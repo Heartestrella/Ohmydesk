@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark light">
   <title>Mypage（UI）</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23161616'/%3E%3Ctext x='50' y='66' font-family='monospace' font-size='48' font-weight='700' text-anchor='middle' fill='%23f5f5f5'%3E%E2%9D%AF%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./css/style.css?v=0.8.3.7">
+  <link rel="stylesheet" href="./css/style.css?v=0.8.6">
   <link id="customCss" rel="stylesheet" href="data:text/css,,">
   <script src="./js/native-bridge.js"></script>
   <script>
@@ -17,8 +17,8 @@
     }
   } catch (_) {}
   </script>
-  <link rel="stylesheet" href="./css/desktop-overlay.css?v=0.7.0">
-  <link rel="stylesheet" href="./css/native-lyrics.css?v=0.8.3.7">
+  <link rel="stylesheet" href="./css/desktop-overlay.css?v=0.8.6">
+  <link rel="stylesheet" href="./css/native-lyrics.css?v=0.8.6">
 </head>
 <body>
 <svg class="ui-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -91,6 +91,19 @@
       <span class="tb-logo" aria-hidden="true"><svg class="ui-icon"><use href="#i-terminal"></use></svg></span>
       <span class="tb-name" id="tbName">Mypage（UI）</span>
       <span class="tb-crumb" id="tbCrumb">~/pages/主页</span>
+    </div>
+    <div class="tb-search-wrap" id="desktopSearchWrap">
+      <form class="tb-search" id="desktopSearchForm" role="search" autocomplete="off">
+        <span class="tb-search-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-search"></use></svg></span>
+        <input id="desktopSearchInput" type="search" placeholder="搜索整个桌面：组件、页面、应用…" autocomplete="off" spellcheck="false" aria-label="搜索整个桌面" aria-controls="desktopSearchResults" aria-expanded="false">
+        <kbd class="tb-search-kbd" title="快捷键">Ctrl K</kbd>
+        <button class="tb-search-clear" id="desktopSearchClear" type="button" title="清除搜索" aria-label="清除搜索" hidden><svg class="ui-icon"><use href="#i-close"></use></svg></button>
+      </form>
+      <div class="tb-search-results" id="desktopSearchResults" role="listbox" aria-label="桌面搜索结果" hidden>
+        <div class="tb-search-list" data-search-list></div>
+        <div class="tb-search-empty" data-search-empty hidden></div>
+        <div class="tb-search-foot"><span>↑↓ 选择 · Enter 定位 · Esc 关闭</span><span class="tb-search-count" data-search-count></span></div>
+      </div>
     </div>
     <div class="tb-right">
       <span class="chip chip-ok" id="onlineChip"><i class="dot ok"></i><span id="hostChip">本地</span></span>
@@ -466,8 +479,9 @@
 <script src="./js/plugin-security.js?v=0.6.2"></script>
 <script src="./js/scroll-assist.js?v=0.6.2"></script>
 <script src="./js/pinyin-search.js?v=0.6.2"></script>
-<script src="./js/desktop-host.js?v=0.8.3.7"></script>
-<script src="./js/app.js?v=0.8.3.7"></script>
-<script src="./js/native-nowplaying.js?v=0.8.3.7"></script>
+<script src="./js/pinyin-dict.js?v=0.8.6"></script>
+<script src="./js/desktop-host.js?v=0.8.6"></script>
+<script src="./js/app.js?v=0.8.6"></script>
+<script src="./js/native-nowplaying.js?v=0.8.6"></script>
 </body>
 </html>

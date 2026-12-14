@@ -213,10 +213,12 @@ html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit
 .titlebar {
   position: sticky;
   top: 0;
-  z-index: 30;
-  display: flex;
+  /* 自由布局卡片会动态抬高 z-index，标题栏必须始终压在最上层，
+     否则搜索框和结果面板会被窗口卡片盖住。 */
+  z-index: 9999;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 460px) minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   height: 48px;
   padding: 0 12px;
@@ -225,6 +227,186 @@ html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit
 }
 
 .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tb-right { justify-content: flex-end; }
+
+/* 标题栏全局搜索：默认在左右两组控件之间居中 */
+.tb-search-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.tb-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 7px 0 10px;
+  background: color-mix(in srgb, var(--color-input) 82%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+.tb-search:focus-within {
+  background: var(--color-input);
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--color-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.tb-search-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-foreground-subtlest);
+}
+.tb-search-icon .ui-icon { width: 14px; height: 14px; }
+.tb-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-foreground);
+  font-size: var(--text-ui-sm);
+}
+.tb-search input::placeholder { color: var(--color-foreground-subtlest); }
+.tb-search input::-webkit-search-cancel-button { display: none; }
+.tb-search-kbd {
+  flex: none;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.tb-search-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-foreground-subtlest);
+}
+.tb-search-clear:hover { background: var(--color-hover); color: var(--color-foreground); }
+.tb-search-clear .ui-icon { width: 13px; height: 13px; }
+
+.tb-search-results {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  right: 0;
+  z-index: 10000;
+  overflow: hidden;
+  padding: 5px;
+  background: color-mix(in srgb, var(--color-menu) 94%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(18px) saturate(1.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.12);
+}
+.tb-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(390px, 58vh);
+  overflow-y: auto;
+}
+.tb-search-result {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-foreground);
+  text-align: left;
+}
+.tb-search-result:hover,
+.tb-search-result.is-active {
+  background: var(--color-hover);
+}
+.tb-search-kind {
+  flex: none;
+  min-width: 34px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
+  color: var(--color-foreground-subtlest);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-align: center;
+}
+.tb-search-kind[data-kind="shortcut"] { color: var(--color-brand); background: color-mix(in srgb, var(--color-brand) 10%, transparent); }
+.tb-search-kind[data-kind="link"] { color: var(--color-foreground-subtle); background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
+.tb-search-kind[data-kind="page"] { color: var(--color-success-surface-foreground); background: var(--color-success-surface); }
+.tb-search-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tb-search-title, .tb-search-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tb-search-title { font-size: var(--text-ui-sm); line-height: 1.25; }
+.tb-search-meta { color: var(--color-foreground-subtlest); font-size: var(--text-ui-xs); line-height: 1.2; }
+.tb-search-empty {
+  padding: 16px 10px;
+  color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-sm);
+  text-align: center;
+}
+.tb-search-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 6px 7px 3px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-foreground-subtlest);
+  font-size: 9px;
+}
+.tb-search-count { font-family: var(--font-mono); white-space: nowrap; }
+
+.card.is-search-hit {
+  animation: desktop-search-hit 1.8s ease-out;
+}
+.plugin-list-item.is-search-hit {
+  animation: desktop-search-item-hit 1.8s ease-out;
+}
+@keyframes desktop-search-hit {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  12% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 7px color-mix(in srgb, var(--accent) 18%, transparent); }
+  70% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
+}
+@keyframes desktop-search-item-hit {
+  0%, 100% { box-shadow: none; }
+  12% { box-shadow: inset 0 0 0 2px var(--accent); }
+  70% { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent); }
+}
+
+@media (max-width: 980px) {
+  .titlebar { grid-template-columns: minmax(0, 1fr) minmax(160px, 360px) minmax(0, 1fr); }
+  .tb-crumb { display: none; }
+}
+@media (max-width: 720px) {
+  .titlebar { display: flex; }
+  .tb-search-wrap { display: none; }
+}
 
 .tb-logo {
   display: grid;
