@@ -1,0 +1,18 @@
+{
+  "name": "ohmydesk-plugin-peripheral-battery",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ohmydesk 插件：外设电量",
+  "main": "plugin.js",
+  "files": [
+    "plugin.js",
+    "plugin.manifest.json",
+    "README.md",
+    "bridge/"
+  ],
+  "scripts": {
+    "bridge": "powershell -NoProfile -ExecutionPolicy Bypass -File bridge/battery-bridge.ps1",
+    "bridge:mock": "powershell -NoProfile -ExecutionPolicy Bypass -File bridge/battery-bridge.ps1 -Mock"
+  }
+}
