@@ -32,10 +32,8 @@
     },
     statusAt: 0,
     trackKey: '',
-    // 位置平滑 & 行号滞回：SMTC 的 timeline 一两秒才刷新一次，直接用会
-    // 在相邻歌词行之间来回跳，所以统一走一个外推时钟 + 滞回。
-    smoothPos: 0,
-    smoothAt: 0,
+    // 行号滞回：SMTC 的 timeline 一两秒才刷新一次，直接用会在相邻歌词行
+    // 之间来回跳，所以位置统一由 statusAt 单时钟外推 + 行号滞回。
     lyricIndex: -2,
     karaokeRaf: 0,
     coverUrl: '',
@@ -167,36 +165,16 @@
     });
   }
 
+  // 读取当前播放位置。纯函数：不在读取时修改锚点。锚点只在
+  // applyStatus / seekTo 更新，中间由单一时钟外推，避免 250ms 定时器
+  // 与每帧卡拉OK互相改写同一个平滑器造成进度来回抖。
   function currentPosition() {
     var m = state.media;
     var raw = numberOr(m.position, 0);
-    var playing = m.state === 'Playing';
-    if (playing && state.statusAt) {
+    if (m.state === 'Playing' && state.statusAt) {
       raw += (performance.now() - state.statusAt) / 1000;
     }
-    if (!playing) {
-      state.smoothPos = raw;
-      state.smoothAt = performance.now();
-    } else {
-      var now = performance.now();
-      if (!state.smoothAt) {
-        state.smoothPos = raw;
-        state.smoothAt = now;
-      } else {
-        var predicted = state.smoothPos + (now - state.smoothAt) / 1000;
-        var drift = raw - predicted;
-        // 只有大幅跳变（换歌 / 拖动 / 播放器重置 timeline）才重锚，
-        // SMTC 每次轮询带来的小幅回退一律不跟随。
-        if (drift < -0.5 || drift > 1.0) {
-          state.smoothPos = raw;
-        } else {
-          state.smoothPos = predicted + drift * 0.2;
-        }
-        state.smoothAt = now;
-      }
-      raw = state.smoothPos;
-    }
-    var duration = numberOr(m.duration, 0) || numberOr(state.lyrics.duration, 0);
+    var duration = numberOr(m.duration, 0) || numberOr(state.lyrics.duration, 0) || 0;
     if (duration > 0) raw = Math.min(raw, duration);
     return Math.max(0, raw);
   }
@@ -630,7 +608,6 @@
     state.lyrics.lines = [];
     state.lyrics.duration = 0;
     state.lyricIndex = -2;
-    state.smoothAt = 0;
     render();
 
     var timer = window.setTimeout(function () {
@@ -738,6 +715,10 @@
       if (seeking) {
         if (Math.abs(next.position - predicted) > 0.5) next.position = predicted;
       } else if (next.position < predicted - 0.5) {
+        next.position = predicted;
+      } else if (next.position - predicted < 0.4) {
+        // 领先不到 0.4s：视为同一时刻，沿用预测位置。statusAt 仍刷新到
+        // 当前时刻，所以外推时钟不会停住，只是不跟随这次上报的细微偏差。
         next.position = predicted;
       }
     }
