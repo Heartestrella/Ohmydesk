@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Input;
 using Ohmydesk.Settings.Services;
 using Ohmydesk.Settings.Ui;
 using Windows.Graphics;
@@ -27,7 +28,14 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(DragRegion);
+        // 顶栏整条可拖动，仅中央控件组穿透接收点击（非客户区精确划分）。
+        TitleBarRow.SizeChanged += (_, _) => UpdateTitleBarRegions();
+        TopCluster.SizeChanged += (_, _) => UpdateTitleBarRegions();
+        Root.Loaded += (_, _) =>
+        {
+            UpdateTitleBarRegions();
+            if (Root.XamlRoot != null) Root.XamlRoot.Changed += (_, _) => UpdateTitleBarRegions();
+        };
 
         if (Environment.GetEnvironmentVariable("OHMYDESK_SETTINGS_PREVIEW") == "1")
             AppWindow.Title = "Ohmydesk 设置 · 新版预览";
@@ -165,17 +173,63 @@ public sealed partial class MainWindow : Window
         foreach (var (name, chip) in _chips)
             chip.IsChecked = name == key;
         Body.Children.Clear();
-        Body.Children.Add(Sections.Build(this, key));
+        ImmersiveHost.Children.Clear();
+        // 插件页是沉浸式双栏：两栏各自滚动，外层不再套 ScrollViewer。
+        if (key == "plugins")
+        {
+            Scroller.Visibility = Visibility.Collapsed;
+            ImmersiveHost.Visibility = Visibility.Visible;
+            ImmersiveHost.Children.Add(PluginsSection.Build(this));
+        }
+        else
+        {
+            ImmersiveHost.Visibility = Visibility.Collapsed;
+            Scroller.Visibility = Visibility.Visible;
+            Body.Children.Add(Sections.Build(this, key));
+            Scroller.ChangeView(null, 0, null);
+        }
         UpdateBodyWidth();
-        Scroller.ChangeView(null, 0, null);
     }
 
     private void UpdateBodyWidth()
     {
+        if (Scroller.Visibility != Visibility.Visible) return;
         // ScrollViewer 对 Stretch+MaxWidth 内容的居中测量不可靠，
         // 这里按视口宽度显式给定内容宽度，保证行控件不被裁切。
         var width = Scroller.ViewportWidth - 48;
         if (width > 240) Body.Width = Math.Min(width, 920);
+    }
+
+    /// <summary>供分区布局读取内容视口尺寸（插件页双栏独立滚动用）。</summary>
+    public ScrollViewer BodyScroller => Scroller;
+
+    /// <summary>把顶栏整条设为拖动区，仅中央控件组穿透接收点击。</summary>
+    private void UpdateTitleBarRegions()
+    {
+        if (Root.XamlRoot == null || TitleBarRow.ActualWidth <= 0) return;
+        var scale = Root.XamlRoot.RasterizationScale;
+
+        RectInt32 RectOf(FrameworkElement el)
+        {
+            var p = el.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, 0));
+            return new RectInt32(
+                (int)Math.Round(p.X * scale), (int)Math.Round(p.Y * scale),
+                (int)Math.Round(el.ActualWidth * scale), (int)Math.Round(el.ActualHeight * scale));
+        }
+
+        var row = RectOf(TitleBarRow);
+        var cluster = RectOf(TopCluster);
+        var leftWidth = Math.Max(0, cluster.X - row.X);
+        var rightX = cluster.X + cluster.Width;
+        var rightWidth = Math.Max(0, row.X + row.Width - rightX);
+
+        var source = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        source.SetRegionRects(NonClientRegionKind.Caption, new[]
+        {
+            new RectInt32(row.X, row.Y, leftWidth, row.Height),
+            new RectInt32(rightX, row.Y, rightWidth, row.Height)
+        });
+        source.SetRegionRects(NonClientRegionKind.Passthrough, new[] { cluster });
     }
 
     public void RebuildCurrent()
@@ -197,6 +251,9 @@ public sealed partial class MainWindow : Window
     private void ShowSearchResults(string query)
     {
         foreach (var chip in _chips.Values) chip.IsChecked = false;
+        ImmersiveHost.Children.Clear();
+        ImmersiveHost.Visibility = Visibility.Collapsed;
+        Scroller.Visibility = Visibility.Visible;
         Body.Children.Clear();
 
         var hits = Sections.Catalog

@@ -1,7 +1,9 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
+using Windows.ApplicationModel.DataTransfer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Ohmydesk.Settings.Services;
 
@@ -10,12 +12,17 @@ namespace Ohmydesk.Settings.Ui;
 /// <summary>插件管理：已安装列表 + 可搜索的插件目录 + 自定义插件对话框。</summary>
 internal static class PluginsSection
 {
-    public static StackPanel Build(MainWindow w)
+    private static string? _dragPayload;
+    public static Grid Build(MainWindow w)
     {
-        var panel = new StackPanel();
+        var panel = new Grid { RowSpacing = 8 };
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var targetPageId = w.Draft!.ActivePageId;
         var catalog = new JsonArray();
         var catalogError = "";
+        var category = "";
 
         JsonObject TargetPage()
         {
@@ -23,76 +30,185 @@ internal static class PluginsSection
             return pages.FirstOrDefault(p => ConfigDraft.Text(p["id"]) == targetPageId) ?? w.Draft!.ActivePage;
         }
 
-        panel.Children.Add(Rows.Header("插件"));
+        // 顶部工具条：安装目标页 + 自定义添加入口（横向利用宽度）
+        var toolbar = new Grid { ColumnSpacing = 12 };
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var pageOptions = w.Draft!.Pages.OfType<JsonObject>()
             .Select(p => (ConfigDraft.Text(p["id"]), ConfigDraft.Text(p["name"], ConfigDraft.Text(p["id"]))))
             .ToArray();
         var pageBox = Rows.Combo(pageOptions, targetPageId, id => targetPageId = id, 160);
-        panel.Children.Add(Rows.Row("安装到页面", "新插件添加到的目标页面", pageBox, "\uE8A5"));
+        var installGroup = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        installGroup.Children.Add(new TextBlock { Text = "安装到页面", FontSize = 12, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+        installGroup.Children.Add(pageBox);
+        toolbar.Children.Add(installGroup);
+        Grid.SetRow(toolbar, 0);
+        panel.Children.Add(toolbar);
 
-        panel.Children.Add(Rows.Header("已安装"));
+        // 双栏：左=已安装列表，右=目录卡片横排 + 分类筛选
+        // 双栏自适应：左 20% 已安装 / 右 80% 目录，各自独立滚动
+        var split = new Grid { ColumnSpacing = 12 };
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
+        var divider = new Border { Width = 1, Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.25 }, VerticalAlignment = VerticalAlignment.Stretch };
+        Grid.SetColumn(divider, 1);
+        split.Children.Add(divider);
+
+        var left = new StackPanel { Spacing = 4 };
+        var installedHeader = Rows.Header("已安装");
+        installedHeader.Margin = new Thickness(2, 0, 0, 4);
+        left.Children.Add(installedHeader);
         var installedList = new StackPanel();
-        panel.Children.Add(installedList);
-
-        panel.Children.Add(Rows.Header("插件目录"));
-        var filter = new TextBox
+        left.Children.Add(installedList);
+        var leftScroll = new ScrollViewer
         {
-            PlaceholderText = "筛选目录…",
-            FontSize = 12,
-            Padding = new Thickness(8, 5, 8, 5),
-            MinHeight = 0,
-            Width = 260,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(2, 0, 0, 6)
+            Content = left,
+            VerticalScrollMode = ScrollMode.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            AllowDrop = true,
+            Padding = new Thickness(0, 0, 6, 0)
         };
-        panel.Children.Add(filter);
-        var catalogList = new StackPanel();
-        panel.Children.Add(catalogList);
+        Grid.SetColumn(leftScroll, 0);
+        split.Children.Add(leftScroll);
 
-        var custom = Rows.ActionButton("添加自定义插件…", async () =>
+        var right = new StackPanel { Spacing = 6 };
+        var catalogHeader = Rows.Header("插件目录");
+        catalogHeader.Margin = new Thickness(2, 0, 0, 4);
+        right.Children.Add(catalogHeader);
+        var filter = new TextBox { PlaceholderText = "搜索名称 / 描述 / 标签…", FontSize = 12, Padding = new Thickness(8, 5, 8, 5), MinHeight = 0 };
+        right.Children.Add(filter);
+        var catBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        right.Children.Add(new ScrollViewer
         {
-            if (await CustomDialogAsync(w, TargetPage())) RebuildInstalled();
+            Content = catBar,
+            HorizontalScrollMode = ScrollMode.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
         });
-        custom.Margin = new Thickness(2, 10, 0, 0);
-        custom.HorizontalAlignment = HorizontalAlignment.Left;
-        panel.Children.Add(custom);
-        panel.Children.Add(Rows.Muted("修改后点右上角 保存并应用 生效"));
+        var catalogItems = new ItemsControl { HorizontalAlignment = HorizontalAlignment.Stretch };
+        catalogItems.ItemsPanel = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+            "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><ItemsWrapGrid Orientation='Horizontal' ItemWidth='244' ItemHeight='100'/></ItemsPanelTemplate>");
+        right.Children.Add(catalogItems);
+        var rightScroll = new ScrollViewer
+        {
+            Content = right,
+            VerticalScrollMode = ScrollMode.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            AllowDrop = true,
+            Padding = new Thickness(0, 0, 2, 0)
+        };
+        Grid.SetColumn(rightScroll, 2);
+        split.Children.Add(rightScroll);
+        Grid.SetRow(split, 1);
+        panel.Children.Add(split);
+        var hint = Rows.Muted("左侧已安装拖到右侧目录 = 卸载　右侧目录卡片拖到左侧 = 安装　改完点右上角 保存并应用");
+        Grid.SetRow(hint, 2);
+        panel.Children.Add(hint);
+
+        // 拖拽：右→左 = 安装；左→右 = 卸载
+        leftScroll.DragOver += (_, e) =>
+        {
+            if (_dragPayload is null) return;
+            var ok = _dragPayload.StartsWith("install:", StringComparison.Ordinal);
+            e.AcceptedOperation = ok ? DataPackageOperation.Copy : DataPackageOperation.None;
+            e.DragUIOverride.Caption = ok ? "松开安装到已安装" : "从右侧目录拖过来才能安装";
+        };
+        leftScroll.Drop += (_, _) =>
+        {
+            var text = _dragPayload;
+            if (text is null || !text.StartsWith("install:", StringComparison.Ordinal)) return;
+            var id = text["install:".Length..];
+            var entry = catalog.OfType<JsonObject>().FirstOrDefault(n => ConfigDraft.Text(n["id"]) == id);
+            if (entry is null) return;
+            Install(w, entry, TargetPage());
+            RebuildInstalled();
+            RebuildCatalog();
+        };
+        rightScroll.DragOver += (_, e) =>
+        {
+            if (_dragPayload is null) return;
+            var ok = _dragPayload.StartsWith("uninstall:", StringComparison.Ordinal);
+            e.AcceptedOperation = ok ? DataPackageOperation.Move : DataPackageOperation.None;
+            e.DragUIOverride.Caption = ok ? "松开卸载该插件" : "从左侧已安装拖过来才能卸载";
+        };
+        rightScroll.Drop += (_, _) =>
+        {
+            var text = _dragPayload;
+            if (text is null || !text.StartsWith("uninstall:", StringComparison.Ordinal)) return;
+            var id = text["uninstall:".Length..];
+            foreach (var page in w.Draft!.Pages.OfType<JsonObject>())
+            {
+                var widget = ConfigDraft.WidgetsOf(page).OfType<JsonObject>()
+                    .FirstOrDefault(x => ConfigDraft.Text(x["type"]) == "jsplugin" && ConfigDraft.Text(x["id"]) == id);
+                if (widget is null) continue;
+                ConfigDraft.WidgetsOf(page).Remove(widget);
+                w.MarkDirty();
+                break;
+            }
+            RebuildInstalled();
+            RebuildCatalog();
+        };
 
         void RebuildInstalled()
         {
             installedList.Children.Clear();
             var rows = new List<(JsonObject Page, JsonObject Widget)>();
             foreach (var page in w.Draft!.Pages.OfType<JsonObject>())
-            {
                 foreach (var widget in ConfigDraft.WidgetsOf(page).OfType<JsonObject>())
-                {
                     if (ConfigDraft.Text(widget["type"]) == "jsplugin")
                         rows.Add((page, widget));
-                }
-            }
+            installedHeader.Text = $"已安装 · {rows.Count}";
             if (rows.Count == 0)
             {
-                installedList.Children.Add(Rows.Muted("还没有安装插件 从下方目录安装"));
+                installedList.Children.Add(Rows.Muted("还没有安装插件 从右侧目录安装"));
                 return;
             }
             foreach (var (page, widget) in rows)
                 installedList.Children.Add(InstalledRow(w, page, widget, RebuildInstalled, RebuildCatalog));
         }
 
+        void RebuildCategories()
+        {
+            catBar.Children.Clear();
+            var tags = new List<string>();
+            foreach (var node in catalog.OfType<JsonObject>())
+                if (node["tags"] is JsonArray arr)
+                    foreach (var t in arr.Select(x => ConfigDraft.Text(x)).Where(s => s.Length > 0))
+                        if (!tags.Contains(t)) tags.Add(t);
+            void Chip(string label, string value)
+            {
+                var chip = new ToggleButton
+                {
+                    Content = label,
+                    IsChecked = category == value,
+                    FontSize = 11,
+                    Padding = new Thickness(10, 3, 10, 3),
+                    MinHeight = 0,
+                    CornerRadius = new CornerRadius(4)
+                };
+                chip.Click += (_, _) => { category = value; RebuildCategories(); RebuildCatalog(); };
+                catBar.Children.Add(chip);
+            }
+            Chip("全部", "");
+            foreach (var t in tags) Chip(t, t);
+        }
+
         void RebuildCatalog()
         {
-            catalogList.Children.Clear();
+            catalogItems.Items.Clear();
             if (catalogError.Length > 0)
             {
-                catalogList.Children.Add(Rows.Muted("插件目录读取失败 " + catalogError));
+                catalogHeader.Text = "插件目录";
+                catalogItems.Items.Add(Rows.Muted("插件目录读取失败 " + catalogError));
                 return;
             }
-            if (catalog.Count == 0)
-            {
-                catalogList.Children.Add(Rows.Muted("插件目录为空"));
-                return;
-            }
-
             var query = filter.Text.Trim();
             var installed = InstalledIds(w);
             var shown = 0;
@@ -102,26 +218,38 @@ internal static class PluginsSection
                 if (id.Length == 0) continue;
                 var name = UiText.Clean(ConfigDraft.Text(node["name"], id));
                 var desc = UiText.Clean(ConfigDraft.Text(node["description"]));
-                var tags = node["tags"] is JsonArray tagArray
-                    ? string.Join(" ", tagArray.Select(t => ConfigDraft.Text(t))) : "";
+                var tagList = node["tags"] is JsonArray tagArray
+                    ? tagArray.Select(t => ConfigDraft.Text(t)).Where(s => s.Length > 0).ToList()
+                    : new List<string>();
+                var tags = string.Join(" ", tagList);
+                if (category.Length > 0 && !tagList.Contains(category)) continue;
                 if (query.Length > 0 &&
                     !name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                     !desc.Contains(query, StringComparison.OrdinalIgnoreCase) &&
                     !tags.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
                 shown++;
-                catalogList.Children.Add(CatalogRow(w, node, installed.Contains(id), TargetPage, () =>
+                catalogItems.Items.Add(CatalogCard(w, node, installed.Contains(id), TargetPage, () =>
                 {
                     RebuildInstalled();
                     RebuildCatalog();
                 }));
             }
-            if (shown == 0) catalogList.Children.Add(Rows.Muted("没有匹配的插件"));
+            catalogHeader.Text = $"插件目录 · {shown}";
+            if (shown == 0) catalogItems.Items.Add(Rows.Muted(catalog.Count == 0 ? "插件目录为空" : "没有匹配的插件"));
         }
+
+        var custom = Rows.ActionButton("添加自定义插件…", async () =>
+        {
+            if (await CustomDialogAsync(w, TargetPage())) { RebuildInstalled(); RebuildCatalog(); }
+        });
+        Grid.SetColumn(custom, 2);
+        toolbar.Children.Add(custom);
 
         filter.TextChanged += (_, _) => RebuildCatalog();
         RebuildInstalled();
-        catalogList.Children.Add(Rows.Muted("正在读取插件目录…"));
+        RebuildCategories();
+        catalogItems.Items.Add(Rows.Muted("正在读取插件目录…"));
 
         _ = Task.Run(async () =>
         {
@@ -137,7 +265,7 @@ internal static class PluginsSection
             {
                 catalogError = ex.Message;
             }
-            w.DispatcherQueue.TryEnqueue(RebuildCatalog);
+            w.DispatcherQueue.TryEnqueue(() => { RebuildCategories(); RebuildCatalog(); });
         });
 
         return panel;
@@ -147,7 +275,7 @@ internal static class PluginsSection
     {
         var options = widget["options"] as JsonObject ?? new JsonObject();
         widget["options"] = options;
-        var meta = $"{ConfigDraft.Text(page["name"], "页面")} · {ConfigDraft.Text(options["pluginVersion"], "未标版本")} · {ConfigDraft.Text(options["pluginUrl"])}";
+        var meta = $"v{ConfigDraft.Text(options["pluginVersion"], "—")}";
 
         var right = Rows.Buttons(
             Rows.Toggle(ConfigDraft.Flag(options["pluginEnabled"], true), v => { options["pluginEnabled"] = v; w.MarkDirty(); }),
@@ -164,10 +292,39 @@ internal static class PluginsSection
                 rebuildCatalog();
             }));
 
-        return Rows.Row(UiText.Clean(ConfigDraft.Text(widget["title"], "JS 插件")), meta, right, "\uE943");
+        var border = Rows.Row(UiText.Clean(ConfigDraft.Text(widget["title"], "JS 插件")), meta, right, "\uE943");
+        border.CanDrag = true;
+        MuteTextHit(border);
+        border.DragStarting += (_, e) =>
+        {
+            _dragPayload = "uninstall:" + ConfigDraft.Text(widget["id"]);
+            e.Data.SetText(_dragPayload);
+            e.AllowedOperations = DataPackageOperation.Move;
+        };
+        return border;
     }
 
-    private static Border CatalogRow(MainWindow w, JsonObject entry, bool installed, Func<JsonObject> targetPage, Action rebuild)
+    // 让拖拽手势落在可拖的行/卡片本体上：纯展示文字不参与命中测试。
+    private static void MuteTextHit(DependencyObject node)
+    {
+        switch (node)
+        {
+            case TextBlock tb:
+                tb.IsHitTestVisible = false;
+                break;
+            case Panel panel:
+                foreach (var child in panel.Children) MuteTextHit(child);
+                break;
+            case Border b when b.Child is DependencyObject bc:
+                MuteTextHit(bc);
+                break;
+            case ContentControl cc when cc.Content is DependencyObject content:
+                MuteTextHit(content);
+                break;
+        }
+    }
+
+    private static Border CatalogCard(MainWindow w, JsonObject entry, bool installed, Func<JsonObject> targetPage, Action rebuild)
     {
         var id = ConfigDraft.Text(entry["id"]);
         var name = UiText.Clean(ConfigDraft.Text(entry["name"], id));
@@ -179,14 +336,71 @@ internal static class PluginsSection
         if (desc.Length == 0) desc = $"{source} 插件";
         if (!installable && note.Length > 0) desc += " · " + note;
 
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        head.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontSize = 12.5,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        if (version.Length > 0)
+            head.Children.Add(new TextBlock { Text = version, FontSize = 10.5, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center });
+        head.IsHitTestVisible = false;
+
+        var body = new TextBlock
+        {
+            Text = desc,
+            FontSize = 11,
+            Opacity = 0.7,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxHeight = 32
+        };
+        body.IsHitTestVisible = false;
+
         var button = Rows.ActionButton(installed ? "已安装" : "安装", async () =>
         {
             Install(w, entry, targetPage());
             rebuild();
         });
         button.IsEnabled = installable && !installed;
+        button.FontSize = 11;
+        button.Padding = new Thickness(10, 3, 10, 3);
+        button.MinHeight = 0;
+        button.HorizontalAlignment = HorizontalAlignment.Right;
 
-        return Rows.Row($"{name}  {version}", desc, button, "\uE896");
+        var foot = new Grid();
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(button, 1);
+        foot.Children.Add(button);
+
+        var stack = new StackPanel { Spacing = 5 };
+        stack.Children.Add(head);
+        stack.Children.Add(body);
+        stack.Children.Add(foot);
+
+        var card = new Border
+        {
+            Width = 244,
+            Height = 94,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 7, 10, 7),
+            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            Child = stack
+        };
+        card.CanDrag = true;
+        card.DragStarting += (_, e) =>
+        {
+            _dragPayload = "install:" + id;
+            e.Data.SetText(_dragPayload);
+            e.AllowedOperations = DataPackageOperation.Copy;
+        };
+        return card;
     }
 
     private static void Install(MainWindow w, JsonObject entry, JsonObject page)

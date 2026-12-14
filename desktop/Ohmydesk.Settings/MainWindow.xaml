@@ -12,8 +12,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 顶栏: 品牌+左拖动区 / 居中(搜索+状态+保存) / 右空白 / 系统按钮预留 -->
-        <Grid>
+        <!-- 顶栏: 品牌 / 居中(搜索+状态+保存) / 两侧拖动区 / 系统按钮预留 -->
+        <Grid x:Name="TitleBarRow">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="148" />
                 <ColumnDefinition Width="*" />
@@ -57,13 +57,16 @@
                         Padding="12,0,12,6" VerticalAlignment="Bottom" />
         </ScrollViewer>
 
-        <!-- 内容 -->
-        <ScrollViewer x:Name="Scroller" Grid.Row="2" Padding="0,0,4,0"
-                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Body" Margin="24,4,24,28"
-                        HorizontalAlignment="Center" />
-        </ScrollViewer>
+        <!-- 内容：常规分区走滚动容器；插件页等沉浸页直接占满，内部各自滚动 -->
+        <Grid Grid.Row="2">
+            <ScrollViewer x:Name="Scroller" Padding="0,0,4,0"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Body" Margin="24,4,24,28"
+                            HorizontalAlignment="Center" />
+            </ScrollViewer>
+            <Grid x:Name="ImmersiveHost" Margin="24,2,24,10" Visibility="Collapsed" />
+        </Grid>
 
         <InfoBar x:Name="MessageBar" Grid.Row="3" Margin="12,0,12,8" IsOpen="False" />
 

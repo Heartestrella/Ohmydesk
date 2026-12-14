@@ -499,7 +499,8 @@ internal static class Sections
         "appearance" => BuildRows(w, Appearance, "外观与行为"),
         "pages" => PagesSection.Build(w),
         "widgets" => WidgetsSection.Build(w),
-        "plugins" => PluginsSection.Build(w),
+        // 插件页走 MainWindow.ImmersiveHost（自带双栏独立滚动），这里只作兜底。
+        "plugins" => BuildRows(w, General, "桌面"),
         "lyrics" => BuildRows(w, Lyrics, "桌面歌词"),
         "search" => BuildSearch(w),
         "advanced" => BuildRows(w, Advanced, "数据与维护"),
