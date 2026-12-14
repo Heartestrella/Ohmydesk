@@ -4,7 +4,7 @@ Ohmydesk 插件：在卡片里显示蓝牙外设和本机的电量，低电量�
 
 - 插件 ID：`peripheral-battery`
 - 版本：`0.1.0`
-- 权限：`cors: ["http://127.0.0.1:17890"]`、`apis: ["http", "notify", "storage"]`、`allowLocalNetwork: true`
+- 权限：`cors: ["http://127.0.0.1:17890" … 17893]`、`apis: ["http", "notify", "storage"]`、`allowLocalNetwork: true`
 
 ## 为什么需要桥接服务
 
@@ -28,7 +28,7 @@ Ohmydesk 插件：在卡片里显示蓝牙外设和本机的电量，低电量�
 powershell -NoProfile -ExecutionPolicy Bypass -File bridge\battery-bridge.ps1
 ```
 
-或者双击 `bridge\start-bridge.cmd`。默认端口 `17890`，只绑定 `127.0.0.1`。
+或者双击 `bridge\start-bridge.cmd`。默认端口 `17890`，只绑定 `127.0.0.1`。换端口用 `-Port 17891`，同时在插件设置里选同一个端口；只支持 17890–17893。
 
 调试 UI 时可以用假数据，不碰真实设备：
 
@@ -78,7 +78,7 @@ Windows 10/11 的蓝牙 LE 电池服务不是所有设备都实现；只支持�
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
-| 桥接端口 | 17890 | 必须和 `-Port` 一致 |
+| 桥接端口 | 17890 | 只能选 17890–17893；`manifest.cors` 是精确 origin 匹配，端口必须提前声明 |
 | 低电量阈值 | 20 | 低于等于该值标记“需要充电” |
 | 低电量时提醒 | 开 | 通过 `ctx.ui.notify` 提醒，同一设备同一电量 30 分钟内不重复 |
 | 显示本机电量 | 开 | 过滤 `kind: "system"` |

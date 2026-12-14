@@ -7,12 +7,28 @@
   "description": "显示蓝牙外设和本机的电量，低电量提醒",
   "tags": ["硬件与设备", "电量"],
   "entry": "./plugin.js",
-  "cors": ["http://127.0.0.1:17890"],
+  "cors": [
+    "http://127.0.0.1:17890",
+    "http://127.0.0.1:17891",
+    "http://127.0.0.1:17892",
+    "http://127.0.0.1:17893"
+  ],
   "apis": ["http", "notify", "storage"],
   "allowLocalNetwork": true,
   "risk": "medium",
   "settings": [
-    { "key": "port", "label": "桥接端口", "type": "number", "default": 17890 },
+    {
+      "key": "port",
+      "label": "桥接端口",
+      "type": "select",
+      "default": 17890,
+      "options": [
+        { "value": 17890, "label": "17890（默认）" },
+        { "value": 17891, "label": "17891" },
+        { "value": 17892, "label": "17892" },
+        { "value": 17893, "label": "17893" }
+      ]
+    },
     { "key": "threshold", "label": "低电量阈值（%）", "type": "number", "default": 20 },
     { "key": "notifyLow", "label": "低电量时提醒", "type": "switch", "default": true },
     { "key": "showSystem", "label": "显示本机电量", "type": "switch", "default": true }

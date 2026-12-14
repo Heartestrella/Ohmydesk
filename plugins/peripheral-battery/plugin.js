@@ -17,19 +17,25 @@ export const manifest = {
   description: '显示蓝牙外设和本机的电量，低电量提醒',
   tags: ['硬件与设备', '电量'],
   entry: './plugin.js',
-  cors: ['http://127.0.0.1:17890'],
+  cors: [
+    'http://127.0.0.1:17890',
+    'http://127.0.0.1:17891',
+    'http://127.0.0.1:17892',
+    'http://127.0.0.1:17893',
+  ],
   apis: ['http', 'notify', 'storage'],
   allowLocalNetwork: true,
   risk: 'medium',
 };
 
 const DEFAULT_PORT = 17890;
+// manifest.cors 是精确 origin 匹配，端口必须在声明列表里。
+const PORTS = [17890, 17891, 17892, 17893];
 const NOTIFY_COOLDOWN_MS = 30 * 60 * 1000;
 
 function clampPort(value) {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) return DEFAULT_PORT;
-  return port;
+  return PORTS.includes(port) ? port : DEFAULT_PORT;
 }
 
 function levelOf(battery, threshold) {
@@ -116,9 +122,12 @@ export default {
     {
       key: 'port',
       label: '桥接端口',
-      type: 'number',
+      type: 'select',
       default: DEFAULT_PORT,
-      placeholder: String(DEFAULT_PORT),
+      options: PORTS.map((value, index) => ({
+        value,
+        label: index === 0 ? `${value}（默认）` : String(value),
+      })),
     },
     {
       key: 'threshold',

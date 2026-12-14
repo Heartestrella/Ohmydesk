@@ -19,7 +19,7 @@ const staticDir = path.join(root, 'static');
 const pluginsDir = path.join(root, 'plugins');
 const edgePath = process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const BRIDGE_PORT = 17890;
-const OFFLINE_PORT = 17891;
+const OFFLINE_PORT = 17892;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
