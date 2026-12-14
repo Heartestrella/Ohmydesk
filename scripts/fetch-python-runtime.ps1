@@ -1,4 +1,4 @@
-# 准备插件 Python 运行时（embeddable Python 3.12 win-x64）。
+﻿# 准备插件 Python 运行时（embeddable Python 3.12 win-x64）。
 #
 # 用法：
 #   pwsh scripts/fetch-python-runtime.ps1                     # 联网下载官方包
