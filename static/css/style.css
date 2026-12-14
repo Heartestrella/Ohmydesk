@@ -3120,6 +3120,28 @@ body.lyrics-full .player-dock { right: calc(min(460px, 100vw) + 18px); }
   align-items: center;
 }
 .pd-lyrics-scroll .lyric-orig { display: block; }
+/* 卡拉OK填充：底层文字压暗，上层副本按 --p 从左到右揭开 */
+.pd-lyrics-scroll .lyric-orig {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.pd-lyrics-scroll .lyric-base { display: inline; }
+.pd-lyrics-scroll .lyric-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  text-align: inherit;
+  color: inherit;
+  pointer-events: none;
+  clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0);
+  will-change: clip-path;
+}
+.pd-lyrics-scroll .lyric.active .lyric-base { opacity: .34; }
+.pd-lyrics-scroll .lyric.active .lyric-fill { opacity: 1; }
 .pd-lyrics-scroll .lyric-trans {
   display: block;
   font-size: .72em;

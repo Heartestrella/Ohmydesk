@@ -8,6 +8,7 @@
  */
 
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search';
+const INSTRUMENTAL_RE = /(纯音乐|纯享|伴奏|演奏版|钢琴版|吉他版|八音盒|轻音乐|白噪音|雨声|助眠|冥想|instrumental|inst\.?\b|off\s*vocal|karaoke|backing\s*track|\bbgm\b|music\s*box|piano\s*(version|cover)|lofi|lo-fi|ambient)/i;
 const BRACKET_RE = /[\(（\[【][^\)）\]】]*[\)）\]】]/g;
 const CREDIT_RE = /^(?:作词|作曲|编曲|制作人|监制|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长|词|曲)\s*[:：]/;
 
@@ -247,6 +248,16 @@ export default {
       result.hint = `LRCLIB 请求失败：${messageOf(err)}`;
     }
     if (!wantTrans) result.lines = result.lines.map((l) => ({ ...l, trans: '' }));
+    // 所有源都没有歌词时，按标题/歌手/专辑判断是否纯音乐，
+    // 避免界面显示“未匹配歌词”这种没有信息量的结论。
+    if (!result.lines.length && !result.instrumental) {
+      if (INSTRUMENTAL_RE.test(`${title} ${artist} ${album}`)) {
+        result.instrumental = true;
+        result.hint = '纯音乐';
+      } else if (result.status === 'none') {
+        result.hint = '暂无歌词';
+      }
+    }
     return finish(result, o, started);
   },
 };
@@ -269,7 +280,7 @@ function renderLines(lines, result) {
   if (!lines.length) {
     const tip = result.status === 'error'
       ? esc(result.hint || '歌词服务连接失败')
-      : (result.instrumental ? '纯音乐 请欣赏' : esc(result.hint || '暂无歌词'));
+      : (result.instrumental ? '纯音乐 · 请欣赏' : esc(result.hint || '暂无歌词'));
     return `<div class="lx-card"><div class="lx-empty">${tip}</div>${triedHtml(result.tried)}</div>`;
   }
   const rows = lines.map((l) => {
@@ -399,6 +410,8 @@ function queryVariants(title, artist) {
   add(stripped, artist);
   add(title, '');
   add(stripped, '');
+  // 纯音乐在 LRCLIB 里通常以 “曲名 (Instrumental)” 收录，补一次定向搜索。
+  add(`${stripped || title} instrumental`, '');
   return out;
 }
 

@@ -32,6 +32,12 @@
     },
     statusAt: 0,
     trackKey: '',
+    // 位置平滑 & 行号滞回：SMTC 的 timeline 一两秒才刷新一次，直接用会
+    // 在相邻歌词行之间来回跳，所以统一走一个外推时钟 + 滞回。
+    smoothPos: 0,
+    smoothAt: 0,
+    lyricIndex: -2,
+    karaokeRaf: 0,
     coverUrl: '',
     coverVersion: '',
     coverData: '',
@@ -163,13 +169,36 @@
 
   function currentPosition() {
     var m = state.media;
-    var pos = numberOr(m.position, 0);
-    if (m.state === 'Playing' && state.statusAt) {
-      pos += (performance.now() - state.statusAt) / 1000;
+    var raw = numberOr(m.position, 0);
+    var playing = m.state === 'Playing';
+    if (playing && state.statusAt) {
+      raw += (performance.now() - state.statusAt) / 1000;
+    }
+    if (!playing) {
+      state.smoothPos = raw;
+      state.smoothAt = performance.now();
+    } else {
+      var now = performance.now();
+      if (!state.smoothAt) {
+        state.smoothPos = raw;
+        state.smoothAt = now;
+      } else {
+        var predicted = state.smoothPos + (now - state.smoothAt) / 1000;
+        var drift = raw - predicted;
+        // 只有大幅跳变（换歌 / 拖动 / 播放器重置 timeline）才重锚，
+        // SMTC 每次轮询带来的小幅回退一律不跟随。
+        if (drift < -0.5 || drift > 1.0) {
+          state.smoothPos = raw;
+        } else {
+          state.smoothPos = predicted + drift * 0.2;
+        }
+        state.smoothAt = now;
+      }
+      raw = state.smoothPos;
     }
     var duration = numberOr(m.duration, 0) || numberOr(state.lyrics.duration, 0);
-    if (duration > 0) pos = Math.min(pos, duration);
-    return Math.max(0, pos);
+    if (duration > 0) raw = Math.min(raw, duration);
+    return Math.max(0, raw);
   }
 
   function effectiveDuration() {
@@ -198,6 +227,26 @@
       }
     }
     return found;
+  }
+
+  // 行号滞回：进下一行要真的越过起点 0.12s，退回上一行要早于起点 0.45s。
+  // 这样 SMTC 位置抖动时不会在相邻两行之间反复切换。
+  function resolveLyricIndex(lines, position, force) {
+    var idx = lyricIndex(lines, position);
+    var prev = state.lyricIndex;
+    if (!force && prev >= 0 && prev < lines.length) {
+      if (idx > prev && position < numberOr(lines[Math.min(prev + 1, lines.length - 1)].time, 0) + 0.12) idx = prev;
+      else if (idx < prev && position > numberOr(lines[prev].time, 0) - 0.45) idx = prev;
+      else if (idx > prev + 1) idx = prev + 1;
+    }
+    state.lyricIndex = idx;
+    return idx;
+  }
+
+  var INSTRUMENTAL_RE = /(纯音乐|纯享|伴奏|演奏版|钢琴版|吉他版|八音盒|轻音乐|白噪音|雨声|助眠|冥想|instrumental|inst\.?\b|off\s*vocal|karaoke|backing\s*track|\bbgm\b|music\s*box|piano\s*(version|cover)|lofi|lo-fi|ambient)/i;
+
+  function looksInstrumental(title, artist) {
+    return INSTRUMENTAL_RE.test(String(title || '') + ' ' + String(artist || ''));
   }
 
   function refreshMarquee(el) {
@@ -240,7 +289,7 @@
     var token = lyrics.key + '|' + lyrics.status;
 
     if (lyrics.status === 'ready' && lyrics.lines.length) {
-      var index = lyricIndex(lyrics.lines, currentPosition());
+      var index = resolveLyricIndex(lyrics.lines, currentPosition(), false);
       var currentLine;
       var nextLine;
       if (index < 0) {
@@ -266,7 +315,7 @@
       current = '歌词加载失败';
       next = '右键桌面可以重新打开设置';
     } else if (lyrics.status === 'none') {
-      current = '未匹配到歌词';
+      current = looksInstrumental(state.media.title, state.media.artist) ? '纯音乐 · 请欣赏' : '暂无歌词';
       next = state.media.artist || state.media.album || '';
     } else {
       current = state.media.title || '';
@@ -279,6 +328,45 @@
       transEl.hidden = !trans;
     }
     setLine(nextEl, next, token + '|next|' + next);
+    paintKaraoke();
+  }
+
+  // 卡拉OK填充：按「当前行起点 → 下一行起点」算进度，写 --p 给 CSS 揭开
+  // 文本渐变。只画当前行，成本极低，所以可以跟着 rAF 每帧更新。
+  function paintKaraoke() {
+    if (!currentEl) return;
+    var lyrics = state.lyrics;
+    if (lyrics.status !== 'ready' || !lyrics.lines.length) {
+      currentEl.style.removeProperty('--p');
+      return;
+    }
+    var index = state.lyricIndex;
+    if (index < 0) {
+      currentEl.style.removeProperty('--p');
+      return;
+    }
+    var start = numberOr(lyrics.lines[index].time, 0);
+    var end = index + 1 < lyrics.lines.length
+      ? numberOr(lyrics.lines[index + 1].time, start + 4)
+      : start + 4;
+    var span = Math.max(0.2, end - start);
+    var p = clamp((currentPosition() - start) / span, 0, 1);
+    currentEl.style.setProperty('--p', p.toFixed(4));
+  }
+
+  function karaokeTick() {
+    state.karaokeRaf = 0;
+    if (!card || card.hidden) return;
+    paintKaraoke();
+    if (state.media.state === 'Playing') {
+      state.karaokeRaf = window.requestAnimationFrame(karaokeTick);
+    }
+  }
+
+  function ensureKaraokeLoop() {
+    if (!state.karaokeRaf) {
+      state.karaokeRaf = window.requestAnimationFrame(karaokeTick);
+    }
   }
 
   function renderProgress() {
@@ -541,6 +629,8 @@
     state.lyrics.status = 'loading';
     state.lyrics.lines = [];
     state.lyrics.duration = 0;
+    state.lyricIndex = -2;
+    state.smoothAt = 0;
     render();
 
     var timer = window.setTimeout(function () {
@@ -759,6 +849,7 @@
       if (!card.hidden) {
         renderLyrics();
         renderProgress();
+        ensureKaraokeLoop();
       }
     }, 250);
   }

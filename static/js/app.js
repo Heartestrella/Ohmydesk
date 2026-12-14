@@ -7084,7 +7084,7 @@
           <button type="button" class="pd-close" data-pd-lyrics-close title="收起歌词" aria-label="收起歌词">${icon('close')}</button>
         </div>
         <div class="pd-lyrics-scroll" data-pd-lyrics-box></div>
-        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden>未匹配到歌曲</div>
+        <div class="pd-lyrics-empty" data-pd-lyrics-empty hidden></div>
       </section>
       <div class="pd-bar">
         <button type="button" class="pd-art" data-pd-art title="展开歌词" aria-label="展开歌词">
@@ -7498,6 +7498,12 @@
     });
   }
 
+  // 纯音乐判定：标题/歌手关键词优先，其次插件返回的 instrumental 标记。
+  const INSTRUMENTAL_RE = /(纯音乐|纯享|伴奏|演奏版|钢琴版|吉他版|八音盒|轻音乐|白噪音|雨声|助眠|冥想|instrumental|inst\.?\b|off\s*vocal|karaoke|backing\s*track|\bbgm\b|music\s*box|piano\s*(version|cover)|lofi|lo-fi|ambient)/i;
+  function looksInstrumental(title, artist) {
+    return INSTRUMENTAL_RE.test(`${title || ''} ${artist || ''}`);
+  }
+
   function lyricIndexAt(lines, current) {
     let lo = 0;
     let hi = lines.length - 1;
@@ -7539,52 +7545,130 @@
     const lines = rawLines.slice().sort((a, b) => a.time - b.time);
     const bilingual = lines.some((line) => line.trans);
     box.classList.toggle('bilingual', bilingual);
+    // 卡拉OK填充：每行自带一份 aria-hidden 的副本，用 clip-path 从左到右揭开，
+    // 通过 --p（0~1）控制进度，主文本保持原样以便选择/朗读。
     box.innerHTML = lines.map((line, i) => `
       <div class="lyric" data-time="${line.time.toFixed(3)}" data-index="${i}">
-        <span class="lyric-orig">${esc(line.text)}</span>
+        <span class="lyric-orig"><span class="lyric-base">${esc(line.text)}</span><span class="lyric-fill" aria-hidden="true">${esc(line.text)}</span></span>
         ${line.trans ? `<span class="lyric-trans">${esc(line.trans)}</span>` : ''}
       </div>`).join('');
     const nodes = [...box.querySelectorAll('.lyric')];
     let active = -2;
     let raf = 0;
-    let lastFrame = 0;
     let disposed = false;
     let resizeObserver = null;
+    // 播放位置：只用一个时钟。以 audio.currentTime 为锚点，用 rAF 的本地
+    // 时间外推，避免“timeupdate 一跳一停”；真正的 seek 由 seeking/seeked
+    // 递增 seekEpoch 通知，抖动造成的向后小位移一律不重锚。
+    let posBase = 0;
+    let posAt = 0;
+    let seekEpoch = 0;
+    let seenEpoch = 0;
+    let lastScrollAt = 0;
+    let lastDriveAt = 0;
+
+    const advancePosition = () => {
+      const audio = st.audio;
+      const raw = Math.max(0, Number(audio.currentTime) || 0);
+      const now = performance.now();
+      if (audio.paused) {
+        posBase = raw;
+        posAt = now;
+        seenEpoch = seekEpoch;
+        return raw;
+      }
+      if (!posAt || seenEpoch !== seekEpoch) {
+        posBase = raw;
+        posAt = now;
+        seenEpoch = seekEpoch;
+        return raw;
+      }
+      const rate = Math.max(0.25, Math.min(4, Number(audio.playbackRate) || 1));
+      const predicted = posBase + ((now - posAt) / 1000) * rate;
+      const drift = raw - predicted;
+      // 大幅跳变才是真的位置变化（seek 或缓冲后跳转），重锚。
+      if (drift < -0.45 || drift > 0.8) {
+        posBase = raw;
+        posAt = now;
+        return raw;
+      }
+      // 小抖动：按 12% 缓慢校正长期漂移，不跟着抖。
+      posBase = predicted + drift * 0.12;
+      posAt = now;
+      return posBase;
+    };
+
+    const paintProgress = (idx, current) => {
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (i !== idx) continue;
+        const start = lines[i].time;
+        const end = i + 1 < lines.length ? lines[i + 1].time : start + 4;
+        const span = Math.max(0.2, end - start);
+        const p = Math.min(1, Math.max(0, (current - start) / span));
+        nodes[i].style.setProperty('--p', p.toFixed(4));
+      }
+    };
 
     const scrollToActive = (forceScroll = false) => {
       if (disposed) return;
-      const current = playerLyricPosition(st);
-      const idx = lyricIndexAt(lines, current);
-      if (idx === active && !forceScroll) return;
+      const current = advancePosition();
+      let idx = lyricIndexAt(lines, current);
+      // 滞回：进入下一行要真的越过起点 0.12s，退回上一行要早于起点 0.45s，
+      // 在行边界附近来回抖时不切行。
+      if (!forceScroll && active >= 0) {
+        if (idx > active && current < lines[Math.min(active + 1, lines.length - 1)].time + 0.12) idx = active;
+        else if (idx < active && current > lines[active].time - 0.45) idx = active;
+        else if (idx > active + 1) idx = active + 1;
+      }
+      if (idx === active && !forceScroll) { paintProgress(active, current); return; }
       active = idx;
       nodes.forEach((node, i) => {
         node.classList.toggle('active', i === idx);
         node.classList.toggle('passed', i < idx);
+        if (i !== idx) node.style.removeProperty('--p');
       });
+      paintProgress(idx, current);
       const node = nodes[idx];
       if (!node) return;
-      const top = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
-      box.scrollTo({ top: Math.max(0, top), behavior: forceScroll ? 'auto' : 'smooth' });
+      const top = Math.max(0, node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2);
+      const now = performance.now();
+      // 连续切行时不要叠加 smooth 动画，否则两个滚动目标互相打断会“弹”。
+      const smooth = !forceScroll && now - lastScrollAt > 400;
+      lastScrollAt = now;
+      if (smooth) box.scrollTo({ top, behavior: 'smooth' });
+      else {
+        // CSS 里 scroll-behavior:smooth 会把 'auto' 也变平滑，这里临时关掉，
+        // 让“立即定位”真的是立即定位。
+        const prev = box.style.scrollBehavior;
+        box.style.scrollBehavior = 'auto';
+        box.scrollTop = top;
+        box.style.scrollBehavior = prev;
+      }
     };
 
-    const tick = (ts) => {
+    const tick = () => {
       raf = 0;
       const panel = box.closest('[data-pd-lyrics]');
       if (disposed || !box.isConnected || (panel && panel.hidden)) return;
-      if (ts - lastFrame >= 100) {
-        scrollToActive(false);
-        lastFrame = ts;
-      }
+      scrollToActive(false);
       if (!st.audio.paused) raf = requestAnimationFrame(tick);
     };
     const start = () => {
       if (disposed || raf) return;
-      lastFrame = performance.now() - 100;
       raf = requestAnimationFrame(tick);
     };
-    const onTime = () => scrollToActive(false);
-    const onSeek = () => scrollToActive(true);
-    const onPlay = () => { scrollToActive(true); start(); };
+    const onTime = () => {
+      const now = performance.now();
+      if (now - lastDriveAt < 80) return;
+      lastDriveAt = now;
+      scrollToActive(false);
+    };
+    // 只有真正的 seek 才强制重定位；元数据/时长事件在流式音频里会反复触发，
+    // 此时 currentTime 往往还停在旧值，强制重定位就会造成行号乱跳。
+    const onSeek = () => { seekEpoch += 1; scrollToActive(true); };
+    const onMeta = () => { seenEpoch = -1; };
+    const onRate = () => { seenEpoch = -1; };
+    const onPlay = () => { seekEpoch += 1; scrollToActive(true); start(); };
     const onPause = () => {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -7593,15 +7677,17 @@
     st.audio.addEventListener('timeupdate', onTime);
     st.audio.addEventListener('seeking', onSeek);
     st.audio.addEventListener('seeked', onSeek);
-    st.audio.addEventListener('loadedmetadata', onSeek);
-    st.audio.addEventListener('canplay', onSeek);
-    st.audio.addEventListener('durationchange', onSeek);
+    st.audio.addEventListener('loadedmetadata', onMeta);
+    st.audio.addEventListener('canplay', onMeta);
+    st.audio.addEventListener('durationchange', onMeta);
+    st.audio.addEventListener('ratechange', onRate);
     st.audio.addEventListener('play', onPlay);
     st.audio.addEventListener('playing', onPlay);
     st.audio.addEventListener('pause', onPause);
     nodes.forEach((node, i) => {
       node.onclick = () => {
         if (disposed) return;
+        seekEpoch += 1;
         st.audio.currentTime = lines[i].time;
         scrollToActive(true);
       };
@@ -7621,9 +7707,10 @@
       st.audio.removeEventListener('timeupdate', onTime);
       st.audio.removeEventListener('seeking', onSeek);
       st.audio.removeEventListener('seeked', onSeek);
-      st.audio.removeEventListener('loadedmetadata', onSeek);
-      st.audio.removeEventListener('canplay', onSeek);
-      st.audio.removeEventListener('durationchange', onSeek);
+      st.audio.removeEventListener('loadedmetadata', onMeta);
+      st.audio.removeEventListener('canplay', onMeta);
+      st.audio.removeEventListener('durationchange', onMeta);
+      st.audio.removeEventListener('ratechange', onRate);
       st.audio.removeEventListener('play', onPlay);
       st.audio.removeEventListener('playing', onPlay);
       st.audio.removeEventListener('pause', onPause);
@@ -7667,7 +7754,7 @@
     if (lyricInst) { try { lyricInst.pause(); } catch (_) { /* ignore */ } }
     lyricInst = null;
     const empty = dockEl.querySelector('[data-pd-lyrics-empty]');
-    if (empty) { empty.hidden = true; empty.textContent = '未匹配到歌曲'; }
+    if (empty) { empty.hidden = true; empty.textContent = '暂无歌词'; }
     const seq = ++lyricSeq;
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
@@ -7704,7 +7791,8 @@
     }
     if (!lrc) {
       if (empty) {
-        empty.textContent = t.lyricsInstrumental ? '纯音乐 请欣赏' : '未匹配到歌曲';
+        const instrumental = t.lyricsInstrumental || looksInstrumental(t.name, t.artist);
+        empty.textContent = instrumental ? '纯音乐 · 请欣赏' : '暂无歌词';
         empty.hidden = false;
       }
       return;
@@ -7713,7 +7801,7 @@
       try {
         lrc = await fetchLyricText(lrc, 'lrc');
       } catch (_) {
-        if (seq === lyricSeq && empty) { empty.textContent = '未匹配到歌曲'; empty.hidden = false; }
+        if (seq === lyricSeq && empty) { empty.textContent = '歌词加载失败'; empty.hidden = false; }
         return;
       }
     }
@@ -7731,10 +7819,11 @@
     const absurdLines = entries.filter((entry) => entry.text.length > 180).length;
     if (!entries.length || looksLikeHtml || absurdLines > Math.max(3, entries.length * 0.2)) {
       // 接口返回 404 页面/搜索页/验证码/MSTC 文本时，绝不能把原文
-      // 当歌词铺满歌词框；统一降级成“未匹配到歌曲”。
+      // 当歌词铺满歌词框；统一降级。
       box.textContent = '';
       if (empty) {
-        empty.textContent = /纯音乐/.test(lrc) ? '纯音乐 请欣赏' : '未匹配到歌曲';
+        const instrumental = t.lyricsInstrumental || /纯音乐|instrumental/i.test(lrc) || looksInstrumental(t.name, t.artist);
+        empty.textContent = instrumental ? '纯音乐 · 请欣赏' : '暂无歌词';
         empty.hidden = false;
       }
       return;
