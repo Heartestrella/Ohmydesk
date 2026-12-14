@@ -34,7 +34,8 @@
       "options": {
         "threshold": 20,
         "notify": true,
-        "includeSystem": false
+        "includeSystem": false,
+        "timeout": 15000
       }
     },    {
       "id": "arknights",

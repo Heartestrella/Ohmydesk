@@ -19,7 +19,7 @@ export const manifest = {
   apis: ['storage', 'notify'],
   companion: [],
   weapi: [],
-  sidecar: { entry: 'sidecar/main.py', timeoutMs: 20000 },
+  sidecar: { entry: 'sidecar/main.py', timeoutMs: 15000 },
   settings: [
     { key: 'threshold', label: '低电量阈值', type: 'number', default: 20, min: 1, max: 100, hint: '低于该百分比时提醒' },
     { key: 'notify', label: '低电量提醒', type: 'switch', default: true },

@@ -19,7 +19,7 @@
   "weapi": [],
   "sidecar": {
     "entry": "sidecar/main.py",
-    "timeoutMs": 20000
+    "timeoutMs": 15000
   },
   "settings": [
     {
