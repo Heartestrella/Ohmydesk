@@ -20,6 +20,8 @@ public static class LyricsService
     private static readonly HttpClient Http = CreateClient();
     private static readonly Regex LrcTimePattern =
         new(@"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
+    private static readonly Regex LrcWordTagPattern =
+        new(@"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>", RegexOptions.Compiled);
     private static readonly Regex CreditPattern =
         new(@"^(?:作词|作曲|编曲|制作人|监制|混音|混音工程|母带|录音|录音助理|录音工程|和声|合声|合声编写|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长|词|曲)\s*[:：]",
             RegexOptions.Compiled);
@@ -61,6 +63,17 @@ public static class LyricsService
         public string Text { get; init; } = "";
         public string Trans { get; set; } = "";
         public string Roma { get; set; } = "";
+
+        /// <summary>逐字（逐音节）时间轴；没有真实逐字数据时为空，前端据此决定是否画擦亮。</summary>
+        public List<LyricWord> Words { get; set; } = new();
+    }
+
+    /// <summary>一个音节：起止时间（秒，绝对时间轴）与它承担的文本。</summary>
+    public sealed class LyricWord
+    {
+        public double Start { get; init; }
+        public double End { get; set; }
+        public string Text { get; init; } = "";
     }
 
     public sealed record Request(string Title, string Artist, string Album, double Duration, string Providers);
@@ -238,13 +251,17 @@ public static class LyricsService
             if (song.TryGetProperty("artists", out var arr) && arr.ValueKind == JsonValueKind.Array)
                 artists = string.Join(", ", arr.EnumerateArray().Select(a => Str(a, "name")).Where(s => s.Length > 0));
 
-            var lyricUrl = $"https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1";
+            var lyricUrl = $"https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1&yv=1";
             using var lyricDoc = await GetJsonAsync(lyricUrl, headers);
             if (lyricDoc == null) continue;
             var synced = lyricDoc.RootElement.TryGetProperty("lrc", out var lrc) ? Str(lrc, "lyric").Trim() : "";
             if (synced.Length == 0 || !synced.Contains('[')) continue;
             var trans = lyricDoc.RootElement.TryGetProperty("tlyric", out var tlrc) ? Str(tlrc, "lyric").Trim() : "";
-            var lines = ParseLrc(synced);
+            // yrc 是网易云的逐字文本；拿不到才退回行级 lrc。
+            var yrc = lyricDoc.RootElement.TryGetProperty("yrc", out var yrcEl) ? Str(yrcEl, "lyric").Trim() : "";
+            var lines = yrc.Contains('(')
+                ? ParseTimedWords(yrc, trans, "", ParenSyllablePattern)
+                : ParseLrc(synced);
             if (lines.Count == 0) continue;
             if (trans.Contains('[')) AttachTranslations(lines, trans);
             hits.Add(new LyricHit
@@ -392,7 +409,7 @@ public static class LyricsService
                 Duration = hit.Duration,
                 SyncedLyrics = ToLrc(lines),
                 Source = "qqmusic",
-                WordLevel = false,
+                WordLevel = lines.Any(line => line.Words.Count > 0),
                 ParsedLines = lines,
                 Score = hit.Score
             });
@@ -541,33 +558,201 @@ public static class LyricsService
         }));
     }
 
-    private static List<LyricLine> ParseQrc(string main, string trans, string roma)
+    // QRC / YRC 都用「(字起,字长[,保留])文本」写音节，KRC 用「<字起,字长,保留>文本」。
+    // QRC/KRC 的字起相对行首，YRC 是绝对时间；两者靠「第一个音节是否明显晚于/早于行首」区分。
+    private static readonly Regex LineTimingPattern = new(@"^\[(\d+),(\d+)\](.*)$", RegexOptions.Compiled);
+    private static readonly Regex ParenSyllablePattern = new(@"\((-?\d+),(\d+)(?:,-?\d+)?\)([^\(]*)", RegexOptions.Compiled);
+    private static readonly Regex QrcTagPattern = new(@"\((-?\d+),(\d+)(?:,-?\d+)?\)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 解析带音节的歌词（QQ 音乐 QRC、网易云 YRC）。没有音节时返回空表，交给行级 LRC 兜底。
+    /// </summary>
+    private static List<LyricLine> ParseQrc(string main, string trans, string roma) =>
+        ParseQrcLines(main, trans, roma);
+
+    /// <summary>
+    /// QRC：文本写在它自己的时间片前面，「字(起始,时长)」如此重复；时间是绝对毫秒。
+    /// A&amp;B(1000,500) 表示「A&amp;B」这一个音节从 1000ms 唱到 1500ms。
+    /// </summary>
+    private static List<LyricLine> ParseQrcLines(string main, string trans, string roma)
     {
         var lines = new List<LyricLine>();
         if (string.IsNullOrWhiteSpace(main)) return lines;
 
-        var linePattern = new Regex(@"^\[(\d+),(\d+)\](.*)$", RegexOptions.Compiled);
-        var syllablePattern = new Regex(@"\(-?\d+,\d+\)", RegexOptions.Compiled);
         var translations = ParseTimedText(trans);
         var romanizations = ParseTimedText(roma);
 
         foreach (var raw in main.Replace("\r", "").Split('\n'))
         {
-            var match = linePattern.Match(raw.Trim());
+            var match = LineTimingPattern.Match(raw.Trim());
             if (!match.Success) continue;
 
             var start = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0;
             var length = double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) / 1000.0;
-            var text = syllablePattern.Replace(match.Groups[3].Value, "").Trim();
-            if (text.Length == 0 || CreditPattern.IsMatch(text)) continue;
+            var body = match.Groups[3].Value;
+            var tags = QrcTagPattern.Matches(body);
+
+            var words = new List<LyricWord>();
+            var text = new StringBuilder();
+            if (tags.Count == 0)
+            {
+                // 逐字字段里偶尔混进行级行，保留文字但不产生逐字时间轴。
+                var plainLine = body.Trim();
+                if (plainLine.Length == 0 || CreditPattern.IsMatch(plainLine)) continue;
+                lines.Add(new LyricLine
+                {
+                    Start = start,
+                    End = start + Math.Max(0, length),
+                    Text = plainLine,
+                    Trans = NearestText(translations, start),
+                    Roma = NearestText(romanizations, start)
+                });
+                continue;
+            }
+
+            for (var i = 0; i < tags.Count; i += 1)
+            {
+                var from = i == 0 ? 0 : tags[i - 1].Index + tags[i - 1].Length;
+                if (tags[i].Index <= from) continue;
+                var piece = body[from..tags[i].Index];
+                if (piece.Length == 0) continue;
+                var wordStart = double.Parse(tags[i].Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0;
+                var wordLength = double.Parse(tags[i].Groups[2].Value, CultureInfo.InvariantCulture) / 1000.0;
+                words.Add(new LyricWord
+                {
+                    Start = wordStart,
+                    End = wordStart + wordLength,
+                    Text = piece
+                });
+                text.Append(piece);
+            }
+
+            // 最后一个时间片之后可能还有文字（个别来源把尾巴写在末尾）
+            var tailFrom = tags[^1].Index + tags[^1].Length;
+            if (tailFrom < body.Length && words.Count > 0)
+            {
+                var tail = body[tailFrom..];
+                if (tail.Length > 0 && !string.IsNullOrWhiteSpace(tail))
+                {
+                    var last = words[^1];
+                    words[^1] = new LyricWord
+                    {
+                        Start = last.Start,
+                        End = last.End,
+                        Text = last.Text + tail
+                    };
+                    text.Append(tail);
+                }
+            }
+
+            var content = text.ToString().Trim();
+            if (content.Length == 0 || CreditPattern.IsMatch(content)) continue;
+
+            // 少数来源把 QRC 的音节写成相对行首的偏移：第一个音节明显早于行首时整体平移。
+            if (words.Count > 0 && words[0].Start + 0.35 < start)
+            {
+                for (var i = 0; i < words.Count; i += 1)
+                {
+                    words[i] = new LyricWord
+                    {
+                        Start = words[i].Start + start,
+                        End = words[i].End + start,
+                        Text = words[i].Text
+                    };
+                }
+            }
+
+            var lineEnd = start + Math.Max(0, length);
+            var usable = new List<LyricWord>(words.Count);
+            foreach (var word in words)
+            {
+                if (word.End <= word.Start) continue;
+                usable.Add(word);
+            }
 
             lines.Add(new LyricLine
             {
                 Start = start,
-                End = start + Math.Max(0, length),
-                Text = text,
+                End = lineEnd,
+                Text = content,
                 Trans = NearestText(translations, start),
-                Roma = NearestText(romanizations, start)
+                Roma = NearestText(romanizations, start),
+                Words = usable
+            });
+        }
+
+        return lines.OrderBy(l => l.Start).ToList();
+    }
+
+    private static List<LyricLine> ParseTimedWords(
+        string main,
+        string trans,
+        string roma,
+        Regex syllablePattern)
+    {
+        var lines = new List<LyricLine>();
+        if (string.IsNullOrWhiteSpace(main)) return lines;
+
+        var translations = ParseTimedText(trans);
+        var romanizations = ParseTimedText(roma);
+
+        foreach (var raw in main.Replace("\r", "").Split('\n'))
+        {
+            var match = LineTimingPattern.Match(raw.Trim());
+            if (!match.Success) continue;
+
+            var start = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0;
+            var length = double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) / 1000.0;
+            var body = match.Groups[3].Value;
+
+            var words = new List<LyricWord>();
+            var text = new StringBuilder();
+            foreach (Match syllable in syllablePattern.Matches(body))
+            {
+                var rawStart = double.Parse(syllable.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0;
+                var rawLength = double.Parse(syllable.Groups[2].Value, CultureInfo.InvariantCulture) / 1000.0;
+                var piece = syllable.Groups[3].Value;
+                if (piece.Length == 0 && rawLength <= 0) continue;
+                words.Add(new LyricWord { Start = rawStart, End = rawStart + rawLength, Text = piece });
+                text.Append(piece);
+            }
+
+            var content = text.ToString().Trim();
+            if (content.Length == 0 || CreditPattern.IsMatch(content)) continue;
+
+            // 相对时间轴还原：真实 QRC 第一个音节就落在行首附近，若它比行首早了半秒以上，
+            // 说明整条音节轴是从 0 开始的偏移量，需要整体平移到行首。
+            if (words.Count > 0 && words[0].Start + 0.35 < start)
+            {
+                for (var i = 0; i < words.Count; i++)
+                {
+                    words[i] = new LyricWord
+                    {
+                        Start = words[i].Start + start,
+                        End = words[i].End + start,
+                        Text = words[i].Text
+                    };
+                }
+            }
+
+            var lineEnd = start + Math.Max(0, length);
+            var usable = new List<LyricWord>(words.Count);
+            foreach (var word in words)
+            {
+                var wordStart = Math.Max(start, Math.Min(lineEnd, word.Start));
+                var wordEnd = Math.Max(start, Math.Min(lineEnd, word.End));
+                if (wordEnd <= wordStart) continue;
+                usable.Add(new LyricWord { Start = wordStart, End = wordEnd, Text = word.Text });
+            }
+
+            lines.Add(new LyricLine
+            {
+                Start = start,
+                End = lineEnd,
+                Text = content,
+                Trans = NearestText(translations, start),
+                Roma = NearestText(romanizations, start),
+                Words = usable
             });
         }
 
@@ -707,7 +892,17 @@ public static class LyricsService
             end = Math.Round(line.End, 3),
             text = line.Text,
             trans = line.Trans,
-            roma = line.Roma
+            roma = line.Roma,
+            // 逐字时间轴：紧凑三元组 [起, 止, 文本]，没有逐字数据时为 null，
+            // 前端据此决定画擦亮还是只显示整行。
+            words = line.Words.Count == 0
+                ? null
+                : line.Words.Select(word => new object[]
+                {
+                    Math.Round(word.Start, 3),
+                    Math.Round(word.End, 3),
+                    word.Text
+                }).ToArray()
         }).ToList();
         return JsonSerializer.Serialize(new
         {
@@ -722,7 +917,7 @@ public static class LyricsService
             latencyMs = latency,
             duration = winner.Duration,
             instrumental = winner.Instrumental,
-            wordLevel = winner.WordLevel,
+            wordLevel = lines.Any(line => line.Words.Count > 0),
             trackName = winner.TrackName,
             artistName = winner.ArtistName,
             albumName = "",
@@ -782,14 +977,20 @@ public static class LyricsService
             if (line.Length == 0) continue;
             var matches = LrcTimePattern.Matches(line);
             if (matches.Count == 0) continue;
-            var text = LrcTimePattern.Replace(line, "").Trim();
-            if (text.Length == 0 || CreditPattern.IsMatch(text)) continue;
+            var plain = LrcTimePattern.Replace(line, "").Trim();
+            if (plain.Length == 0 || CreditPattern.IsMatch(plain)) continue;
 
             foreach (Match match in matches)
             {
                 var start = StampTime(match) + offset;
                 if (start < 0) start = 0;
-                parsed.Add(new LyricLine { Start = Math.Round(start, 3), Text = text });
+                var (text, words) = SplitWordTags(plain, start + 0.001);
+                parsed.Add(new LyricLine
+                {
+                    Start = Math.Round(start, 3),
+                    Text = text,
+                    Words = words
+                });
             }
         }
 
@@ -813,7 +1014,60 @@ public static class LyricsService
         }
 
         for (var i = 0; i < output.Count - 1; i++) output[i].End = output[i + 1].Start;
+        for (var i = 0; i < output.Count; i++)
+        {
+            var line = output[i];
+            var lineEnd = i + 1 < output.Count
+                ? output[i + 1].Start
+                : (line.Words.Count > 0 ? line.Words[^1].Start + 2.5 : line.Start + 4);
+            if (lineEnd > line.Start) line.End = lineEnd;
+            foreach (var word in line.Words)
+            {
+                if (word.End <= word.Start) word.End = lineEnd > word.Start ? lineEnd : word.Start + 0.6;
+            }
+        }
         return output;
+    }
+
+    /// <summary>
+    /// <summary>
+    /// 增强 LRC（A2 扩展）把逐字时间写成 &lt;mm:ss.xx&gt; 前缀：拆出文字与音节，
+    /// 音节起点是绝对时间。没有标签时原样返回，等于普通 LRC。
+    /// </summary>
+    private static (string Text, List<LyricWord> Words) SplitWordTags(string text, double fallbackStart)
+    {
+        var matches = LrcWordTagPattern.Matches(text);
+        if (matches.Count == 0) return (text, new List<LyricWord>());
+
+        var pieces = new List<LyricWord>();
+        var plain = new StringBuilder();
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var from = matches[i].Index + matches[i].Length;
+            var to = i + 1 < matches.Count ? matches[i + 1].Index : text.Length;
+            if (to <= from) continue;
+            var piece = text[from..to];
+            if (piece.Length == 0) continue;
+            plain.Append(piece);
+            pieces.Add(new LyricWord
+            {
+                Start = Math.Max(0, StampTime(matches[i])),
+                End = 0,
+                Text = piece
+            });
+        }
+
+        if (pieces.Count == 0) return (LrcWordTagPattern.Replace(text, "").Trim(), new List<LyricWord>());
+
+        var words = new List<LyricWord>(pieces.Count);
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var start = pieces[i].Start > 0 ? pieces[i].Start : fallbackStart;
+            var end = i + 1 < pieces.Count ? pieces[i + 1].Start : 0;
+            words.Add(new LyricWord { Start = start, End = end, Text = pieces[i].Text });
+        }
+
+        return (plain.ToString().Trim(), words);
     }
 
     // ---- 工具 ----------------------------------------------------------------

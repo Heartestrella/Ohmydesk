@@ -122,9 +122,67 @@
 .we-np-sep { margin: 0 3px; opacity: 0.45; }
 
 .we-np-lyrics {
+  /* 滚动换行的三格：当前行 + 下一行，字号与行高在这里统一定义，
+     歌词滚动和卡拉OK都按同一套尺寸算位移 */
+  --np-cur-size: 17px;
+  --np-cur-h: 22px;
+  --np-next-size: 12px;
+  --np-next-h: 17px;
   min-width: 0;
   margin-top: 3px;
   padding-right: 2px;
+}
+
+.we-np-roll {
+  position: relative;
+  height: calc(var(--np-cur-h) + var(--np-next-h));
+  overflow: hidden;
+}
+
+.we-np-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+}
+
+.we-np-slot.is-current { top: 0; height: var(--np-cur-h); }
+.we-np-slot.is-next { top: var(--np-cur-h); height: var(--np-next-h); }
+.we-np-slot.is-ghost {
+  top: 0;
+  height: var(--np-cur-h);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.we-np-slot.is-ghost.is-on { opacity: 1; }
+
+.we-np-slot.is-ghost.is-leaving {
+  opacity: 0;
+  transform: translateY(-34%);
+  transition:
+    opacity 380ms ease,
+    transform 380ms cubic-bezier(.22, .72, .24, 1);
+}
+
+.we-np-line { width: 100%; }
+
+/* 下一行升格：向上移动一格，同时把字号长到当前行大小，形成“整块歌词往上滑” */
+.we-np-next {
+  transition:
+    transform 460ms cubic-bezier(.22, .72, .24, 1),
+    font-size 460ms cubic-bezier(.22, .72, .24, 1),
+    color 460ms ease,
+    opacity 200ms ease;
+  will-change: transform;
+}
+
+.we-np-next.is-promoting {
+  font-size: var(--np-cur-size);
+  color: var(--color-foreground);
+  opacity: 1;
+  transform: translateY(calc((var(--np-cur-h) + var(--np-next-h)) / -2));
 }
 
 .we-np-line {
@@ -165,9 +223,9 @@
 }
 
 .we-np-current {
-  min-height: 22px;
+  min-height: var(--np-cur-h);
   color: var(--color-foreground);
-  font-size: 17px;
+  font-size: var(--np-cur-size);
   font-weight: 650;
   letter-spacing: 0.01em;
   line-height: 1.28;
@@ -204,9 +262,9 @@
 }
 
 .we-np-next {
-  min-height: 17px;
+  min-height: var(--np-next-h);
   color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
-  font-size: 12px;
+  font-size: var(--np-next-size);
   line-height: 1.35;
   opacity: 0.7;
 }
@@ -329,17 +387,17 @@ body.lyrics-ambient .we-np-clock,
 body.lyrics-ambient .we-np-controls,
 body.lyrics-ambient .we-np-progress { display: none; }
 body.lyrics-ambient .we-np-head { margin-bottom: 4px; }
+body.lyrics-ambient .we-np-lyrics {
+  --np-cur-size: 30px;
+  --np-cur-h: 40px;
+  --np-next-size: 15px;
+  --np-next-h: 24px;
+}
 body.lyrics-ambient .we-np-current {
-  min-height: 40px;
-  font-size: 30px;
   line-height: 1.22;
   letter-spacing: 0.02em;
 }
-body.lyrics-ambient .we-np-next {
-  min-height: 24px;
-  font-size: 15px;
-  opacity: 0.66;
-}
+body.lyrics-ambient .we-np-next { opacity: 0.66; }
 
 body.lyrics-ambient .we-np-trans {
   min-height: 22px;

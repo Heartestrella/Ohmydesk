@@ -3274,7 +3274,9 @@ body.lyrics-full .player-dock { right: calc(min(460px, 100vw) + 18px); }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scroll-behavior: smooth;
+  /* 滚动由 JS 的 rAF 补间负责（见 renderDockLyricLines.glideToTop），
+     这里保留 auto，否则原生平滑会和逐帧赋值互相打架 */
+  scroll-behavior: auto;
   scrollbar-width: none;
   padding: 12px 40px 38%;
   -webkit-mask-image: linear-gradient(180deg, transparent, #000 16%, #000 82%, transparent);

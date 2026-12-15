@@ -355,6 +355,8 @@ function normalizeLines(rows) {
     text: str(l.text),
     trans: str(l.trans),
     roma: str(l.roma),
+    // 逐字时间轴有可能是 [起,止,文本] 的紧凑数组，也兼容 {start,end,text}
+    words: Array.isArray(l.words) && l.words.length ? l.words : null,
   })).filter((l) => l.text);
 }
 

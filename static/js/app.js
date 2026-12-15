@@ -7559,6 +7559,31 @@
     return target + (audio && !audio.paused ? age : 0);
   }
 
+  // 逐字进度：只在有真实音节时间轴时返回 0~1，否则 null（整行常亮，不猜）
+  function lyricWordProgress(words, position, fallbackStart) {
+    if (!Array.isArray(words) || !words.length) return null;
+    const norm = [];
+    for (const w of words) {
+      const start = Array.isArray(w) ? Number(w[0]) : Number(w && w.start);
+      const end = Array.isArray(w) ? Number(w[1]) : Number(w && w.end);
+      const text = String(Array.isArray(w) ? w[2] : (w && w.text) || '');
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !text) continue;
+      norm.push({ start, end, text });
+    }
+    if (!norm.length) return null;
+    const total = norm.reduce((sum, w) => sum + w.text.length, 0);
+    if (total <= 0) return null;
+    if (position <= norm[0].start) return 0;
+    if (position >= norm[norm.length - 1].end) return 1;
+    let sung = 0;
+    for (const w of norm) {
+      if (position >= w.end) { sung += w.text.length; continue; }
+      if (position > w.start) sung += w.text.length * (position - w.start) / Math.max(0.001, w.end - w.start);
+      break;
+    }
+    return Math.min(1, Math.max(0, sung / total));
+  }
+
   function renderDockLyricLines(box, rawLines, st) {
     const lines = rawLines.slice().sort((a, b) => a.time - b.time);
     const bilingual = lines.some((line) => line.trans);
@@ -7582,7 +7607,6 @@
     let posAt = 0;
     let seekEpoch = 0;
     let seenEpoch = 0;
-    let lastScrollAt = 0;
     let lastDriveAt = 0;
 
     const advancePosition = () => {
@@ -7620,11 +7644,42 @@
       for (let i = 0; i < nodes.length; i += 1) {
         if (i !== idx) continue;
         const start = lines[i].time;
-        const end = i + 1 < lines.length ? lines[i + 1].time : start + 4;
-        const span = Math.max(0.2, end - start);
-        const p = Math.min(1, Math.max(0, (current - start) / span));
+        const words = lines[i].words;
+        let p = 1;
+        if (Array.isArray(words) && words.length) {
+          p = lyricWordProgress(words, current);
+          if (p === null) p = 1;
+        }
         nodes[i].style.setProperty('--p', p.toFixed(4));
       }
+    };
+
+    // 滚动用 rAF 补间而不是原生 smooth：原生滚动在快速连续换行时会被新目标
+    // 打断并“弹”一下，这里允许中途改目标，速度连续，看起来就是一路滑下去。
+    let glideRaf = 0;
+    let glideFrom = 0;
+    let glideTo = 0;
+    let glideStart = 0;
+    const GLIDE_MS = 460;
+    const glideStep = () => {
+      const t = Math.min(1, (performance.now() - glideStart) / GLIDE_MS);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      box.scrollTop = glideFrom + (glideTo - glideFrom) * eased;
+      if (t < 1) {
+        glideRaf = requestAnimationFrame(glideStep);
+      } else {
+        glideRaf = 0;
+        box.scrollTop = glideTo;
+      }
+    };
+    const glideToTop = (top) => {
+      const max = Math.max(0, box.scrollHeight - box.clientHeight);
+      const target = Math.max(0, Math.min(max, top));
+      if (Math.abs(target - box.scrollTop) < 0.5) return;
+      glideFrom = box.scrollTop;
+      glideTo = target;
+      glideStart = performance.now();
+      if (!glideRaf) glideRaf = requestAnimationFrame(glideStep);
     };
 
     const scrollToActive = (forceScroll = false) => {
@@ -7649,19 +7704,13 @@
       const node = nodes[idx];
       if (!node) return;
       const top = Math.max(0, node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2);
-      const now = performance.now();
-      // 连续切行时不要叠加 smooth 动画，否则两个滚动目标互相打断会“弹”。
-      const smooth = !forceScroll && now - lastScrollAt > 400;
-      lastScrollAt = now;
-      if (smooth) box.scrollTo({ top, behavior: 'smooth' });
-      else {
-        // CSS 里 scroll-behavior:smooth 会把 'auto' 也变平滑，这里临时关掉，
-        // 让“立即定位”真的是立即定位。
-        const prev = box.style.scrollBehavior;
-        box.style.scrollBehavior = 'auto';
+      if (forceScroll) {
+        if (glideRaf) cancelAnimationFrame(glideRaf);
+        glideRaf = 0;
         box.scrollTop = top;
-        box.style.scrollBehavior = prev;
+        return;
       }
+      glideToTop(top);
     };
 
     const tick = () => {
@@ -7721,6 +7770,8 @@
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      if (glideRaf) cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
       if (resizeObserver) resizeObserver.disconnect();
       st.audio.removeEventListener('timeupdate', onTime);
       st.audio.removeEventListener('seeking', onSeek);
@@ -7790,10 +7841,11 @@
         if (seq !== lyricSeq) return;
         t.lyricsTried = true;
         const synced = hit && (hit.lrc || '');
-        if (hit && hit.status === 'ready' && synced) {
-          t.lrc = synced;
+        if (hit && hit.status === 'ready' && (synced || (Array.isArray(hit.lines) && hit.lines.length))) {
+          t.lrc = synced || '';
+          t.parsedLyrics = Array.isArray(hit.lines) && hit.lines.length ? hit.lines : null;
           t.lyricsSource = hit.source || '歌词插件';
-          lrc = String(synced).trim();
+          lrc = String(synced || '').trim();
           tlrc = '';
         } else if (hit && hit.instrumental) {
           t.lyricsInstrumental = true;
@@ -7807,7 +7859,7 @@
         }
       }
     }
-    if (!lrc) {
+    if (!lrc && !(Array.isArray(t.parsedLyrics) && t.parsedLyrics.length)) {
       if (empty) {
         const instrumental = t.lyricsInstrumental || looksInstrumental(t.name, t.artist);
         empty.textContent = instrumental ? '纯音乐 · 请欣赏' : '暂无歌词';
@@ -7831,7 +7883,15 @@
     const panel = box.closest('[data-pd-lyrics]');
     if (panel && panel.hidden) return;
     lrc = cleanLrc(lrc);
-    const entries = parseLrcEntries(lrc)
+    const structured = Array.isArray(t.parsedLyrics) && t.parsedLyrics.length
+      ? t.parsedLyrics.map((line) => ({
+          time: Math.max(0, Number(line && (line.start != null ? line.start : line.time)) || 0),
+          text: String((line && (line.text || line.line)) || '').trim(),
+          trans: String((line && (line.trans || line.translation)) || '').trim(),
+          words: Array.isArray(line && line.words) && line.words.length ? line.words : null,
+        })).filter((line) => line.text)
+      : null;
+    const entries = (structured || parseLrcEntries(lrc))
       .filter((entry) => !lrcCreditText(entry.text) && !/纯音乐/.test(entry.text));
     const looksLikeHtml = /<(?:!doctype|html|head|body|script|div|p|a|meta)\b/i.test(lrc);
     const absurdLines = entries.filter((entry) => entry.text.length > 180).length;
@@ -7849,6 +7909,12 @@
     if (empty) empty.hidden = true;
     const bilingualLines = tlrc ? buildBilingualLines(lrc, tlrc) : [];
     const lines = bilingualLines.some((line) => line.trans) ? bilingualLines : entries;
+    // 双语行是另建的一批对象，逐字时间轴按时间戳贴回去，翻译和卡拉OK可以同时要
+    if (structured) {
+      const wordsByTime = new Map();
+      structured.forEach((line) => { if (line.words) wordsByTime.set(line.time.toFixed(2), line.words); });
+      lines.forEach((line) => { if (!line.words) line.words = wordsByTime.get(line.time.toFixed(2)) || null; });
+    }
     renderDockLyricLines(box, lines, st);
   }
 

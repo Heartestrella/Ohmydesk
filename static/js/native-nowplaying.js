@@ -67,6 +67,7 @@
   var currentEl = null;
   var transEl = null;
   var nextEl = null;
+  var ghostEl = null;
   var progressEl = null;
   var progressFill = null;
   var elapsedEl = null;
@@ -127,9 +128,12 @@
             '<span class="we-np-clock"><span class="we-np-elapsed">0:00</span><span class="we-np-sep">/</span><span class="we-np-duration">--:--</span></span>' +
           '</div>' +
           '<div class="we-np-lyrics" aria-live="polite">' +
-            '<div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div>' +
+            '<div class="we-np-roll">' +
+              '<div class="we-np-slot is-current"><div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div></div>' +
+              '<div class="we-np-slot is-next"><div class="we-np-line we-np-next"><span class="we-np-line-inner"></span></div></div>' +
+              '<div class="we-np-slot is-ghost" aria-hidden="true"><div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div></div>' +
+            '</div>' +
             '<div class="we-np-line we-np-trans" hidden><span class="we-np-line-inner"></span></div>' +
-            '<div class="we-np-line we-np-next"><span class="we-np-line-inner"></span></div>' +
           '</div>' +
           '<div class="we-np-progress" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>' +
         '</div>' +
@@ -145,9 +149,10 @@
     artistEl = card.querySelector('.we-np-artist');
     coverEl = card.querySelector('.we-np-cover');
     placeholderEl = card.querySelector('.we-np-placeholder');
-    currentEl = card.querySelector('.we-np-current');
+    currentEl = card.querySelector('.we-np-slot.is-current .we-np-current');
     transEl = card.querySelector('.we-np-trans');
-    nextEl = card.querySelector('.we-np-next');
+    nextEl = card.querySelector('.we-np-slot.is-next .we-np-next');
+    ghostEl = card.querySelector('.we-np-slot.is-ghost');
     progressEl = card.querySelector('.we-np-progress');
     progressFill = progressEl.querySelector('i');
     elapsedEl = card.querySelector('.we-np-elapsed');
@@ -243,20 +248,100 @@
     el.classList.add('is-marquee');
   }
 
-  function setLine(el, text, token) {
+  function setInner(el, text) {
     if (!el) return;
-    text = String(text || '');
-    token = String(token || '');
     var inner = el.querySelector('.we-np-line-inner');
     if (!inner) return;
-    if (el.dataset.lineToken === token && inner.textContent === text) return;
+    var value = String(text == null ? '' : text);
+    if (inner.textContent !== value) inner.textContent = value;
+  }
 
-    el.dataset.lineToken = token;
-    el.classList.remove('is-marquee', 'is-line-in');
-    inner.textContent = text;
-    void el.offsetWidth;
-    if (text) el.classList.add('is-line-in');
-    refreshMarquee(el);
+  function lineText(el) {
+    var inner = el && el.querySelector('.we-np-line-inner');
+    return inner ? inner.textContent : '';
+  }
+
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  // 换行滚动：旧行上滑淡出，下一格那行升到当前格并放大到当前行字号；
+  // 只有「播放中顺次进入下一行」才滚，seek / 换歌 / 跳行直接落位。
+  var ROLL_MS = 460;
+  var rollTimer = 0;
+  var pendingLines = null;
+  var lastLines = { text: '', next: '', trans: '' };
+
+  function commitLines(text, next, trans) {
+    setInner(currentEl, text);
+    if (currentEl) currentEl.style.opacity = '';
+    if (nextEl) {
+      // 先关掉过渡再摘掉升格类，否则它会自己再滑回去一次
+      nextEl.style.transition = 'none';
+      nextEl.classList.remove('is-promoting');
+      setInner(nextEl, next);
+      nextEl.style.opacity = '0';
+      void nextEl.offsetWidth;
+      nextEl.style.transition = '';
+      nextEl.style.opacity = '';
+    }
+    if (transEl) {
+      setInner(transEl, trans);
+      transEl.hidden = !trans;
+      transEl.style.opacity = '';
+    }
+    if (ghostEl) {
+      ghostEl.classList.remove('is-on', 'is-leaving');
+      setInner(ghostEl, '');
+    }
+    pendingLines = null;
+    if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
+    refreshMarquee(currentEl);
+    paintKaraoke();
+  }
+
+  function finishRoll() {
+    if (!pendingLines) return;
+    var target = pendingLines;
+    pendingLines = null;
+    if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
+    commitLines(target.text, target.next, target.trans);
+  }
+
+  function applyLines(text, next, trans, animate) {
+    text = String(text || '');
+    next = String(next || '');
+    trans = String(trans || '');
+    if (text === lastLines.text && next === lastLines.next && trans === lastLines.trans) return;
+    lastLines = { text: text, next: next, trans: trans };
+
+    if (!animate || !text || !currentEl || !nextEl || prefersReducedMotion()) {
+      finishRoll();
+      commitLines(text, next, trans);
+      return;
+    }
+
+    finishRoll();
+
+    setInner(ghostEl, lineText(currentEl));
+    if (ghostEl) {
+      ghostEl.classList.remove('is-leaving');
+      ghostEl.classList.add('is-on');
+    }
+    currentEl.style.opacity = '0';
+
+    setInner(nextEl, text);
+    nextEl.classList.remove('is-promoting');
+    void nextEl.offsetWidth;
+    nextEl.classList.add('is-promoting');
+
+    if (transEl) transEl.style.opacity = '0.18';
+
+    pendingLines = { text: text, next: next, trans: trans };
+    window.requestAnimationFrame(function () {
+      if (ghostEl) ghostEl.classList.add('is-leaving');
+    });
+    rollTimer = window.setTimeout(finishRoll, ROLL_MS + 30);
   }
 
   function renderLyrics() {
@@ -264,9 +349,10 @@
     var current = '';
     var trans = '';
     var next = '';
-    var token = lyrics.key + '|' + lyrics.status;
+    var animate = false;
 
     if (lyrics.status === 'ready' && lyrics.lines.length) {
+      var previous = state.lyricIndex;
       var index = resolveLyricIndex(lyrics.lines, currentPosition(), false);
       var currentLine;
       var nextLine;
@@ -282,7 +368,7 @@
         ? String(currentLine.trans || currentLine.translation || '').trim()
         : '';
       next = nextLine ? nextLine.text : '';
-      token += '|' + index;
+      animate = previous >= 0 && index === previous + 1 && state.media.state === 'Playing';
     } else if (lyrics.status === 'loading') {
       current = '正在匹配歌词…';
       next = state.media.artist || state.media.album || '';
@@ -300,17 +386,34 @@
       next = state.media.artist || '';
     }
 
-    setLine(currentEl, current, token + '|current|' + current);
-    if (transEl) {
-      setLine(transEl, trans, token + '|trans|' + trans);
-      transEl.hidden = !trans;
-    }
-    setLine(nextEl, next, token + '|next|' + next);
+    applyLines(current, next, trans, animate);
     paintKaraoke();
   }
 
-  // 卡拉OK填充：按「当前行起点 → 下一行起点」算进度，写 --p 给 CSS 揭开
-  // 文本渐变。只画当前行，成本极低，所以可以跟着 rAF 每帧更新。
+  // 逐字进度：按音节边界算「已唱到第几个字」，音节内部按字符数线性插值。
+  // 没有真实逐字时间轴时返回 null —— 不拿整行时长去猜（参考 AF Media Bar 的策略）。
+  function wordProgress(line, position) {
+    var words = line && line.words;
+    if (!words || !words.length) return null;
+    var total = 0;
+    var i;
+    for (i = 0; i < words.length; i += 1) total += String(words[i].text || '').length;
+    if (total <= 0) return null;
+    if (position <= words[0].start) return 0;
+    if (position >= words[words.length - 1].end) return 1;
+
+    var sung = 0;
+    for (i = 0; i < words.length; i += 1) {
+      var word = words[i];
+      if (position >= word.end) { sung += String(word.text || '').length; continue; }
+      if (position > word.start) {
+        sung += String(word.text || '').length * (position - word.start) / Math.max(0.001, word.end - word.start);
+      }
+      break;
+    }
+    return clamp(sung / total, 0, 1);
+  }
+
   function paintKaraoke() {
     if (!currentEl) return;
     var lyrics = state.lyrics;
@@ -323,18 +426,23 @@
       currentEl.style.removeProperty('--p');
       return;
     }
-    var start = numberOr(lyrics.lines[index].time, 0);
-    var end = index + 1 < lyrics.lines.length
-      ? numberOr(lyrics.lines[index + 1].time, start + 4)
-      : start + 4;
-    var span = Math.max(0.2, end - start);
-    var p = clamp((currentPosition() - start) / span, 0, 1);
-    currentEl.style.setProperty('--p', p.toFixed(4));
+    var progress = wordProgress(lyrics.lines[index], currentPosition());
+    if (progress === null) {
+      // 只有行级时间轴：整行常亮，不做假擦亮
+      currentEl.style.setProperty('--p', '1');
+      return;
+    }
+    currentEl.style.setProperty('--p', progress.toFixed(4));
   }
 
   function karaokeTick() {
     state.karaokeRaf = 0;
     if (!card || card.hidden) return;
+    // 播放中用每帧位置比一次行号，换行滚动不会拖到下一次 1s 轮询才发生
+    if (state.lyrics.status === 'ready' && state.lyrics.lines.length &&
+        lyricIndex(state.lyrics.lines, currentPosition()) !== state.lyricIndex) {
+      renderLyrics();
+    }
     paintKaraoke();
     if (state.media.state === 'Playing') {
       state.karaokeRaf = window.requestAnimationFrame(karaokeTick);
@@ -540,10 +648,25 @@
 
   function normalizeMappedLines(rows) {
     var mapped = (Array.isArray(rows) ? rows : []).map(function (line) {
+      var words = [];
+      var rawWords = line && line.words;
+      if (Array.isArray(rawWords)) {
+        rawWords.forEach(function (word) {
+          var wStart = Array.isArray(word) ? word[0] : word && word.start;
+          var wEnd = Array.isArray(word) ? word[1] : word && word.end;
+          var wText = Array.isArray(word) ? word[2] : (word && word.text);
+          wStart = numberOr(wStart, NaN);
+          wEnd = numberOr(wEnd, NaN);
+          wText = String(wText == null ? '' : wText);
+          if (!isFinite(wStart) || !isFinite(wEnd) || wEnd <= wStart || !wText) return;
+          words.push({ start: wStart, end: wEnd, text: wText });
+        });
+      }
       return {
         time: Math.max(0, numberOr(line && (line.start != null ? line.start : line.time), 0)),
         text: String((line && (line.text || line.line)) || '').trim(),
-        trans: String((line && (line.trans || line.translation)) || '').trim()
+        trans: String((line && (line.trans || line.translation)) || '').trim(),
+        words: words.length ? words : null
       };
     }).filter(function (line) { return !!line.text; }).sort(function (a, b) {
       return a.time - b.time;
@@ -608,6 +731,9 @@
     state.lyrics.lines = [];
     state.lyrics.duration = 0;
     state.lyricIndex = -2;
+    lastLines = { text: '', next: '', trans: '' };
+    pendingLines = null;
+    if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
     render();
 
     var timer = window.setTimeout(function () {
