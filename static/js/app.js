@@ -215,6 +215,16 @@
     windowZ: 40,
   };
 
+  // 组件窗口的 z-index 天花板。拖动会把 z 一直往上加并写进配置，历史配置里可能
+  // 已经超过标题栏的 9999；一旦越过，Ctrl+K 搜索面板就会被卡片盖住且点不到。
+  // 标题栏固定 9999、结果面板 10000，这里必须留出安全距离。
+  const CARD_Z_MAX = 9000;
+
+  function clampCardZ(value) {
+    const n = Math.round(Number(value) || 0);
+    return Math.max(0, Math.min(n, CARD_Z_MAX));
+  }
+
   const desktopSearchState = {
     items: [],
     results: [],
@@ -4440,7 +4450,7 @@
       const w = widgets.find((item) => item.id === card.dataset.id);
       card.dataset.pinned = w?.pinned ? '1' : '0';
       card.dataset.topmost = w?.topmost ? '1' : '0';
-      card.style.zIndex = on && w?.topmost ? '30' : (on && w?.z ? String(w.z) : '');
+      card.style.zIndex = on && w?.topmost ? '30' : (on && w?.z ? String(clampCardZ(w.z)) : '');
     });
     if (!on) {
       cards.forEach((card) => {
@@ -4552,7 +4562,8 @@
     $$('.card').forEach((item) => {
       top = Math.max(top, Number(item.style.zIndex) || 0);
     });
-    state.windowZ = top + 1;
+    // 顶到天花板后不再上涨，保持在标题栏/搜索面板之下。
+    state.windowZ = Math.min(top + 1, CARD_Z_MAX);
     card.style.zIndex = String(state.windowZ);
     const w = freeWidget(card.dataset.id);
     if (w) w.z = state.windowZ;

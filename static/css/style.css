@@ -2836,8 +2836,10 @@ html[data-windows="on"] .card > .card-head {
 }
 html[data-windows="on"] .card .win-handle { z-index: 30 !important; }
 /* 插件返回的 HTML 不可见地盖住标题栏/缩放把手是拖不动的常见原因。
-   把插件 HTML 限制在自己的层叠上下文里，悬浮层仍可正常显示，但不能吃掉窗口手势。 */
-html[data-windows="on"] .card .plugin-html {
+   把插件 HTML 限制在自己的层叠上下文里，悬浮层仍可正常显示，但不能吃掉窗口手势。
+   不限定 data-windows：窄窗口/网格布局下同样不能让插件浮层跑到标题栏之上。 */
+.card > .card-body { isolation: isolate; }
+.card .plugin-html {
   position: relative;
   z-index: 0;
   isolation: isolate;
