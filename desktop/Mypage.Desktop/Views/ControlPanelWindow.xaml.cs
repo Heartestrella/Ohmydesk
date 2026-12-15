@@ -8,7 +8,7 @@ using Mypage.Desktop.Native;
 namespace Mypage.Desktop.Views;
 
 /// <summary>
-/// 内置设置窗口：不另起进程、不依赖 WinUI3，直接在宿主里再开一个 WebView2，
+/// 内置设置窗口：不另起进程，直接在宿主里再开一个 WebView2，
 /// 加载 static/index.html#edit，通过 mypageBridge 读写配置。
 ///
 /// 页面本身是壁纸覆盖层用的同一份前端，这里只把它裁成"只有设置面板"的样子：

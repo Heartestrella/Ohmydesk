@@ -22,7 +22,7 @@ dotnet build -c Release
 
 ## 设置窗口
 
-设置不再是独立 exe，也不再有 WinUI 3 工程：`Views/ControlPanelWindow` 是宿主进程内的一个 WPF 窗口，里面再放一个 WebView2，加载同一份 `static/index.html#edit`。
+设置不再是独立 exe：`Views/ControlPanelWindow` 是宿主进程内的一个 WPF 窗口，里面再放一个 WebView2，加载同一份 `static/index.html#edit`。
 
 - 页面、组件、插件、外观、关于这些页签全部复用前端既有实现；
 - 窗口注入一段 CSS，把右上角 440px 的设置浮层铺满整个窗口，并隐藏壁纸、关闭按钮和滚动工具；
