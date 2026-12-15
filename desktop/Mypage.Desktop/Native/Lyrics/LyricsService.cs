@@ -76,6 +76,23 @@ public static class LyricsService
         public string Text { get; init; } = "";
     }
 
+    /// <summary>
+    /// 音节时间的唯一处理：剥掉尾随空格。YRC/QRC 把换气写成「口 」这种
+    /// 「字 + 空格」的音节，空格也占时长；把它算进字符数会让这个字提前亮完。
+    /// 时长本身一律照抄来源 —— 拖音就是拖音，网易云客户端也是按原始时长
+    /// 线性推进的，擅自压缩只会和真人声错开。
+    /// </summary>
+    private static void NormalizeWordTiming(List<LyricWord> words)
+    {
+        for (var i = 0; i < words.Count; i += 1)
+        {
+            var word = words[i];
+            var visible = word.Text.TrimEnd();
+            if (visible.Length == 0 || visible.Length == word.Text.Length) continue;
+            words[i] = new LyricWord { Start = word.Start, End = word.End, Text = visible };
+        }
+    }
+
     public sealed record Request(string Title, string Artist, string Album, double Duration, string Providers);
 
     // ---- 文本归一化 / 匹配 ---------------------------------------------------
@@ -193,6 +210,17 @@ public static class LyricsService
         _ => 3,
     };
 
+    /// <summary>该候选的匹配分是否落在“与最佳候选相差 window 分以内”的同一档。</summary>
+    private static bool Within(int score, List<LyricHit> all, int window)
+    {
+        var best = 0;
+        foreach (var hit in all) if (hit.Score > best) best = hit.Score;
+        return best - score <= window;
+    }
+
+    private static bool HasWords(LyricHit hit) =>
+        hit.ParsedLines is { Count: > 0 } lines && lines.Any(line => line.Words.Count > 0);
+
     // ---- LRCLIB --------------------------------------------------------------
 
     private static async Task<List<LyricHit>> FetchLrclibAsync(Request req)
@@ -259,9 +287,8 @@ public static class LyricsService
             var trans = lyricDoc.RootElement.TryGetProperty("tlyric", out var tlrc) ? Str(tlrc, "lyric").Trim() : "";
             // yrc 是网易云的逐字文本；拿不到才退回行级 lrc。
             var yrc = lyricDoc.RootElement.TryGetProperty("yrc", out var yrcEl) ? Str(yrcEl, "lyric").Trim() : "";
-            var lines = yrc.Contains('(')
-                ? ParseTimedWords(yrc, trans, "", ParenSyllablePattern)
-                : ParseLrc(synced);
+            var lines = ParseTimedWords(yrc, trans, "", ParenSyllablePattern);
+            if (lines.Count == 0 || !lines.Any(l => l.Words.Count > 0)) lines = ParseLrc(synced);
             if (lines.Count == 0) continue;
             if (trans.Contains('[')) AttachTranslations(lines, trans);
             hits.Add(new LyricHit
@@ -666,9 +693,12 @@ public static class LyricsService
             var usable = new List<LyricWord>(words.Count);
             foreach (var word in words)
             {
-                if (word.End <= word.Start) continue;
-                usable.Add(word);
+                var wordStart = Math.Max(start, Math.Min(lineEnd, word.Start));
+                var wordEnd = Math.Max(start, Math.Min(lineEnd, word.End));
+                if (wordEnd <= wordStart) continue;
+                usable.Add(new LyricWord { Start = wordStart, End = wordEnd, Text = word.Text });
             }
+            NormalizeWordTiming(usable);
 
             lines.Add(new LyricLine
             {
@@ -744,6 +774,7 @@ public static class LyricsService
                 if (wordEnd <= wordStart) continue;
                 usable.Add(new LyricWord { Start = wordStart, End = wordEnd, Text = word.Text });
             }
+            NormalizeWordTiming(usable);
 
             lines.Add(new LyricLine
             {
@@ -856,6 +887,9 @@ public static class LyricsService
             .Where(h => h.Score >= 65 &&
                         ((h.ParsedLines?.Count ?? 0) > 0 || h.SyncedLyrics.Length > 0))
             .OrderByDescending(h => h.Score)
+            // 匹配分接近时优先真正带逐字时间轴的来源：行级来源只能整行常亮，
+            // 有音节的来源才能跟着人声推进。差距超过 5 分仍尊重匹配质量。
+            .ThenByDescending(h => Within(h.Score, all, 5) && HasWords(h))
             .ThenBy(h => SourceRank(h.Source))
             .ThenBy(h => h.Duration > 0 && req.Duration > 0 ? Math.Abs(h.Duration - req.Duration) : 0)
             .FirstOrDefault();

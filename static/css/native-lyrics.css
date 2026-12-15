@@ -234,7 +234,8 @@
   --we-np-dim: color-mix(in srgb, var(--color-foreground) 30%, transparent);
 }
 
-/* 卡拉OK：当前行按 --p 从左到右由暗转亮，边缘 10px 渐变让推进不硬切 */
+/* 卡拉OK：当前行按 --p 从左到右由暗转亮。渐变边缘固定 6px，
+   不用 em —— em 会随字号放大，环境歌词（30px）下会糊掉半个字。 */
 .we-np-current .we-np-line-inner {
   /* 关键：渐变宽度必须等于文字宽度，否则按整列宽算会让句子提前唱完 */
   width: fit-content;
@@ -242,7 +243,7 @@
   background-image: linear-gradient(
     90deg,
     var(--we-np-fill) 0,
-    var(--we-np-fill) calc(var(--p, 1) * 100% - 0.28em),
+    var(--we-np-fill) calc(var(--p, 1) * 100% - 6px),
     var(--we-np-dim) calc(var(--p, 1) * 100%),
     var(--we-np-dim) 100%
   );

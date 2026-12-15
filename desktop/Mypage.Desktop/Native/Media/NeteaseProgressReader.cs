@@ -114,6 +114,7 @@ internal sealed class NeteaseProgressReader : IDisposable
 
         double position;
         double duration;
+        double ageSeconds;
         lock (_gate)
         {
             if (_updatedUtc == DateTime.MinValue ||
@@ -121,10 +122,20 @@ internal sealed class NeteaseProgressReader : IDisposable
                 return;
             position = _position;
             duration = _duration;
+            ageSeconds = (DateTime.UtcNow - _updatedUtc).TotalSeconds;
         }
 
         if (double.IsNaN(duration) || double.IsInfinity(duration) || duration <= 0) return;
         if (double.IsNaN(position) || double.IsInfinity(position)) return;
+        // 内存里的位置是采样瞬间的值，读取线程 250ms 一轮、页面 1s 一轮，
+        // 直接搬运会让歌词整体落后最多一秒。按采样到现在的时间补上播放量，
+        // 和 SMTC 那条 LastUpdatedTime 补偿保持一致。播放状态以 SMTC 为准
+        // （内存里的 state 编码没有可靠依据，不作判断）；多会话时顶层不一定
+        // 是网易云，所以也看网易云会话自己的状态。
+        var playing = string.Equals(status.State, "Playing", StringComparison.OrdinalIgnoreCase) ||
+            (status.Sessions?.Any(s => IsNeteaseApp(s.App) &&
+                string.Equals(s.State, "Playing", StringComparison.OrdinalIgnoreCase)) == true);
+        if (playing && ageSeconds > 0 && ageSeconds < 2) position += ageSeconds;
         position = Math.Clamp(position, 0, duration);
 
         if (IsNeteaseApp(status.Source))

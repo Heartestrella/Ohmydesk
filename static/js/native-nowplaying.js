@@ -390,14 +390,26 @@
     paintKaraoke();
   }
 
-  // 逐字进度：按音节边界算「已唱到第几个字」，音节内部按字符数线性插值。
-  // 没有真实逐字时间轴时返回 null —— 不拿整行时长去猜（参考 AF Media Bar 的策略）。
+  // 音节的视觉宽度：中文一个字占一个字宽，拉丁字母算半个。
+  // 用它而不是 text.length 做权重，英文歌才不会「一个长单词顶掉半行」。
+  function visualWidth(text) {
+    var value = String(text || '');
+    var width = 0;
+    for (var i = 0; i < value.length; i += 1) {
+      width += value.charCodeAt(i) < 0x2e80 ? 0.5 : 1;
+    }
+    return width;
+  }
+
+  // 逐字进度：完全按来源给的音节时间轴推进，音节内部按视觉宽度线性插值。
+  // 不做任何时长压缩/猜测 —— 网易云客户端就是这么画的，改了只会和人声错开。
+  // 没有真实逐字时间轴时返回 null（整行常亮，不拿整行时长去猜）。
   function wordProgress(line, position) {
     var words = line && line.words;
     if (!words || !words.length) return null;
     var total = 0;
     var i;
-    for (i = 0; i < words.length; i += 1) total += String(words[i].text || '').length;
+    for (i = 0; i < words.length; i += 1) total += visualWidth(words[i].text);
     if (total <= 0) return null;
     if (position <= words[0].start) return 0;
     if (position >= words[words.length - 1].end) return 1;
@@ -405,9 +417,10 @@
     var sung = 0;
     for (i = 0; i < words.length; i += 1) {
       var word = words[i];
-      if (position >= word.end) { sung += String(word.text || '').length; continue; }
+      var width = visualWidth(word.text);
+      if (position >= word.end) { sung += width; continue; }
       if (position > word.start) {
-        sung += String(word.text || '').length * (position - word.start) / Math.max(0.001, word.end - word.start);
+        sung += width * (position - word.start) / Math.max(0.001, word.end - word.start);
       }
       break;
     }
@@ -823,6 +836,13 @@
       canSeek: Boolean(data.canSeek),
       thumbnail: String(data.thumbnail || '')
     };
+    // 上报的 position 是服务端「生成快照那一刻」的值，ageMs 是那一刻到
+    // 本次响应的间隔（缓存最长 2.5s）。不补这段，锚点就系统性落后一个
+    // 轮询周期，逐字擦亮整体比人声慢。本机回环网络延迟可忽略。
+    if (next.state === 'Playing') {
+      var ageSec = numberOr(data.ageMs, 0) / 1000;
+      if (ageSec > 0 && ageSec < 2.5) next.position += ageSec;
+    }
     // 曲目标识不把 album 算进去：网易云的 SMTC 在多个会话/刷新阶段
     // 会交替给出空专辑和非空专辑，带上 album 会让同一首歌被误判为换歌，
     // 歌词和时间轴也跟着反复重置。
@@ -831,20 +851,18 @@
     var predicted = currentPosition();
     var seeking = performance.now() < state.seekGuardUntil;
 
-    // 某些播放器（典型是网易云）的 SMTC timeline 一两秒才刷新一次，
-    // 每次轮询拿到的新位置可能比当前预测位置还小；直接覆盖会让进度
-    // 在 3s→2s→3s 之间反复跳。更糟的是 QQ/网易云有时一直返回 0，
-    // 旧代码只保护 5 秒内的回退，超过 5 秒进度就被拉回 0，歌词会前进
-    // 几行再跳回开头。播放中同曲一律保持单调递增，真正的用户拖动进度
-    // 由 seekGuard 放行；外部拖动回退则等下一次换歌重新同步。
+    // 播放位置：以 SMTC 上报为准，只做抖动过滤。旧逻辑「上报比预测小就丢掉、
+    // 领先不到 0.4s 也丢掉」等于只准时钟往前跑，而 SMTC 的 timeline 普遍比
+    // 真实播放慢，于是外推一路超前，歌词整体提前。这里改成：小偏差（<0.25s）
+    // 视为抖动、沿用预测；超过就直接采用上报值重新锚定，让时钟贴着播放器。
     if (next.state === 'Playing' && previous.state === 'Playing' && nextKey === state.trackKey) {
+      var delta = next.position - predicted;
       if (seeking) {
-        if (Math.abs(next.position - predicted) > 0.5) next.position = predicted;
-      } else if (next.position < predicted - 0.5) {
+        if (Math.abs(delta) > 0.5) next.position = predicted;
+      } else if (delta < -2.0) {
+        // 明显回退：播放器重置 timeline 或换歌，忽略这次上报
         next.position = predicted;
-      } else if (next.position - predicted < 0.4) {
-        // 领先不到 0.4s：视为同一时刻，沿用预测位置。statusAt 仍刷新到
-        // 当前时刻，所以外推时钟不会停住，只是不跟随这次上报的细微偏差。
+      } else if (Math.abs(delta) < 0.25) {
         next.position = predicted;
       }
     }

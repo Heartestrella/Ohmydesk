@@ -7559,6 +7559,15 @@
     return target + (audio && !audio.paused ? age : 0);
   }
 
+  // 音节视觉宽度：中文一个字占一个字宽，拉丁字母算半个，避免英文长单词
+  // 在进度里占掉半行。
+  function lyricVisualWidth(text) {
+    const value = String(text || '');
+    let width = 0;
+    for (let i = 0; i < value.length; i += 1) width += value.charCodeAt(i) < 0x2e80 ? 0.5 : 1;
+    return width;
+  }
+
   // 逐字进度：只在有真实音节时间轴时返回 0~1，否则 null（整行常亮，不猜）
   function lyricWordProgress(words, position, fallbackStart) {
     if (!Array.isArray(words) || !words.length) return null;
@@ -7568,17 +7577,18 @@
       const end = Array.isArray(w) ? Number(w[1]) : Number(w && w.end);
       const text = String(Array.isArray(w) ? w[2] : (w && w.text) || '');
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !text) continue;
-      norm.push({ start, end, text });
+      norm.push({ start, end, text, width: lyricVisualWidth(text) });
     }
     if (!norm.length) return null;
-    const total = norm.reduce((sum, w) => sum + w.text.length, 0);
+    const total = norm.reduce((sum, w) => sum + w.width, 0);
     if (total <= 0) return null;
     if (position <= norm[0].start) return 0;
     if (position >= norm[norm.length - 1].end) return 1;
     let sung = 0;
     for (const w of norm) {
-      if (position >= w.end) { sung += w.text.length; continue; }
-      if (position > w.start) sung += w.text.length * (position - w.start) / Math.max(0.001, w.end - w.start);
+      if (position >= w.end) { sung += w.width; continue; }
+      if (position > w.start) sung += w.width * (position - w.start) / Math.max(0.001, w.end - w.start);
+      // 落在音节之间的空档（拖音/换气）：停在上一个字唱完的位置，不往前猜
       break;
     }
     return Math.min(1, Math.max(0, sung / total));
