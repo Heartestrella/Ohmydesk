@@ -1,0 +1,519 @@
+/* =========================================================
+   独立设置窗口（WinUI3 布局复刻）
+   仅在 .editor.settings-shell 下生效：
+   顶栏（品牌 / 搜索 / 宿主状态 / 保存）+ 分类导航 + 高密度设置行。
+   壁纸覆盖层里的设置浮窗不受影响。
+   ========================================================= */
+
+.editor.settings-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-popover, var(--color-background));
+  color: var(--color-foreground);
+}
+
+/* ---- 顶栏 ---- */
+.settings-shell .editor-head {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+}
+.settings-shell .settings-dots,
+.settings-shell .editor-title,
+.settings-shell .editor-scroll-tools,
+.settings-shell #editorClose,
+.settings-shell .editor-foot { display: none !important; }
+
+.sw-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  user-select: none;
+}
+.sw-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--color-brand);
+  color: var(--color-primary-foreground, #fff);
+}
+.sw-logo .ui-icon { width: 12px; height: 12px; }
+
+.sw-top-cluster {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sw-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 280px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background: color-mix(in srgb, var(--color-input) 70%, transparent);
+  color: var(--color-foreground-subtlest);
+  transition: border-color 120ms ease;
+}
+.sw-search:focus-within { border-color: var(--color-brand); }
+.sw-search .ui-icon { width: 13px; height: 13px; flex: none; }
+.sw-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-foreground);
+  font-size: 12px;
+}
+.sw-search input::placeholder { color: var(--color-foreground-subtlest); }
+
+.sw-host {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+  white-space: nowrap;
+}
+.sw-host-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-foreground-subtlest);
+  transition: background 200ms ease;
+}
+.sw-host-dot.ok { background: #3fb950; }
+.sw-host-dot.err { background: #f85149; }
+
+.settings-shell .sw-save {
+  width: auto;
+  padding: 6px 14px;
+  border-radius: var(--radius-md, 6px);
+  border: 1px solid var(--color-border);
+  background: var(--color-input);
+  color: var(--color-foreground-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.settings-shell .sw-save.dirty {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+.settings-shell .sw-save.saved {
+  border-color: rgba(63, 185, 80, .45);
+  color: #3fb950;
+}
+.settings-shell .sw-save:disabled { opacity: .7; cursor: default; }
+
+/* ---- 分类导航 ---- */
+.settings-shell .tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 6px 14px 0;
+  background: transparent;
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.settings-shell .tabs::-webkit-scrollbar { display: none; }
+.settings-shell .tab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.settings-shell .tab .ui-icon { width: 13px; height: 13px; opacity: .8; }
+.settings-shell .tab:hover { color: var(--color-foreground); }
+.settings-shell .tab.active { color: var(--color-foreground); font-weight: 600; }
+.settings-shell .tab-indicator {
+  top: auto;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-brand);
+  box-shadow: none;
+}
+
+/* ---- 内容区：居中窄列 + 高密度行 ---- */
+.settings-shell .editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 24px 28px;
+}
+.settings-shell .tab-pane {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  gap: 0;
+}
+.settings-shell .pane-tip {
+  margin: 10px 2px 2px;
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+}
+
+.sw-header {
+  margin: 16px 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-foreground-subtle);
+}
+.sw-muted {
+  margin: 6px 2px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--color-foreground-subtlest);
+}
+
+/* 行：图标 + 标题/简述 + 右侧控件 */
+.settings-shell .sw-row,
+.settings-shell .sw-field {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 46px;
+  padding: 7px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 62%, transparent);
+}
+.settings-shell .sw-row:hover,
+.settings-shell .sw-field:hover {
+  background: color-mix(in srgb, var(--color-foreground) 3%, transparent);
+}
+.sw-ico {
+  display: grid;
+  place-items: center;
+  opacity: .72;
+  color: var(--color-foreground-subtle);
+}
+.sw-ico .ui-icon { width: 15px; height: 15px; }
+.sw-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sw-title {
+  font-size: 13px;
+  color: var(--color-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sw-desc {
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sw-ctrl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 既有 .field 改造成行（块级行除外） */
+.settings-shell .sw-field[hidden] { display: none; }
+.settings-shell .sw-field:not(.sw-block) > .sw-ico { grid-column: 1; }
+.settings-shell .sw-field:not(.sw-block) > span {
+  grid-column: 2;
+  font-size: 13px;
+  color: var(--color-foreground);
+  min-width: 0;
+}
+.settings-shell .sw-field > span .hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 注意：新版 Chromium 里 justify-self 对块级子元素也生效，
+   这条只能作用于真正的网格行，否则块级行里的内容会被缩到右侧。 */
+.settings-shell .sw-field:not(.sw-block) > :not(.sw-ico):not(span) { grid-column: 3; justify-self: end; }
+.settings-shell .sw-field input[type="text"],
+.settings-shell .sw-field select {
+  width: 220px;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.settings-shell .sw-field select { width: 150px; }
+
+/* 滑杆行：滑杆 + 右侧数值 */
+.sw-range { display: flex; align-items: center; gap: 10px; }
+.settings-shell .sw-range input[type="range"] { width: 170px; margin: 0; }
+.sw-range > em {
+  width: 52px;
+  text-align: right;
+  font-style: normal;
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+  color: var(--color-foreground);
+}
+
+/* 开关行：checkbox 画成拨动开关 */
+.settings-shell .sw-field.switch-field input[type="checkbox"],
+.settings-shell input.sw-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 40px;
+  height: 20px;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-hover, var(--color-border));
+  background: color-mix(in srgb, var(--color-foreground) 14%, transparent);
+  position: relative;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.settings-shell .sw-field.switch-field input[type="checkbox"]::after,
+.settings-shell input.sw-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-foreground-subtle);
+  transition: transform 150ms ease, background 150ms ease;
+}
+.settings-shell .sw-field.switch-field input[type="checkbox"]:checked,
+.settings-shell input.sw-toggle:checked {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+}
+.settings-shell .sw-field.switch-field input[type="checkbox"]:checked::after,
+.settings-shell input.sw-toggle:checked::after {
+  transform: translateX(20px);
+  background: var(--color-primary-foreground, #fff);
+}
+.settings-shell input.sw-toggle:disabled { opacity: .45; cursor: default; }
+
+/* 新行里的紧凑控件 */
+.settings-shell .sw-select,
+.settings-shell .sw-input {
+  font-size: 12px;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  outline: none;
+  min-width: 0;
+}
+.settings-shell .sw-select { width: 150px; }
+.settings-shell .sw-input { width: 220px; }
+.settings-shell .sw-select:focus,
+.settings-shell .sw-input:focus { border-color: var(--color-brand); }
+.settings-shell .sw-select option { background: var(--color-menu); color: var(--color-foreground); }
+.settings-shell .sw-input:disabled,
+.settings-shell .sw-select:disabled { opacity: .5; }
+
+.settings-shell .sw-btn {
+  font-size: 12px;
+  padding: 5px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.settings-shell .sw-btn:hover { border-color: var(--color-border-hover, var(--color-brand)); }
+.settings-shell .sw-btn.accent {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+.settings-shell .sw-btn.accent:hover { opacity: .88; }
+.settings-shell .sw-btn.danger { color: #f85149; }
+.settings-shell .sw-icon-btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-md, 6px);
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  cursor: pointer;
+}
+.settings-shell .sw-icon-btn:hover {
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  color: var(--color-foreground);
+}
+.settings-shell .sw-icon-btn .ui-icon { width: 13px; height: 13px; }
+
+/* 块级行：皮肤网格 / 自定义 CSS / JSON 预览 */
+.settings-shell .sw-block {
+  display: block;
+  padding: 10px 2px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 62%, transparent);
+}
+.settings-shell .sw-block > .sw-ico {
+  display: inline-grid;
+  width: 18px;
+  margin-right: 10px;
+  vertical-align: -2px;
+}
+.settings-shell .sw-block > span:not(.sw-ico) {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 13px;
+  color: var(--color-foreground);
+}
+.settings-shell .sw-block > span:not(.sw-ico) .hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+}
+.settings-shell .sw-block .skin-grid { margin-top: 10px; }
+.settings-shell .skin-field { grid-template-columns: none; }
+
+.settings-shell .font-preview { margin: 10px 0 0; }
+.settings-shell .font-actions { margin: 8px 0 4px; justify-content: flex-start; }
+
+.settings-shell .css-block {
+  margin: 0;
+  padding: 10px 2px 12px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 62%, transparent);
+  border-radius: 0;
+  background: transparent;
+}
+.settings-shell .css-block .css-head {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-foreground);
+}
+.settings-shell .css-block textarea { margin-top: 8px; }
+.settings-shell .css-hint { font-size: 11px; color: var(--color-foreground-subtlest); }
+
+/* 搜索引擎列表 */
+.sw-engine-row {
+  display: grid;
+  grid-template-columns: 110px 90px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 62%, transparent);
+}
+.sw-engine-row .sw-input { width: 100%; }
+.sw-engine-add { margin: 10px 2px 0; }
+
+/* 配置 JSON 展开 */
+.settings-shell .sw-json-block { display: block; }
+.settings-shell .sw-json-block > span {
+  display: block;
+  font-size: 13px;
+  color: var(--color-foreground);
+}
+.settings-shell .sw-json-block > span .hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-style: normal;
+  color: var(--color-foreground-subtlest);
+}
+.settings-shell .sw-json-block .sw-json { margin-top: 8px; }
+.sw-json { width: 100%; }
+.sw-json summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--color-foreground-subtle);
+  user-select: none;
+}
+.sw-json textarea {
+  width: 100%;
+  height: 260px;
+  margin-top: 8px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  padding: 8px;
+  resize: vertical;
+}
+.sw-path {
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sw-version { font-size: 12px; color: var(--color-foreground-subtle); font-family: var(--font-mono, monospace); }
+
+/* 关于信息网格沿用原样式，仅收紧密度 */
+.settings-shell .about-grid { margin-top: 6px; }
+
+/* ---- 底部消息条 ---- */
+.sw-infobar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md, 6px);
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-foreground);
+}
+.sw-infobar[hidden] { display: none; }
+.sw-infobar.ok { border-color: rgba(63, 185, 80, .4); background: rgba(63, 185, 80, .1); }
+.sw-infobar.err { border-color: rgba(248, 81, 73, .4); background: rgba(248, 81, 73, .1); }
+.sw-infobar.warn { border-color: rgba(210, 153, 34, .45); background: rgba(210, 153, 34, .1); }
+.sw-infobar-close {
+  border: 0;
+  background: transparent;
+  color: var(--color-foreground-subtle);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+}
+.sw-infobar-close .ui-icon { width: 12px; height: 12px; }
+
+/* 搜索结果页 */
+.sw-search-empty { margin: 14px 2px; font-size: 12px; color: var(--color-foreground-subtlest); }
+
+/* 页面 / 组件 / 插件页沿用原列表样式，仅补一个标题间距 */
+.settings-shell [data-pane="pages"] .btn.block,
+.settings-shell [data-pane="widgets"] .btn.block { margin-top: 10px; }
+.settings-shell [data-pane="pages"] .css-block { margin-top: 12px; }

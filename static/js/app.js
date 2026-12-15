@@ -3055,6 +3055,7 @@
       bindExternalLinkGuard();
       startIdleFade();
       updateGridCols();
+      if (window.__MYPAGE_NATIVE__?.settingsWindow) setupSettingsWindow();
       if (location.hash === '#edit') openEditor();
       if (location.hash === '#style') {
         openEditor();
@@ -4039,8 +4040,9 @@
   function renderAbout() {
     const wrap = $('#aboutGrid');
     if (!wrap) return;
-    // 设置没打开 或当前不在“关于”页时不必每 2 秒重建一遍 DOM 
-    if (!state.editing || $('.tab.active')?.dataset.tab !== 'about') return;
+    // 设置没打开 或当前不在“关于”页时不必每 2 秒重建一遍 DOM
+    const activeTab = $('.tab.active')?.dataset.tab;
+    if (!state.editing || (activeTab !== 'about' && activeTab !== 'advanced')) return;
     const h = state.wallpaperHost || null;
     const m = h?.media || {};
     const native = Boolean(window.__MYPAGE_NATIVE__?.standalone);
@@ -8089,6 +8091,12 @@
     if (name === 'pages') renderPageEditor();
     if (name === 'background') syncBackgroundFields();
     if (name === 'about') renderAbout();
+    if (state.swReady) {
+      if (name === 'general') { swRefreshHost(); swLoadLayer(); }
+      if (name === 'lyrics') syncSwLyrics();
+      if (name === 'search') renderSwSearch();
+      if (name === 'advanced') { swLoadConfigPath(); swRefreshJsonPreview(); renderAbout(); }
+    }
     if (state.editing) setNavActive(name);
     requestAnimationFrame(syncTabIndicators);
   }
@@ -9871,6 +9879,7 @@
   }
 
   async function saveAll() {
+    swSetSaveState('saving');
     await saveConfig();
     await saveCss();
     // 设置跑在独立窗口里，壁纸层不会自己重读配置；显式保存后重建一次覆盖层。
@@ -9879,6 +9888,7 @@
         await fetch('/desktop/reload', { method: 'POST' });
       } catch (_) { /* 覆盖层可能正在重建，失败不影响配置已落盘 */ }
     }
+    swSetSaveState('saved');
   }
 
   // =========================================================
@@ -11001,6 +11011,695 @@
       return;
     }
     window.location.href = target;
+  }
+
+  // =========================================================
+  // 独立设置窗口：WinUI3 式布局
+  // 顶栏（品牌 + 搜索 + 宿主状态 + 保存）/ 分类导航 / 高密度设置行。
+  // 只在 settingsWindow 模式启用；壁纸覆盖层的设置浮窗保持原样。
+  // =========================================================
+  const SW_NAV = [
+    { key: 'general', label: '常规', icon: 'settings' },
+    { key: 'style', label: '外观', icon: 'theme' },
+    { key: 'pages', label: '页面', icon: 'menu' },
+    { key: 'widgets', label: '组件', icon: 'grid' },
+    { key: 'plugins', label: '插件', icon: 'code' },
+    { key: 'lyrics', label: '歌词', icon: 'music' },
+    { key: 'search', label: '搜索', icon: 'search' },
+    { key: 'advanced', label: '高级', icon: 'storage' },
+  ];
+
+  // 既有 .field 控件 id → 行图标
+  const SW_FIELD_ICONS = {
+    cfgTitle: 'edit', cfgSubtitle: 'edit', cfgTheme: 'theme', cfgFont: 'quote',
+    cfgFontCustom: 'quote', cfgFontSize: 'edit', cfgAccent: 'circle', cfgMotion: 'zap',
+    cfgColumns: 'grid', cfgFreeLayout: 'grip', cfgIdleFade: 'clock', cfgIdleSeconds: 'timer',
+    cfgLyricsIndependent: 'music', cfgLyricsAmbient: 'moon', cfgLyricsAmbientSeconds: 'timer',
+    cfgTaskbarInset: 'menu', cfgUiOpacity: 'sun', cfgRailCollapsed: 'menu',
+  };
+
+  function swHeader(text) {
+    const el = document.createElement('div');
+    el.className = 'sw-header';
+    el.textContent = text;
+    return el;
+  }
+
+  function swMuted(text) {
+    const el = document.createElement('p');
+    el.className = 'sw-muted';
+    el.textContent = text;
+    return el;
+  }
+
+  function swRow({ icon: ico = 'circle', title, desc = '', ctrl = null, keywords = '' }) {
+    const row = document.createElement('div');
+    row.className = 'sw-row';
+    row.dataset.swTitle = title;
+    row.dataset.swKeywords = `${title} ${desc} ${keywords}`.toLowerCase();
+    row.innerHTML = `<span class="sw-ico">${icon(ico)}</span>`
+      + `<div class="sw-text"><span class="sw-title">${esc(title)}</span>`
+      + (desc ? `<span class="sw-desc">${esc(desc)}</span>` : '') + '</div>';
+    const wrap = document.createElement('div');
+    wrap.className = 'sw-ctrl';
+    if (ctrl) (Array.isArray(ctrl) ? ctrl : [ctrl]).forEach((node) => wrap.appendChild(node));
+    row.appendChild(wrap);
+    return row;
+  }
+
+  function swToggle(checked, changed) {
+    const el = document.createElement('input');
+    el.type = 'checkbox';
+    el.className = 'sw-toggle';
+    el.checked = Boolean(checked);
+    el.addEventListener('change', () => changed(el.checked));
+    return el;
+  }
+
+  function swSelect(options, selected, changed, width = 150) {
+    const el = document.createElement('select');
+    el.className = 'sw-select';
+    el.style.width = `${width}px`;
+    options.forEach(([value, label]) => {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      el.appendChild(opt);
+    });
+    el.value = selected;
+    el.addEventListener('change', () => changed(el.value));
+    return el;
+  }
+
+  function swText(value, placeholder, changed, width = 220) {
+    const el = document.createElement('input');
+    el.type = 'text';
+    el.className = 'sw-input';
+    el.style.width = `${width}px`;
+    el.value = value || '';
+    el.placeholder = placeholder || '';
+    el.spellcheck = false;
+    el.addEventListener('input', () => changed(el.value));
+    return el;
+  }
+
+  function swButton(label, click, kind = '') {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `sw-btn${kind ? ` ${kind}` : ''}`;
+    el.textContent = label;
+    el.addEventListener('click', click);
+    return el;
+  }
+
+  function swIconButton(ico, title, click) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'sw-icon-btn';
+    el.title = title;
+    el.setAttribute('aria-label', title);
+    el.innerHTML = icon(ico);
+    el.addEventListener('click', click);
+    return el;
+  }
+
+  let swInfoTimer = null;
+  function swNotify(text, kind = 'ok') {
+    const bar = $('#swInfobar');
+    if (!bar) { toast(text, kind === 'err' ? 'err' : undefined); return; }
+    bar.className = `sw-infobar ${kind}`;
+    $('.sw-infobar-text', bar).textContent = text;
+    bar.hidden = false;
+    clearTimeout(swInfoTimer);
+    swInfoTimer = setTimeout(() => { bar.hidden = true; }, 4200);
+  }
+
+  async function swHostJson(path, method = 'GET', body = null) {
+    const opts = { method, cache: 'no-store', headers: {} };
+    if (body != null) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function swRefreshHost() {
+    const dot = $('#swHostDot');
+    if (!dot) return;
+    const text = $('#swHostText');
+    const rowText = $('#swHostStatus');
+    try {
+      const data = await swHostJson('/health');
+      dot.className = 'sw-host-dot ok';
+      const label = `已连接 · v${data.version || '?'}`;
+      if (text) text.textContent = label;
+      if (rowText) rowText.textContent = label;
+    } catch (_) {
+      dot.className = 'sw-host-dot err';
+      if (text) text.textContent = '未连接';
+      if (rowText) rowText.textContent = '未连接';
+    }
+  }
+
+  async function swLoadLayer() {
+    const sel = $('#swLayerSelect');
+    if (!sel || state.swLayerLoading) return;
+    state.swLayerLoading = true;
+    try {
+      const status = await swHostJson('/desktop/status');
+      if (status.layer) sel.value = status.layer;
+    } catch (_) { /* 宿主未就绪时保持默认 */ }
+    state.swLayerLoading = false;
+  }
+
+  async function swLoadConfigPath() {
+    const el = $('#swConfigPath');
+    if (!el) return;
+    try {
+      const data = await swHostJson('/config');
+      el.textContent = data.root ? `${data.root}\\${data.main || 'main.json'}` : (data.main || 'main.json');
+      el.title = el.textContent;
+    } catch (_) { el.textContent = 'main.json'; }
+  }
+
+  function swSetSaveState(mode) {
+    const btn = $('#saveAllBtn');
+    if (!btn || !state.swReady) return;
+    clearTimeout(state.swSaveTimer);
+    btn.classList.remove('dirty', 'saved');
+    btn.disabled = false;
+    if (mode === 'dirty') { btn.classList.add('dirty'); btn.textContent = '保存设置'; }
+    else if (mode === 'saving') { btn.disabled = true; btn.textContent = '保存中…'; }
+    else if (mode === 'saved') {
+      btn.classList.add('saved');
+      btn.textContent = '已保存';
+      state.swSaveTimer = setTimeout(() => swSetSaveState('idle'), 2200);
+    } else { btn.textContent = '保存设置'; }
+  }
+
+  function swLyricsCfg() {
+    const c = state.config;
+    if (!c.lyrics || typeof c.lyrics !== 'object') c.lyrics = {};
+    const l = c.lyrics;
+    if (!l.mediaSource || typeof l.mediaSource !== 'object') l.mediaSource = { mode: 'auto', apps: [], only: false };
+    if (!Array.isArray(l.mediaSource.apps)) l.mediaSource.apps = [];
+    return l;
+  }
+
+  function syncSwLyrics() {
+    if (!state.swReady || !state.config) return;
+    const l = swLyricsCfg();
+    const bilingual = $('#swLyricsBilingual');
+    if (bilingual) bilingual.checked = l.bilingual !== false;
+    const mode = $('#swMediaMode');
+    if (mode) mode.value = ['auto', 'playing', 'keyword'].includes(l.mediaSource.mode) ? l.mediaSource.mode : 'auto';
+    const apps = $('#swMediaApps');
+    if (apps && document.activeElement !== apps) apps.value = (l.mediaSource.apps || []).join(', ');
+    const only = $('#swMediaOnly');
+    if (only) only.checked = Boolean(l.mediaSource.only);
+    const keyword = mode && mode.value === 'keyword';
+    if (apps) apps.disabled = !keyword;
+    if (only) only.disabled = !keyword;
+  }
+
+  function renderSwSearch() {
+    if (!state.swReady || !state.config) return;
+    const pane = $('[data-pane="search"]');
+    if (!pane) return;
+    const search = state.config.search = state.config.search || {};
+    const engines = search.engines = Array.isArray(search.engines) ? search.engines : [];
+    const commit = () => { persistSoon(); buildSearchEngines(); };
+
+    const defaultWrap = $('#swDefaultEngine');
+    if (defaultWrap) {
+      defaultWrap.replaceChildren();
+      const options = engines.map((e) => [e.key, e.name || e.key]).filter(([k]) => k);
+      defaultWrap.appendChild(swSelect(options.length ? options : [['bing', '必应']],
+        search.engine || 'bing', (v) => { search.engine = v; commit(); }, 150));
+    }
+
+    const list = $('#swEngineList');
+    if (!list) return;
+    const rebuild = () => {
+      list.replaceChildren();
+      if (!engines.length) { list.appendChild(swMuted('没有引擎 点下方 添加引擎')); return; }
+      engines.forEach((engine) => {
+        const row = document.createElement('div');
+        row.className = 'sw-engine-row';
+        row.appendChild(swText(engine.name, '名称', (v) => { engine.name = v.trim(); commit(); }, 110));
+        row.appendChild(swText(engine.key, 'key', (v) => { engine.key = v.trim(); commit(); }, 90));
+        row.appendChild(swText(engine.url, 'https://…{q}', (v) => { engine.url = v.trim(); commit(); }));
+        row.appendChild(swIconButton('trash', '删除引擎', () => {
+          engines.splice(engines.indexOf(engine), 1);
+          commit();
+          rebuild();
+        }));
+        list.appendChild(row);
+      });
+    };
+    rebuild();
+    const add = $('#swEngineAdd');
+    if (add && !add.dataset.swBound) {
+      add.dataset.swBound = '1';
+      add.addEventListener('click', () => {
+        engines.push({ name: '新引擎', key: `engine-${engines.length + 1}`, url: 'https://example.com/search?q={q}' });
+        commit();
+        rebuild();
+      });
+    }
+  }
+
+  function swRefreshJsonPreview() {
+    const box = $('#swJsonText');
+    const details = $('#swJsonDetails');
+    if (box && details && details.open) {
+      try { box.value = JSON.stringify(state.config, null, 2); } catch (_) { /* ignore */ }
+    }
+  }
+
+  // ---- 搜索：跨分区过滤设置行 ----
+  function swBuildSearchCatalog() {
+    const entries = [];
+    const body = $('#editor .editor-body');
+    $$('.tab-pane', body).forEach((pane) => {
+      const key = pane.dataset.pane;
+      if (['pages', 'widgets', 'plugins', 'swsearch'].includes(key)) return;
+      $$('.sw-field, .sw-row', pane).forEach((el) => {
+        let title = el.dataset.swTitle || '';
+        let keywords = el.dataset.swKeywords || '';
+        if (!title) {
+          const span = el.querySelector(':scope > span:not(.sw-ico)');
+          if (span) {
+            const clone = span.cloneNode(true);
+            clone.querySelectorAll('em').forEach((em) => em.remove());
+            title = clone.textContent.trim();
+          }
+          const hints = Array.from(el.querySelectorAll('.hint, .sw-desc')).map((n) => n.textContent).join(' ');
+          const ids = Array.from(el.querySelectorAll('[id]')).map((n) => n.id).join(' ');
+          keywords = `${title} ${hints} ${ids}`.toLowerCase();
+        }
+        // 分区名也进关键词：搜“歌词”能列出整个歌词分区，和 WinUI3 搜索一致
+        const sectionLabel = SW_NAV.find((n) => n.key === key)?.label || '';
+        entries.push({ el, keywords: `${keywords} ${sectionLabel}`.toLowerCase(), section: key });
+      });
+    });
+    // 页面 / 组件 / 插件管理入口（与 WinUI3 搜索目录一致）
+    const stash = document.createElement('div');
+    [['pages', '页面管理', '新建 排序 改名 删除页面', 'page 页面 新建 排序 侧栏'],
+      ['widgets', '组件管理', '添加 编辑 排序桌面组件', 'widget 组件 天气 书签 闹钟 添加'],
+      ['plugins', '插件管理', '安装 停用 删除 JS 插件', 'plugin 插件 安装 目录 js']].forEach(([key, title, desc, kw]) => {
+      const row = swRow({
+        icon: 'arrow-up-right', title, desc, keywords: kw,
+        ctrl: swButton('前往', () => { swClearSearch(); switchTab(key); }),
+      });
+      stash.appendChild(row);
+      entries.push({ el: row, keywords: `${title} ${desc} ${kw}`.toLowerCase(), section: key });
+    });
+    state.swCatalog = entries;
+  }
+
+  function swRestoreSearch(keepActive = false) {
+    const entries = state.swCatalog || [];
+    // 逆序还原：后移走的先回家，insertBefore 的锚点才在原父节点里
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const { el } = entries[i];
+      const home = el._swHome;
+      if (!home) continue;
+      const anchor = home.next && home.next.parentNode === home.parent ? home.next : null;
+      home.parent.insertBefore(el, anchor);
+      delete el._swHome;
+    }
+    if (!keepActive && state.swSearchActive) {
+      state.swSearchActive = false;
+      switchTab(state.swSearchPrevTab || 'general');
+    }
+  }
+
+  function swClearSearch() {
+    const input = $('#swSearchInput');
+    if (input) input.value = '';
+    swRestoreSearch();
+  }
+
+  function swApplySearch(raw) {
+    const q = String(raw || '').trim().toLowerCase();
+    if (!q) { swRestoreSearch(); return; }
+    if (!state.swSearchActive) {
+      state.swSearchPrevTab = $('#editor .tab.active')?.dataset.tab || 'general';
+      state.swSearchActive = true;
+    }
+    swRestoreSearch(true);
+    const results = $('#swSearchResults');
+    const empty = $('#swSearchEmpty');
+    if (!results) return;
+    const matches = (state.swCatalog || []).filter((entry) => entry.keywords.includes(q));
+    matches.forEach(({ el }) => {
+      el._swHome = { parent: el.parentNode, next: el.nextSibling };
+      results.appendChild(el);
+    });
+    if (empty) empty.hidden = matches.length > 0;
+    $$('#editor .tab').forEach((t) => t.classList.remove('active'));
+    $$('#editor .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === 'swsearch'));
+    requestAnimationFrame(syncTabIndicators);
+  }
+
+  // ---- 主装配 ----
+  function setupSettingsWindow() {
+    const ed = $('#editor');
+    if (!ed || state.swReady) return;
+    state.swReady = true;
+    ed.classList.add('settings-shell');
+
+    // 顶栏：品牌 + 居中（搜索 / 宿主状态 / 保存）
+    const head = $('.editor-head', ed);
+    const saveBtn = $('#saveAllBtn');
+    const closeBtn = $('#editorClose');
+    const brand = document.createElement('div');
+    brand.className = 'sw-brand';
+    brand.innerHTML = `<span class="sw-logo">${icon('grid')}</span><span>Ohmydesk</span>`;
+    const cluster = document.createElement('div');
+    cluster.className = 'sw-top-cluster';
+    cluster.innerHTML = `<label class="sw-search">${icon('search')}`
+      + '<input id="swSearchInput" type="text" placeholder="搜索设置…  Ctrl+F" spellcheck="false"></label>'
+      + '<span class="sw-host"><i class="sw-host-dot" id="swHostDot"></i><span id="swHostText">连接中</span></span>';
+    saveBtn.className = 'sw-save';
+    saveBtn.textContent = '保存设置';
+    saveBtn.title = '保存全部修改并重载桌面 (Ctrl+S)';
+    cluster.appendChild(saveBtn);
+    head.replaceChildren(brand, cluster);
+    if (closeBtn) head.appendChild(closeBtn);
+
+    // 分类导航
+    const tabs = $('.tabs', ed);
+    tabs.replaceChildren(...SW_NAV.map((n) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab';
+      btn.dataset.tab = n.key;
+      btn.setAttribute('role', 'tab');
+      btn.innerHTML = `${icon(n.icon)}<span>${esc(n.label)}</span>`;
+      return btn;
+    }));
+    tabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      swRestoreSearch();
+      switchTab(btn.dataset.tab);
+    });
+
+    const body = $('.editor-body', ed);
+    const stylePane = $('[data-pane="style"]', body);
+    const aboutPane = $('[data-pane="about"]', body);
+    const pane = (key) => {
+      const el = document.createElement('div');
+      el.className = 'tab-pane';
+      el.dataset.pane = key;
+      body.appendChild(el);
+      return el;
+    };
+    const fieldOf = (id) => $(`#${id}`)?.closest('.field') || null;
+    const blockOf = (el, title) => {
+      // 按 css-head 标题找 css-block
+      return $$('.css-block', el).find((b) => $('.css-head span', b)?.textContent.trim() === title) || null;
+    };
+
+    // ---- 常规 ----
+    const general = pane('general');
+    general.appendChild(swHeader('桌面'));
+    const hostStatus = document.createElement('span');
+    hostStatus.className = 'sw-version';
+    hostStatus.id = 'swHostStatus';
+    hostStatus.textContent = '检测中…';
+    general.appendChild(swRow({
+      icon: 'activity', title: '桌面宿主', desc: '设置通过宿主进程读写配置并控制桌面',
+      keywords: 'host status version 连接 状态 版本',
+      ctrl: [hostStatus, swIconButton('refresh', '重新检测', () => swRefreshHost())],
+    }));
+    const layerSelect = swSelect([['wallpaper', '壁纸层'], ['desktop', '桌面层'], ['floating', '悬浮窗']],
+      'wallpaper', async (layer) => {
+        if (state.swLayerLoading) return;
+        try {
+          await swHostJson('/desktop/layer', 'POST', { layer });
+          swNotify('桌面层级已切换');
+        } catch (err) { swNotify(`切换层级失败 ${err.message}`, 'err'); }
+      }, 132);
+    layerSelect.id = 'swLayerSelect';
+    general.appendChild(swRow({
+      icon: 'grid', title: '桌面层级', desc: '壁纸层在图标下方 桌面层在图标上方 悬浮窗置顶',
+      keywords: 'layer wallpaper desktop floating 壁纸 悬浮', ctrl: layerSelect,
+    }));
+    general.appendChild(swRow({
+      icon: 'zap', title: '桌面组件', desc: '立即生效 无需保存',
+      keywords: 'toggle reload 显示 隐藏 重载 刷新',
+      ctrl: [
+        swButton('显示 / 隐藏', async () => {
+          try { await swHostJson('/desktop/toggle', 'POST'); swNotify('已切换桌面显示'); }
+          catch (err) { swNotify(`切换失败 ${err.message}`, 'err'); }
+        }),
+        swButton('重载', async () => {
+          try { await swHostJson('/desktop/reload', 'POST'); swNotify('桌面组件已重载'); }
+          catch (err) { swNotify(`重载失败 ${err.message}`, 'err'); }
+        }),
+      ],
+    }));
+    [fieldOf('cfgTitle'), fieldOf('cfgSubtitle')].forEach((el) => { if (el) general.appendChild(el); });
+    const interactionBlock = blockOf(stylePane, '桌面交互');
+    if (interactionBlock) {
+      general.appendChild(swMuted($('.css-hint', interactionBlock)?.textContent.trim() || ''));
+      interactionBlock.remove();
+    }
+
+    // ---- 外观（沿用 style 分区，按 WinUI3 顺序重排）----
+    const lyricsBlock = blockOf(stylePane, '歌词组件');
+    const backupBlock = blockOf(stylePane, '配置备份');
+    const cssBlock = blockOf(stylePane, '自定义 CSS');
+    const idleBlock = blockOf(stylePane, '待机隐藏');
+    const taskbarBlock = blockOf(stylePane, '任务栏安全区');
+    // replaceChildren 会把歌词条块 / 备份条块从文档里摘掉，
+    // 之后按 id 全局查询就找不到了，必须先把要搬的节点引用拿在手里。
+    const lyricsFields = ['cfgLyricsIndependent', 'cfgLyricsAmbient', 'cfgLyricsAmbientSeconds']
+      .map((id) => fieldOf(id)).filter(Boolean);
+    const exportBtn = $('#cfgExportBtn');
+    const importBtn = $('#cfgImportBtn');
+    const importFile = $('#cfgImportFile');
+    const idleHint = $('.css-hint', idleBlock)?.textContent.trim() || '';
+    const taskbarHint = $('.css-hint', taskbarBlock)?.textContent.trim() || '';
+    const idleFadeField = fieldOf('cfgIdleFade');
+    const idleSecondsField = fieldOf('cfgIdleSeconds');
+    const taskbarField = fieldOf('cfgTaskbarInset');
+    [idleFadeField, idleSecondsField, taskbarField].forEach((el) => { if (el) stylePane.appendChild(el); });
+    idleBlock?.remove();
+    taskbarBlock?.remove();
+
+    const glassRow = swRow({
+      icon: 'cloud', title: '桌面毛玻璃', desc: '壁纸层背景加模糊', keywords: 'glass blur 毛玻璃 透明',
+      ctrl: swToggle(state.config?.desktopGlass, (v) => {
+        state.config.desktopGlass = v; applyDesktopGlass(); persistSoon();
+      }),
+    });
+    const pauseMaxRow = swRow({
+      icon: 'pause', title: '最大化时暂停', desc: '其他窗口最大化或全屏时暂停桌面渲染', keywords: 'pause maximized fullscreen 全屏 暂停',
+      ctrl: swToggle(state.config?.pauseOnMaximized !== false, (v) => { state.config.pauseOnMaximized = v; persistSoon(); }),
+    });
+    const pauseFocusRow = swRow({
+      icon: 'pause', title: '失焦时暂停', desc: '其他软件获得焦点时也暂停渲染', keywords: 'pause focus 焦点 暂停',
+      ctrl: swToggle(state.config?.pauseOnFocus, (v) => { state.config.pauseOnFocus = v; persistSoon(); }),
+    });
+    stylePane.replaceChildren(
+      swHeader('外观与行为'),
+      fieldOf('cfgTheme'), $('.skin-field', stylePane), fieldOf('cfgAccent'),
+      fieldOf('cfgFont'), $('#fontCustomField'), $('.font-preview', stylePane), $('.font-actions', stylePane),
+      fieldOf('cfgFontSize'), fieldOf('cfgColumns'), fieldOf('cfgFreeLayout'), glassRow,
+      fieldOf('cfgUiOpacity'), taskbarField, fieldOf('cfgMotion'),
+      idleFadeField, idleSecondsField, swMuted(idleHint), pauseMaxRow, pauseFocusRow,
+      swMuted(taskbarHint),
+    );
+
+    // ---- 歌词 ----
+    const lyrics = pane('lyrics');
+    lyrics.appendChild(swHeader('桌面歌词'));
+    const lyricsHint = $('.css-hint', lyricsBlock)?.textContent.trim() || '';
+    lyricsFields.forEach((el) => lyrics.appendChild(el));
+    lyricsBlock?.remove();
+    const bilingualToggle = swToggle(swLyricsCfg().bilingual !== false, (v) => { swLyricsCfg().bilingual = v; persistSoon(); });
+    bilingualToggle.id = 'swLyricsBilingual';
+    lyrics.appendChild(swRow({
+      icon: 'quote', title: '双语字幕', desc: '同时显示原文与翻译', keywords: 'bilingual 翻译 双语', ctrl: bilingualToggle,
+    }));
+    const mediaMode = swSelect([['auto', '自动'], ['playing', '正在播放'], ['keyword', '按关键词']],
+      swLyricsCfg().mediaSource.mode || 'auto', (v) => { swLyricsCfg().mediaSource.mode = v; persistSoon(); syncSwLyrics(); }, 132);
+    mediaMode.id = 'swMediaMode';
+    lyrics.appendChild(swRow({
+      icon: 'play', title: '媒体来源', desc: '自动选择 / 只取正在播放 / 按关键词匹配', keywords: 'media source smtc 来源 播放器', ctrl: mediaMode,
+    }));
+    const mediaApps = swText((swLyricsCfg().mediaSource.apps || []).join(', '), '如 网易云, QQ音乐', (v) => {
+      const list = v.split(/[,，;；\n\r]+/).map((s) => s.trim()).filter(Boolean);
+      swLyricsCfg().mediaSource.apps = Array.from(new Set(list));
+      persistSoon();
+    }, 260);
+    mediaApps.id = 'swMediaApps';
+    lyrics.appendChild(swRow({
+      icon: 'search', title: '来源关键词', desc: '媒体来源选 按关键词 时生效 逗号分隔', keywords: 'media apps keyword 关键词 应用', ctrl: mediaApps,
+    }));
+    const mediaOnly = swToggle(swLyricsCfg().mediaSource.only, (v) => { swLyricsCfg().mediaSource.only = v; persistSoon(); });
+    mediaOnly.id = 'swMediaOnly';
+    lyrics.appendChild(swRow({
+      icon: 'search', title: '仅关键词来源', desc: '忽略不匹配关键词的播放器', keywords: 'media only 过滤 仅限', ctrl: mediaOnly,
+    }));
+    if (lyricsHint) lyrics.appendChild(swMuted(lyricsHint));
+
+    // ---- 搜索 ----
+    const searchPane = pane('search');
+    searchPane.appendChild(swHeader('默认引擎'));
+    const defaultEngine = document.createElement('div');
+    defaultEngine.className = 'sw-ctrl';
+    defaultEngine.id = 'swDefaultEngine';
+    searchPane.appendChild(swRow({
+      icon: 'search', title: '默认搜索引擎', desc: '桌面搜索框使用的引擎', keywords: 'engine 引擎 默认 bing baidu google', ctrl: defaultEngine,
+    }));
+    searchPane.appendChild(swHeader('引擎列表'));
+    const engineList = document.createElement('div');
+    engineList.id = 'swEngineList';
+    searchPane.appendChild(engineList);
+    const engineAdd = swButton('添加引擎', () => {});
+    engineAdd.id = 'swEngineAdd';
+    engineAdd.classList.add('sw-engine-add');
+    searchPane.appendChild(engineAdd);
+    searchPane.appendChild(swMuted('URL 中的 {q} 会替换为搜索词'));
+
+    // ---- 高级 ----
+    const advanced = pane('advanced');
+    advanced.appendChild(swHeader('数据与维护'));
+    const configPath = document.createElement('span');
+    configPath.className = 'sw-path';
+    configPath.id = 'swConfigPath';
+    configPath.textContent = 'main.json';
+    advanced.appendChild(swRow({
+      icon: 'storage', title: '配置目录', desc: 'main.json 所在位置', keywords: 'config folder path 目录 路径 打开',
+      ctrl: [configPath, swButton('打开目录', async () => {
+        try { await swHostJson('/config/reveal', 'POST'); swNotify('已打开配置目录'); }
+        catch (err) { swNotify(`打开失败 ${err.message}`, 'err'); }
+      })],
+    }));
+    advanced.appendChild(swRow({
+      icon: 'arrow-up-right', title: '导出配置', desc: '把当前配置保存为 JSON 文件', keywords: 'export backup 导出 备份', ctrl: exportBtn,
+    }));
+    advanced.appendChild(swRow({
+      icon: 'refresh', title: '导入配置', desc: '从 JSON 文件恢复 会覆盖现有配置', keywords: 'import restore 导入 恢复', ctrl: [importBtn, importFile].filter(Boolean),
+    }));
+    backupBlock?.remove();
+    if (cssBlock) advanced.appendChild(cssBlock);
+    const jsonBlock = document.createElement('div');
+    jsonBlock.className = 'sw-row sw-block sw-json-block';
+    jsonBlock.dataset.swTitle = '配置 JSON';
+    jsonBlock.dataset.swKeywords = '配置 json preview 预览 源码';
+    jsonBlock.innerHTML = '<span>配置 JSON<em class="hint">只读预览当前配置</em></span>';
+    const jsonDetails = document.createElement('details');
+    jsonDetails.className = 'sw-json';
+    jsonDetails.id = 'swJsonDetails';
+    jsonDetails.innerHTML = '<summary>查看配置 JSON（含未保存修改）</summary><textarea id="swJsonText" readonly spellcheck="false"></textarea>';
+    jsonDetails.addEventListener('toggle', swRefreshJsonPreview);
+    jsonBlock.appendChild(jsonDetails);
+    advanced.appendChild(jsonBlock);
+    advanced.appendChild(swRow({
+      icon: 'close', title: '退出桌面宿主', desc: '桌面组件会消失 直到下次启动', keywords: 'exit quit 退出 关闭',
+      ctrl: swButton('退出…', async () => {
+        if (!window.confirm('退出桌面宿主？桌面组件会消失，直到下次启动。')) return;
+        try { await swHostJson('/app/exit', 'POST'); swNotify('已请求退出桌面宿主'); }
+        catch (err) { swNotify(`退出失败 ${err.message}`, 'err'); }
+      }, 'danger'),
+    }));
+    advanced.appendChild(swHeader('关于'));
+    const version = document.createElement('span');
+    version.className = 'sw-version';
+    version.textContent = `v${state.version || ''}`;
+    advanced.appendChild(swRow({
+      icon: 'github', title: 'Ohmydesk', desc: '开源桌面起始页', keywords: 'about version github 版本 开源',
+      ctrl: [version, swButton('GitHub', () => window.open('https://github.com/Heartestrella/Ohmydesk', '_blank', 'noopener'))],
+    }));
+    const aboutGrid = $('#aboutGrid');
+    if (aboutGrid) advanced.appendChild(aboutGrid);
+    const aboutSource = aboutPane ? $('.css-block', aboutPane) : null;
+    if (aboutSource) advanced.appendChild(aboutSource);
+    aboutPane?.remove();
+
+    // ---- 搜索结果页 ----
+    const searchResultsPane = pane('swsearch');
+    searchResultsPane.appendChild(swHeader('搜索结果'));
+    const searchEmpty = swMuted('没有匹配的设置项');
+    searchEmpty.id = 'swSearchEmpty';
+    searchEmpty.hidden = true;
+    searchResultsPane.appendChild(searchEmpty);
+    const searchResults = document.createElement('div');
+    searchResults.id = 'swSearchResults';
+    searchResultsPane.appendChild(searchResults);
+
+    // ---- 底部消息条 ----
+    const infobar = document.createElement('div');
+    infobar.className = 'sw-infobar';
+    infobar.id = 'swInfobar';
+    infobar.hidden = true;
+    infobar.innerHTML = `<span class="sw-infobar-text"></span><button type="button" class="sw-infobar-close" aria-label="关闭">${icon('close')}</button>`;
+    $('.sw-infobar-close', infobar).addEventListener('click', () => { infobar.hidden = true; });
+    ed.appendChild(infobar);
+
+    // ---- 既有 .field 装饰：图标 + 滑杆数值右移 ----
+    $$('.tab-pane .field', body).forEach((field) => {
+      field.classList.add('sw-field');
+      const control = field.querySelector('[id]');
+      const ico = SW_FIELD_ICONS[control?.id] || 'circle';
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'sw-ico';
+      iconWrap.innerHTML = icon(ico);
+      field.prepend(iconWrap);
+      // 散落在控件后面的 hint 收进标题列
+      Array.from(field.children).forEach((child) => {
+        if (child.matches('em.hint')) field.querySelector(':scope > span')?.appendChild(child);
+      });
+      const range = field.querySelector('input[type="range"]');
+      const valueEm = field.querySelector(':scope > span em[id]');
+      if (range && valueEm) {
+        const wrap = document.createElement('div');
+        wrap.className = 'sw-range';
+        range.replaceWith(wrap);
+        wrap.append(range, valueEm);
+      }
+      if (field.classList.contains('skin-field')) field.classList.add('sw-block');
+    });
+    // 页面分区里的侧栏开关块保持块级
+    $$('.tab-pane .css-block', body).forEach((block) => block.classList.add('sw-block'));
+
+    swBuildSearchCatalog();
+
+    // ---- 交互 ----
+    const searchInput = $('#swSearchInput');
+    searchInput.addEventListener('input', () => swApplySearch(searchInput.value));
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { swClearSearch(); searchInput.blur(); }
+    });
+    ed.addEventListener('input', (e) => {
+      if (e.target === searchInput) return;
+      if (e.target.matches('input, select, textarea')) swSetSaveState('dirty');
+    });
+    ed.addEventListener('change', (e) => {
+      if (e.target.matches('input, select, textarea')) swSetSaveState('dirty');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = String(e.key).toLowerCase();
+      if (key === 'f') { e.preventDefault(); searchInput.focus(); searchInput.select(); }
+      else if (key === 's') { e.preventDefault(); saveBtn.click(); }
+    });
+
+    switchTab('general');
+    swRefreshHost();
+    swLoadLayer();
+    swLoadConfigPath();
+    syncSwLyrics();
+    renderSwSearch();
   }
 
   // =========================================================

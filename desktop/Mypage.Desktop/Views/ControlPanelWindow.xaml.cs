@@ -91,8 +91,9 @@ public partial class ControlPanelWindow : Window
     /// 把设置面板铺满窗口。页面原本是壁纸上的浮层（右上角 440px 卡片），
     /// 这里只保留面板本身；关闭按钮也藏掉，避免点了之后变成一个空白页。
     ///
-    /// 颜色全部走页面自己的主题变量：强制写死深色会和"浅色主题"的深色文字撞车，
-    /// 变成一片看不见的暗底暗字。
+    /// 页面 JS 装配出 .settings-shell（WinUI3 式顶栏 + 分类导航 + 设置行）后，
+    /// 布局交给 settings-window.css；这里的 :not(.settings-shell) 规则只是
+    /// 装配完成前那一瞬间的兜底。颜色全部走页面自己的主题变量。
     /// </summary>
     private static string EmbedStyleScript
     {
@@ -102,11 +103,11 @@ public partial class ControlPanelWindow : Window
                 html,body{overflow:hidden!important;background:var(--color-bg,#101214)!important}
                 .app,#pageBg,#pageBgVideo,#pageBgScene{display:none!important}
                 .editor.settings-window,.editor.settings-window.open{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-height:none!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important;opacity:1!important;visibility:visible!important;background:var(--color-popover,#16181c)!important;animation:none!important;display:flex!important;flex-direction:column!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-                .settings-window .editor-head{flex:0 0 auto!important;padding:14px 18px 10px!important;border-bottom:0!important}
                 .settings-window #editorClose,.settings-window .editor-scroll-tools{display:none!important}
-                .settings-window .tabs{flex:0 0 auto!important;padding:0 12px!important}
-                .settings-window .editor-body{flex:1 1 auto!important;height:auto!important;max-height:none!important;overflow:auto!important;padding:16px 18px 24px!important}
-                .settings-window .editor-foot{flex:0 0 auto!important;padding:12px 18px!important;border-top:1px solid var(--color-border,#2a2d33)!important}
+                .settings-window:not(.settings-shell) .editor-head{flex:0 0 auto!important;padding:14px 18px 10px!important;border-bottom:0!important}
+                .settings-window:not(.settings-shell) .tabs{flex:0 0 auto!important;padding:0 12px!important}
+                .settings-window:not(.settings-shell) .editor-body{flex:1 1 auto!important;height:auto!important;max-height:none!important;overflow:auto!important;padding:16px 18px 24px!important}
+                .settings-window:not(.settings-shell) .editor-foot{flex:0 0 auto!important;padding:12px 18px!important;border-top:1px solid var(--color-border,#2a2d33)!important}
                 """;
             var cssJson = JsonSerializer.Serialize(css);
             return $$"""
