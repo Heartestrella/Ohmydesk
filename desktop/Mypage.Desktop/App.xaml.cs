@@ -72,7 +72,10 @@ public partial class App : System.Windows.Application
             // 桌面层调试入口（/desktop/*）也走同一条切换逻辑。
             _host.RequestDesktopLayer = layer => Dispatcher.Invoke(() => SetDesktopLayer(layer));
             _host.ReadDesktopLayer = () => CurrentDesktopLayer;
-            _host.RequestOverlayReload = () => Dispatcher.Invoke(() => ReloadOverlay("http"));
+            // 设置窗口是通过 host object 同步调用进来的，此时正在 UI 线程上；
+            // 直接 Invoke 会在同一条调用栈里重建覆盖层（新 WebView2 + 窗口），
+            // 和还在等待返回的桥调用互相卡死。排到消息队列里等这次请求返回后再重建。
+            _host.RequestOverlayReload = () => Dispatcher.BeginInvoke(new Action(() => ReloadOverlay("http")));
             _host.RequestOverlayToggle = () => Dispatcher.Invoke(ToggleDesktopOverlay);
             _host.RequestExit = () => Dispatcher.Invoke(ExitApplication);
         }

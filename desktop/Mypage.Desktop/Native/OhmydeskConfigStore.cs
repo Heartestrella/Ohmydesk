@@ -31,9 +31,12 @@ public sealed class OhmydeskConfigStore
 
     public OhmydeskConfigStore(string? root = null)
     {
-        _root = string.IsNullOrWhiteSpace(root)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ohmydesk")
-            : Path.GetFullPath(root);
+        var overrideRoot = Environment.GetEnvironmentVariable("OHMYDESK_CONFIG_ROOT");
+        _root = !string.IsNullOrWhiteSpace(root)
+            ? Path.GetFullPath(root)
+            : !string.IsNullOrWhiteSpace(overrideRoot)
+                ? Path.GetFullPath(overrideRoot)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ohmydesk");
         HasStoredConfig = File.Exists(MainPath);
         lock (_gate) EnsureInitializedLocked();
     }

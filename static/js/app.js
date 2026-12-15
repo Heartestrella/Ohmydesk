@@ -4365,22 +4365,29 @@
     });
     if (needInit) initFreeRects();
     const width = grid.getBoundingClientRect().width;
+    // 启动早期 WebView 可能还没拿到最终宽度：此时不能按 0 宽夹紧，
+    // 否则所有卡片的 fx 会被写成 0，下次启动就全叠在左列。
+    const sized = width >= 320;
     cards.forEach((card) => {
       const w = widgets.find((item) => item.id === card.dataset.id);
       if (!w) return;
       const min = freeMinSize(w);
       const minW = Math.max(FREE_MIN_W, min.w);
       const minH = Math.max(FREE_MIN_H, min.h);
-      let fw = clamp(Number(w.fw) || Math.max(360, minW), minW, Math.max(minW, width));
+      let fw = sized
+        ? clamp(Number(w.fw) || Math.max(360, minW), minW, Math.max(minW, width))
+        : Math.max(minW, Number(w.fw) || minW);
       let fh = clamp(Number(w.fh) || Math.max(220, minH), minH, 4000);
       let fx = Number(w.fx);
       let fy = Number(w.fy);
       if (!Number.isFinite(fx)) fx = 0;
       if (!Number.isFinite(fy)) fy = 0;
-      fx = clamp(fx, 0, Math.max(0, width - fw));
+      fx = sized ? clamp(fx, 0, Math.max(0, width - fw)) : Math.max(0, fx);
       fy = Math.max(0, fy);
-      w.fx = Math.round(fx); w.fy = Math.round(fy);
-      w.fw = Math.round(fw); w.fh = Math.round(fh);
+      if (sized) {
+        w.fx = Math.round(fx); w.fy = Math.round(fy);
+        w.fw = Math.round(fw); w.fh = Math.round(fh);
+      }
       card.style.position = 'absolute';
       card.style.left = `${w.fx}px`;
       card.style.top = `${w.fy}px`;
@@ -9866,6 +9873,12 @@
   async function saveAll() {
     await saveConfig();
     await saveCss();
+    // 设置跑在独立窗口里，壁纸层不会自己重读配置；显式保存后重建一次覆盖层。
+    if (window.__MYPAGE_NATIVE__?.settingsWindow && window.__MYPAGE_NATIVE__?.standalone) {
+      try {
+        await fetch('/desktop/reload', { method: 'POST' });
+      } catch (_) { /* 覆盖层可能正在重建，失败不影响配置已落盘 */ }
+    }
   }
 
   // =========================================================
@@ -10830,7 +10843,10 @@
       await importConfig(file);
     });
     $('#cssSaveBtn').addEventListener('click', saveCss);
-    $('#saveAllBtn').addEventListener('click', saveAll);
+    // 独立设置窗口里没有“浏览器”这回事，按钮直接说保存；保存后必须让壁纸层重建才能看到效果。
+    const saveAllBtn = $('#saveAllBtn');
+    if (saveAllBtn && window.__MYPAGE_NATIVE__?.settingsWindow) saveAllBtn.textContent = '保存设置';
+    saveAllBtn.addEventListener('click', saveAll);
 
     // 弹窗
     $('#modalClose').addEventListener('click', closeModal);
