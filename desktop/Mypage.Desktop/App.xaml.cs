@@ -64,8 +64,8 @@ public partial class App : System.Windows.Application
             _tray = new TrayIcon(this);
             _ = CheckForUpdatesOnStartupAsync();
 
-            // 用户直接双击宿主时，主界面就是 WinUI 设置程序；--background
-            // 只用于开机启动和设置程序拉起后台宿主，不弹窗。
+            // 用户直接双击宿主时打开内置设置窗口；--background
+            // 只用于开机启动，不弹窗。
             if (!background)
                 _ = Dispatcher.BeginInvoke(new Action(ShowControlPanel));
 
