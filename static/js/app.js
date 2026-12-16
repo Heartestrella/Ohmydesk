@@ -225,22 +225,6 @@
     return Math.max(0, Math.min(n, CARD_Z_MAX));
   }
 
-  // 桌面覆盖层里 WebView 窗口在系统 z 序上低于桌面图标（SHELLDLL_DefView），
-  // HTML 的 z-index 跨不过系统窗口。浮层（Ctrl+K 搜索下拉等）打开时通知原生宿主
-  // 把整层临时抬到图标之上，关闭后放回。普通浏览器里没有 webview，静默跳过。
-  const aboveIconsReasons = new Set();
-  let aboveIconsActive = false;
-  function setAboveIcons(reason, on) {
-    if (on) aboveIconsReasons.add(reason);
-    else aboveIconsReasons.delete(reason);
-    const active = aboveIconsReasons.size > 0;
-    if (active === aboveIconsActive) return;
-    aboveIconsActive = active;
-    try {
-      window.chrome?.webview?.postMessage({ type: 'mypage.above-icons', active });
-    } catch (_) { /* 非覆盖层环境忽略 */ }
-  }
-
   const desktopSearchState = {
     items: [],
     results: [],
@@ -10261,7 +10245,6 @@
     if (panel) panel.hidden = true;
     if (input) input.setAttribute('aria-expanded', 'false');
     desktopSearchState.active = -1;
-    setAboveIcons('search', false);
   }
 
   function setDesktopSearchActive(index) {
@@ -10310,7 +10293,6 @@
       : '';
     panel.hidden = false;
     input.setAttribute('aria-expanded', 'true');
-    setAboveIcons('search', true);
     if (desktopSearchState.results.length) setDesktopSearchActive(0);
   }
 
