@@ -8169,6 +8169,7 @@
     if (!document.activeElement?.closest('[data-pane="background"]')) syncBackgroundFields();
     renderAbout();
     syncWallpaperFormProxies();
+    swPaintRanges();
   }
 
   function switchTab(name) {
@@ -11222,10 +11223,26 @@
     const bar = $('#swInfobar');
     if (!bar) { toast(text, kind === 'err' ? 'err' : undefined); return; }
     bar.className = `sw-infobar ${kind}`;
+    const ico = $('.sw-infobar-ico', bar);
+    if (ico) ico.innerHTML = icon(kind === 'ok' ? 'check' : 'warning');
     $('.sw-infobar-text', bar).textContent = text;
     bar.hidden = false;
     clearTimeout(swInfoTimer);
     swInfoTimer = setTimeout(() => { bar.hidden = true; }, 4200);
+  }
+
+  // WinUI Slider 的填充轨道：把当前值写成 CSS 变量，轨道用渐变画出已选部分
+  function swPaintRange(input) {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max) || 100;
+    const value = Number(input.value);
+    const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+    input.style.setProperty('--sw-range-fill', `${Math.max(0, Math.min(100, pct))}%`);
+  }
+
+  function swPaintRanges() {
+    if (!state.swReady) return;
+    $$('#editor input[type="range"]').forEach(swPaintRange);
   }
 
   async function swHostJson(path, method = 'GET', body = null) {
@@ -11736,7 +11753,7 @@
     infobar.className = 'sw-infobar';
     infobar.id = 'swInfobar';
     infobar.hidden = true;
-    infobar.innerHTML = `<span class="sw-infobar-text"></span><button type="button" class="sw-infobar-close" aria-label="关闭">${icon('close')}</button>`;
+    infobar.innerHTML = `<span class="sw-infobar-ico">${icon('check')}</span><span class="sw-infobar-text"></span><button type="button" class="sw-infobar-close" aria-label="关闭">${icon('close')}</button>`;
     $('.sw-infobar-close', infobar).addEventListener('click', () => { infobar.hidden = true; });
     ed.appendChild(infobar);
 
@@ -11776,6 +11793,7 @@
     });
     ed.addEventListener('input', (e) => {
       if (e.target === searchInput) return;
+      if (e.target.matches('input[type="range"]')) swPaintRange(e.target);
       if (e.target.matches('input, select, textarea')) swSetSaveState('dirty');
     });
     ed.addEventListener('change', (e) => {
@@ -11794,6 +11812,7 @@
     swLoadConfigPath();
     syncSwLyrics();
     renderSwSearch();
+    swPaintRanges();
   }
 
   // =========================================================
