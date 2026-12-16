@@ -279,6 +279,7 @@
       // 先关掉过渡再摘掉升格类，否则它会自己再滑回去一次
       nextEl.style.transition = 'none';
       nextEl.classList.remove('is-promoting');
+      nextEl.style.removeProperty('--p');
       setInner(nextEl, next);
       nextEl.style.opacity = '0';
       void nextEl.offsetWidth;
@@ -292,6 +293,7 @@
     }
     if (ghostEl) {
       ghostEl.classList.remove('is-on', 'is-leaving');
+      ghostEl.style.removeProperty('--p');
       setInner(ghostEl, '');
     }
     pendingLines = null;
@@ -325,6 +327,8 @@
 
     setInner(ghostEl, lineText(currentEl));
     if (ghostEl) {
+      // 旧行带着它唱到哪的进度淡出，别在离场瞬间整行变亮
+      ghostEl.style.setProperty('--p', currentEl.style.getPropertyValue('--p') || '1');
       ghostEl.classList.remove('is-leaving');
       ghostEl.classList.add('is-on');
     }
@@ -432,20 +436,28 @@
     var lyrics = state.lyrics;
     if (lyrics.status !== 'ready' || !lyrics.lines.length) {
       currentEl.style.removeProperty('--p');
+      if (nextEl) nextEl.style.removeProperty('--p');
       return;
     }
     var index = state.lyricIndex;
     if (index < 0) {
       currentEl.style.removeProperty('--p');
+      if (nextEl) nextEl.style.removeProperty('--p');
       return;
     }
     var progress = wordProgress(lyrics.lines[index], currentPosition());
-    if (progress === null) {
-      // 只有行级时间轴：整行常亮，不做假擦亮
-      currentEl.style.setProperty('--p', '1');
-      return;
+    // 只有行级时间轴：整行常亮，不做假擦亮
+    var value = progress === null ? '1' : progress.toFixed(4);
+    // 换行滚动期间（pendingLines 还没落定）新行挂在第二格、正在升格，
+    // 第一格那边已经淡出——逐字进度必须画在升格的这一关上。否则这
+    // 460ms 里新行是整行全亮、没有擦亮，滚动结束才突然跳进卡拉OK。
+    if (pendingLines && nextEl) {
+      nextEl.style.setProperty('--p', value);
+      currentEl.style.removeProperty('--p');
+    } else {
+      currentEl.style.setProperty('--p', value);
+      if (nextEl) nextEl.style.removeProperty('--p');
     }
-    currentEl.style.setProperty('--p', progress.toFixed(4));
   }
 
   function karaokeTick() {
