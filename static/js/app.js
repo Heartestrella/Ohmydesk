@@ -1920,6 +1920,7 @@
           cors: manifest.cors,
           companion: manifest.companion,
           weapi: manifest.weapi,
+          sidecar: manifest.sidecar,
         },
       });
     });

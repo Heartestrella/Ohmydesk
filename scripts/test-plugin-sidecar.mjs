@@ -161,4 +161,9 @@ check('没有设备时提示配对', () => {
   assert.match(empty.text, /没有找到/);
 });
 
+check('Worker 启动消息里透传 manifest.sidecar', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
+  assert.match(src, /manifest:\s*\{[^}]*\bsidecar:\s*manifest\.sidecar/s);
+});
+
 console.log(`\n通过 ${passed} 项`);
