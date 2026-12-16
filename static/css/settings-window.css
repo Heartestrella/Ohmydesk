@@ -732,3 +732,34 @@
   outline: 2px solid color-mix(in srgb, var(--color-foreground) 80%, transparent);
   outline-offset: 2px;
 }
+
+/* ---- 插件页：WinUI3 分区行式布局 ---- */
+.settings-shell .sw-plugins { display: block; }
+.settings-shell .sw-plugin-filter { width: 260px; margin: 2px 0 6px; }
+.settings-shell .sw-plugin-row .sw-desc,
+.settings-shell #swPluginInstalled .sw-desc {
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-shell .sw-plugin-install { min-width: 64px; }
+.settings-shell .sw-plugin-custom { margin-top: 10px; }
+.settings-shell .sw-plugin-links {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 10px 2px 0;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+}
+.settings-shell .sw-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 11px;
+  color: var(--color-foreground-subtle);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.settings-shell .sw-link:hover { color: var(--color-foreground); }

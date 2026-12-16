@@ -8765,6 +8765,8 @@
     }
     const all = state.store?.length ? state.store : BUILTIN_PLUGINS;
     state.pluginList = all;
+    // 独立设置窗口：WinUI3 行式插件页（安装到页面 / 已安装 / 插件目录）
+    if (state.swReady) { renderSwPlugins(wrap, all); return; }
     const meta = state.storeMeta || {};
     const workerOk = typeof Worker !== 'undefined';
     const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
@@ -8843,6 +8845,158 @@
     }
   }
 
+  // ---- 设置窗口插件页：对齐旧 WinUI3 的分区行式布局 ----
+  // 结构：插件（安装到页面）→ 已安装（开关/编辑/删除）→ 插件目录（筛选 + 安装）→ 添加自定义插件。
+  // 行内按钮沿用 data-add-plugin / data-update-plugin / data-plugin-search 等属性，
+  // 复用 #pluginCatalog 上既有的事件委托和安装/权限确认流程。
+  function swPluginPageOf(w) {
+    for (const p of state.config?.pages || []) {
+      if ((p.widgets || []).some((x) => x && x.id === w.id)) return p;
+    }
+    return activePage();
+  }
+
+  function swPluginInstalledEntries() {
+    const out = [];
+    const seen = new Set();
+    const add = (list, page) => {
+      for (const w of Array.isArray(list) ? list : []) {
+        if (!w || w.type !== 'jsplugin' || !w.id || seen.has(w.id)) continue;
+        seen.add(w.id);
+        out.push({ w, page });
+      }
+    };
+    for (const p of state.config?.pages || []) add(p.widgets, p);
+    add(state.config?.widgets, activePage());
+    return out;
+  }
+
+  function swPluginCatalogRow(entry, index) {
+    const installed = installedPluginWidgets(entry);
+    const version = pluginVersionOf(entry);
+    const available = !entry.unavailable;
+    const stale = available && Boolean(version)
+      && installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+    let desc = String(entry.description || '').trim() || `${entry.source || 'bundled'} 插件`;
+    if (!available && entry.error) desc += ` · ${entry.error}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sw-btn sw-plugin-install';
+    if (!available) { btn.textContent = '不可用'; btn.disabled = true; }
+    else if (stale) { btn.textContent = '更新'; btn.dataset.updatePlugin = String(index); }
+    else { btn.textContent = installed.length ? '再添加' : '安装'; btn.dataset.addPlugin = String(index); }
+    const ctrl = [];
+    if (installed.length) {
+      const badge = document.createElement('span');
+      badge.className = 'sw-version';
+      badge.textContent = `已安装 ${installed.length}`;
+      ctrl.push(badge);
+    }
+    ctrl.push(btn);
+    const row = swRow({
+      icon: 'code',
+      title: `${entry.name}${version ? `  v${version}` : ''}`,
+      desc,
+      keywords: `${entry.id || ''} ${(Array.isArray(entry.tags) ? entry.tags : []).join(' ')}`,
+      ctrl,
+    });
+    row.dataset.pluginIndex = String(index);
+    row.classList.add('sw-plugin-row');
+    return row;
+  }
+
+  function renderSwPlugins(wrap, all) {
+    const query = String(state.pluginQuery || '').trim();
+    wrap.innerHTML = '';
+    wrap.classList.add('sw-plugins');
+
+    wrap.appendChild(swHeader('插件'));
+    const pages = state.config?.pages || [];
+    const pageOptions = pages.map((p) => [p.id, p.name || p.id]);
+    if (!pageOptions.length) pageOptions.push([state.config?.activePage || 'default', '当前页面']);
+    const pageBox = swSelect(pageOptions, state.config?.activePage || pageOptions[0][0], (id) => {
+      switchPage(id);
+      void renderPluginCatalog();
+    }, 160);
+    wrap.appendChild(swRow({
+      icon: 'grid', title: '安装到页面', desc: '新插件添加到的目标页面',
+      keywords: 'target page install 页面 目标', ctrl: pageBox,
+    }));
+
+    wrap.appendChild(swHeader('已安装'));
+    const installedBox = document.createElement('div');
+    installedBox.id = 'swPluginInstalled';
+    const entries = swPluginInstalledEntries();
+    if (!entries.length) installedBox.appendChild(swMuted('还没有安装插件 从下方目录安装'));
+    for (const { w, page } of entries) {
+      const opts = w.options || {};
+      const meta = `${page?.name || '页面'} · ${opts.pluginVersion ? `v${opts.pluginVersion}` : '未标版本'} · ${opts.pluginUrl || ''}`;
+      const onActivePage = () => (state.config.widgets || []).some((x) => x.id === w.id);
+      const toggle = swToggle(opts.pluginEnabled !== false, (v) => {
+        w.options = w.options || {};
+        w.options.pluginEnabled = v;
+        persistSoon();
+        if (onActivePage()) replaceWidgetCard(w);
+        void syncPluginsWithCompanion({ apply: true });
+        swNotify(v ? `已启用 ${w.title || '插件'}` : `已停用 ${w.title || '插件'}`);
+      });
+      const ensureActive = () => {
+        if (onActivePage()) return;
+        const home = swPluginPageOf(w);
+        if (home) switchPage(home.id);
+      };
+      const editBtn = swIconButton('edit', '编辑插件', () => { ensureActive(); openEditModal(w.id); });
+      const delBtn = swIconButton('trash', '删除插件', async () => {
+        ensureActive();
+        await removeWidget(w.id);
+        void renderPluginCatalog();
+        await syncPluginsWithCompanion({ apply: true });
+      });
+      installedBox.appendChild(swRow({
+        icon: 'code', title: w.title || 'JS 插件', desc: meta,
+        keywords: 'installed 已安装 启用 停用', ctrl: [toggle, editBtn, delBtn],
+      }));
+    }
+    wrap.appendChild(installedBox);
+
+    wrap.appendChild(swHeader('插件目录'));
+    const filter = document.createElement('input');
+    filter.type = 'search';
+    filter.id = 'pluginSearch';
+    filter.dataset.pluginSearch = '';
+    filter.className = 'sw-input sw-plugin-filter';
+    filter.placeholder = '筛选目录… 支持拼音';
+    filter.value = state.pluginQuery || '';
+    filter.autocomplete = 'off';
+    filter.spellcheck = false;
+    wrap.appendChild(filter);
+    const catalogBox = document.createElement('div');
+    catalogBox.id = 'swPluginCatalog';
+    const matched = all.map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => pluginMatchesSearch(entry, query));
+    if (!all.length) catalogBox.appendChild(swMuted('插件目录为空'));
+    else if (!matched.length) catalogBox.appendChild(swMuted(`没有匹配「${query}」的插件`));
+    for (const { entry, index } of matched) catalogBox.appendChild(swPluginCatalogRow(entry, index));
+    wrap.appendChild(catalogBox);
+
+    const custom = swButton('添加自定义插件…', () => {
+      const preset = presetOf('jsplugin');
+      if (!preset) return;
+      state.modal = { mode: 'add', step: 2, preset };
+      renderWidgetForm(preset, null);
+      showModal();
+    });
+    custom.classList.add('sw-plugin-custom');
+    wrap.appendChild(custom);
+    const links = document.createElement('div');
+    links.className = 'sw-plugin-links';
+    links.innerHTML = `<span>共 ${all.length} 个 · 显示 ${matched.length} 个</span>`
+      + '<button type="button" class="sw-link" data-plugin-publish>发布插件</button>'
+      + '<a class="sw-link" href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>';
+    wrap.appendChild(links);
+    wrap.appendChild(swMuted('安装与移除立即写入配置 插件在 Web Worker 中按声明权限运行'));
+  }
+
   // 单个插件的安装、移除、更新只动它自己的卡片。之前这里统一走
   // renderAll()，会清空网格并重建所有卡片，导致所有插件被一起重新拉数据。
   function disposeWidgetRuntime(id) {
@@ -8886,6 +9040,8 @@
 
   function updatePluginCatalogCard(index) {
     const wrap = $('#pluginCatalog');
+    // 设置窗口的行式布局没有卡片，直接整体重绘（目录数据已水合，不重新拉取）
+    if (state.swReady) { if (wrap) void renderPluginCatalog(); return Boolean(wrap); }
     const list = state.pluginList || BUILTIN_PLUGINS;
     const entry = list[index];
     if (!wrap || !entry) return false;
@@ -11536,6 +11692,13 @@
       // 按 css-head 标题找 css-block
       return $$('.css-block', el).find((b) => $('.css-head span', b)?.textContent.trim() === title) || null;
     };
+
+    // ---- 插件：行式目录由 renderSwPlugins 渲染，收掉卡片页的提示与旧新建块 ----
+    const pluginsPane = $('[data-pane="plugins"]', body);
+    if (pluginsPane) {
+      $('.pane-tip', pluginsPane)?.remove();
+      blockOf(pluginsPane, '自定义插件')?.remove();
+    }
 
     // ---- 常规 ----
     const general = pane('general');
