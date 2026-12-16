@@ -10350,6 +10350,10 @@
     input.addEventListener('focus', () => {
       if (input.value.trim()) renderDesktopSearchResults();
     });
+    // 失焦（点桌面空白由宿主清焦点、点到插件 iframe、切走窗口等）时收起结果面板。
+    input.addEventListener('blur', () => {
+      closeDesktopSearchResults();
+    });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!panel.hidden) {
@@ -10395,7 +10399,10 @@
       activateDesktopSearchResult(Number(btn.dataset.searchIndex));
     });
     document.addEventListener('pointerdown', (e) => {
-      if (!wrap.contains(e.target)) closeDesktopSearchResults();
+      if (wrap.contains(e.target)) return;
+      closeDesktopSearchResults();
+      // 有些卡片控件会在 pointerdown 里 preventDefault，原生默认失焦不会发生，这里显式清掉。
+      if (document.activeElement === input) input.blur();
     }, true);
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {

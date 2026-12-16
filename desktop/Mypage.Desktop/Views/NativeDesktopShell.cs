@@ -462,7 +462,10 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     {
         try
         {
-            _ = _core?.ExecuteScriptAsync("window.__mypageKeyboardReset && window.__mypageKeyboardReset();");
+            var task = _core?.ExecuteScriptAsync("window.__mypageKeyboardReset && window.__mypageKeyboardReset();");
+            task?.ContinueWith(t => DesktopLog.Write(
+                    $"native keyboard reset failed: {t.Exception?.GetBaseException().Message}"),
+                TaskContinuationOptions.OnlyOnFaulted);
         }
         catch
         {
