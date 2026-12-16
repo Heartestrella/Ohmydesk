@@ -53,6 +53,10 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private bool _paused;
     private bool _pauseTransition;
     private bool _manualHidden;
+    // 弹出层（Ctrl+K 搜索下拉等）打开期间，Wallpaper 层的 ProgmanChild 需要临时
+    // 排到桌面图标（SHELLDLL_DefView）之上，否则 HTML 里的 z-index 再高也会被
+    // 系统把图标画在上层；关闭后回到 DefView 下方。
+    private bool _aboveIcons;
 
     public event EventHandler? Lost;
     public event EventHandler? Closed;
@@ -139,6 +143,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         _mode = placement.Mode;
         _parent = placement.Parent;
         _noRedirectionBitmap = placement.NoRedirectionBitmap;
+        _aboveIcons = false;
 
         RegisterClassOnce();
 
@@ -396,6 +401,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             {
                 _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
                     (System.Windows.Application.Current as Mypage.Desktop.App)?.ShowControlPanel());
+                return;
+            }
+
+            if (kind == "mypage.above-icons")
+            {
+                var active = root.TryGetProperty("active", out var av) && av.ValueKind == JsonValueKind.True;
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() => SetAboveIcons(active));
                 return;
             }
 
@@ -742,6 +754,50 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         return IntPtr.Zero;
     }
 
+    /// <summary>
+    /// 只有“挂在 Progman 下、位于 DefView 后面”的 Wallpaper 层窗口才会被桌面图标盖住。
+    /// Desktop 层本来就在图标之上，其他拓扑（WorkerW / iconhost）没有同级 DefView 可越过。
+    /// </summary>
+    private bool CanFloatAboveIcons =>
+        _mode == DesktopHost.NativeMode.ProgmanChild && _layer == DesktopLayer.Wallpaper;
+
+    /// <summary>
+    /// 页面弹出层开关时调用：打开时把整层窗口临时排到 DefView 之上（紧贴热区窗口下方，
+    /// 热区仍在最上面负责收发鼠标），关闭时放回 DefView 之后。只改同一父窗口内的 z 序，
+    /// 不 SetParent、不重建窗口，WebView 画面不中断。
+    /// </summary>
+    private void SetAboveIcons(bool active)
+    {
+        active = active && CanFloatAboveIcons;
+        if (_aboveIcons == active) return;
+        _aboveIcons = active;
+
+        if (_hwnd == IntPtr.Zero || !Win32.IsWindow(_hwnd)) return;
+
+        if (active)
+        {
+            ElevateAboveIcons();
+        }
+        else
+        {
+            DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer);
+        }
+        DesktopLog.Write($"native layer above-icons={(active ? "on" : "off")}");
+    }
+
+    private void ElevateAboveIcons()
+    {
+        if (!CanFloatAboveIcons || _hwnd == IntPtr.Zero || !Win32.IsWindow(_hwnd)) return;
+
+        // 紧贴热区窗口下方：既压过 DefView，又不会盖住热区。
+        var anchor = _hotZone is not null && _hotZone.Handle != IntPtr.Zero ? _hotZone.Handle : Win32.HWND_TOP;
+        if (Win32.GetWindow(_hwnd, Win32.GW_HWNDPREV) == anchor) return;
+
+        Win32.SetWindowPos(_hwnd, anchor, 0, 0, 0, 0,
+            Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE |
+            Win32.SWP_NOOWNERZORDER | Win32.SWP_SHOWWINDOW);
+    }
+
     private void OnWatchdogTick()
     {
         if (_closing) return;
@@ -759,11 +815,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             _controller = null;
             _core = null;
             _webViewReady = false;
+            _aboveIcons = false;
             Show();
             return;
         }
 
-        DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer);
+        if (_aboveIcons) ElevateAboveIcons();
+        else DesktopHost.PlaceNative(_hwnd, _mode, _parent, _layer);
 
         if (_controller is not null)
         {
