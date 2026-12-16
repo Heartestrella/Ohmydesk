@@ -7,8 +7,8 @@
     ping          -> 运行时信息，排查问题用
 
 为什么需要 sidecar：插件 Worker 里没有 BLE / HID 权限，而读取外设电量必须
-调用 Windows 的 WinRT GATT 接口。sidecar 以当前用户身份运行，能直接碰系统，
-代价是 manifest 会被标成高危。
+调用 Windows 的 WinRT GATT 接口与 Win32 HID API。sidecar 以当前用户身份运行，
+能直接碰系统，代价是 manifest 会被标成高危。
 """
 
 import ctypes
@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,11 +27,18 @@ sys.path.insert(0, str(HERE))
 
 from sidecar_rt import log, serve  # noqa: E402
 
+try:
+    from hid_protocols import scan_hid  # noqa: E402
+    HID_IMPORT_ERROR = ""
+except Exception as _hid_exc:  # noqa: BLE001 - HID 模块异常不能影响 BLE / 本机电池
+    scan_hid = None
+    HID_IMPORT_ERROR = str(_hid_exc)
+
 BATTERY_SERVICE = "0000180f-0000-1000-8000-00805f9b34fb"
 BATTERY_LEVEL_CHAR = "00002a19-0000-1000-8000-00805f9b34fb"
 MAX_BLE_DEVICES = 6
 SCAN_CACHE_SECONDS = 60
-_CACHE = {"at": 0.0, "devices": [], "warnings": []}
+_CACHE = {}
 
 # WinRT 的 IAsyncOperation 没有同步等待接口，PowerShell 里只能用 AsTask 桥接。
 # 每个等待最多 2.5s，整个脚本控制在 15s 内，宿主超时是 20s。
@@ -203,11 +211,49 @@ def run_ble_scan(timeout=15):
     return devices, warnings
 
 
+def run_external_scan(include_hid=True):
+    """BLE（PowerShell/WinRT）与 HID 厂商协议并行扫描。"""
+    warnings = []
+    ble_devices = []
+    hid_devices = []
+
+    if include_hid and scan_hid is not None:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ble_future = pool.submit(run_ble_scan, 8)
+            hid_future = pool.submit(scan_hid, 6.0)
+            try:
+                ble_devices, ble_warnings = ble_future.result()
+            except Exception as exc:  # noqa: BLE001
+                ble_warnings = ["蓝牙扫描失败：%s" % exc]
+            try:
+                hid_devices, hid_warnings = hid_future.result()
+            except Exception as exc:  # noqa: BLE001
+                hid_warnings = ["HID 扫描失败：%s" % exc]
+    else:
+        try:
+            ble_devices, ble_warnings = run_ble_scan(8)
+        except Exception as exc:  # noqa: BLE001
+            ble_warnings = ["蓝牙扫描失败：%s" % exc]
+        hid_warnings = []
+        if include_hid and scan_hid is None:
+            hid_warnings.append("HID 模块不可用：%s" % (HID_IMPORT_ERROR or "导入失败"))
+
+    if include_hid and scan_hid is not None:
+        log("hid scan -> %d devices%s" % (
+            len(hid_devices),
+            (" · " + "；".join(hid_warnings)) if hid_warnings else "",
+        ))
+    warnings.extend(ble_warnings)
+    warnings.extend(hid_warnings)
+    return ble_devices + hid_devices, warnings
+
+
 def handle_scan(ctx, params):
     started = time.perf_counter()
     warnings = []
     devices = []
     include_system = bool(params.get("includeSystem"))
+    include_hid = params.get("includeHid") is not False
 
     if include_system:
         local = system_battery()
@@ -215,15 +261,16 @@ def handle_scan(ctx, params):
             devices.append(local)
 
     refresh = bool(params.get("refresh"))
-    fresh = (time.time() - _CACHE["at"]) < SCAN_CACHE_SECONDS
+    cache = _CACHE.get(include_hid) or {"at": 0.0, "devices": [], "warnings": []}
+    fresh = (time.time() - cache["at"]) < SCAN_CACHE_SECONDS
     if not refresh and fresh:
-        devices.extend(_CACHE["devices"])
-        warnings.extend(_CACHE["warnings"])
+        devices.extend(cache["devices"])
+        warnings.extend(cache["warnings"])
     else:
-        ble_devices, ble_warnings = run_ble_scan()
-        _CACHE.update({"at": time.time(), "devices": ble_devices, "warnings": ble_warnings})
-        devices.extend(ble_devices)
-        warnings.extend(ble_warnings)
+        external, ext_warnings = run_external_scan(include_hid=include_hid)
+        _CACHE[include_hid] = {"at": time.time(), "devices": external, "warnings": ext_warnings}
+        devices.extend(external)
+        warnings.extend(ext_warnings)
 
     # 同名设备去重，保留先出现的（本机电池优先）。
     seen = set()
@@ -253,6 +300,7 @@ def handle_ping(ctx, params):
         "dataDir": ctx.data_dir,
         "trust": ctx.trust,
         "isolated": bool(sys.flags.isolated),
+        "hidEnabled": scan_hid is not None,
     }
 
 

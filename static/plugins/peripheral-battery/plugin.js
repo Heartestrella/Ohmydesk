@@ -1,8 +1,8 @@
 /* 外设电量：数据来自插件自带的 Python sidecar（ctx.sidecar.call）。
  *
  * 插件本身仍然跑在 Worker 里、没有任何直连网络/系统能力；
- * 需要碰 BLE GATT 的部分交给 sidecar/main.py，由宿主拉起独立进程并与插件
- * 通过 stdin/stdout 私有协议通信。
+ * 蓝牙 GATT 与 2.4G/有线外设的 HID 厂商协议都交给 sidecar/main.py，
+ * 由宿主拉起独立进程并通过 stdin/stdout 私有协议通信。
  */
 
 /* @mypage-manifest */
@@ -10,9 +10,9 @@ export const manifest = {
   schema: 1,
   id: 'peripheral-battery',
   name: '外设电量',
-  version: '0.1.0',
+  version: '0.2.0',
   author: 'Ohmydesk',
-  description: '读取蓝牙 / HID 外设电量：插件自带 Python sidecar，直接调用系统 BLE GATT 与电源接口',
+  description: '读取蓝牙 / HID 外设电量：插件自带 Python sidecar，支持 BLE GATT、2.4G 接收器与有线外设的厂商 HID 协议',
   tags: ['系统与硬件', '外设'],
   entry: './plugins/peripheral-battery/plugin.js',
   cors: [],
@@ -24,6 +24,7 @@ export const manifest = {
     { key: 'threshold', label: '低电量阈值', type: 'number', default: 20, min: 1, max: 100, hint: '低于该百分比时提醒' },
     { key: 'notify', label: '低电量提醒', type: 'switch', default: true },
     { key: 'includeSystem', label: '包含本机电池', type: 'switch', default: false, hint: '笔记本内置电池' },
+    { key: 'includeHid', label: '读取 HID 外设', type: 'switch', default: true, hint: '2.4G 接收器 / 有线鼠标键盘的厂商协议电量' },
   ],
   risk: 'high',
 };
@@ -55,6 +56,12 @@ function statusOf(percent, charging) {
   return '充足';
 }
 
+function toPercent(value) {
+  if (value === null || value === undefined || value === '') return NaN;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 export default {
   id: 'peripheral-battery',
   name: '外设电量',
@@ -65,6 +72,7 @@ export default {
     const threshold = Math.min(100, Math.max(1, Number(ctx.options.threshold) || 20));
     const wantNotify = ctx.options.notify !== false;
     const includeSystem = ctx.options.includeSystem === true;
+    const includeHid = ctx.options.includeHid !== false;
 
     if (!ctx.sidecar || typeof ctx.sidecar.call !== 'function') {
       return {
@@ -76,7 +84,7 @@ export default {
 
     let data;
     try {
-      data = await ctx.sidecar.call('battery.scan', { includeSystem });
+      data = await ctx.sidecar.call('battery.scan', { includeSystem, includeHid });
     } catch (err) {
       return {
         view: 'text',
@@ -89,7 +97,7 @@ export default {
       .map((device) => ({
         name: String(device.name || '未命名设备'),
         kind: KIND_LABEL[device.kind] || String(device.kind || '其他'),
-        percent: Number.isFinite(Number(device.percent)) ? Number(device.percent) : NaN,
+        percent: toPercent(device.percent),
         charging: Boolean(device.charging),
       }))
       .sort((a, b) => {
@@ -105,7 +113,7 @@ export default {
         text: '没有找到带电量上报的外设。',
         hint: data && data.warnings && data.warnings.length
           ? data.warnings.join('；')
-          : '蓝牙设备需要先配对并至少连接过一次',
+          : '蓝牙设备需要先配对并连接；2.4G / 有线外设需接收器在线且设备已唤醒',
       };
     }
 
@@ -128,6 +136,9 @@ export default {
 
     const duration = Math.round(Number(data && data.durationMs) || (performance.now() - started));
     const python = data && data.python ? `Python ${data.python}` : 'Python sidecar';
+    const warnText = data && Array.isArray(data.warnings) && data.warnings.length
+      ? ` · ${data.warnings.join('；')}`
+      : '';
     return {
       view: 'table',
       columns: [
@@ -137,7 +148,7 @@ export default {
         { key: 'status', label: '状态' },
       ],
       rows,
-      hint: `${python} · ${duration} ms · ${devices.length} 个设备`,
+      hint: `${python} · ${duration} ms · ${devices.length} 个设备${warnText}`,
     };
   },
 };
