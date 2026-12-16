@@ -8902,7 +8902,117 @@
     });
     row.dataset.pluginIndex = String(index);
     row.classList.add('sw-plugin-row');
+    row.draggable = true;
     return row;
+  }
+
+  function swFindPluginById(id) {
+    return allPluginWidgets().find((w) => w.id === id) || null;
+  }
+
+  // 已安装行：拖动手柄 + 启用开关 + 设置 + 卸载
+  function swInstalledRow(w, page) {
+    const opts = w.options || {};
+    const enabled = opts.pluginEnabled !== false;
+    const meta = `${page?.name || '页面'} · ${opts.pluginVersion ? `v${opts.pluginVersion}` : '未标版本'} · ${opts.pluginUrl || ''}`;
+    const title = w.title || 'JS 插件';
+    const row = document.createElement('div');
+    row.className = `sw-row sw-installed-row${enabled ? '' : ' is-disabled'}`;
+    row.draggable = true;
+    row.dataset.swPluginId = w.id;
+    row.dataset.swPluginPage = page?.id || '';
+    row.dataset.swTitle = title;
+    row.dataset.swKeywords = `installed 已安装 启用 停用 设置 卸载 ${title} ${meta}`.toLowerCase();
+    row.innerHTML = `<span class="sw-grip" title="拖动排序">${icon('grip')}</span>`
+      + `<span class="sw-ico">${icon('code')}</span>`
+      + `<div class="sw-text"><span class="sw-title-row"><span class="sw-title">${esc(title)}</span>`
+      + `<em class="sw-pill off"${enabled ? ' hidden' : ''}>已停用</em></span>`
+      + `<span class="sw-desc">${esc(meta)}</span></div>`;
+    const ctrl = document.createElement('div');
+    ctrl.className = 'sw-ctrl';
+    const toggle = swToggle(enabled, (v) => {
+      w.options = w.options || {};
+      w.options.pluginEnabled = v;
+      row.classList.toggle('is-disabled', !v);
+      const pill = $('.sw-pill', row);
+      if (pill) pill.hidden = v;
+      persistSoon();
+      const onActive = (state.config.widgets || []).some((x) => x.id === w.id);
+      if (onActive) replaceWidgetCard(w);
+      void syncPluginsWithCompanion({ apply: true });
+      swNotify(v ? `已启用 ${title}` : `已停用 ${title}`);
+    });
+    toggle.title = '启用 / 停用';
+    toggle.setAttribute('aria-label', `启用或停用 ${title}`);
+    const editBtn = swButton('设置', () => {
+      const home = swPluginPageOf(w);
+      if (home && state.config?.activePage !== home.id) switchPage(home.id);
+      openEditModal(w.id);
+    });
+    editBtn.classList.add('sw-installed-btn');
+    const delBtn = swButton('卸载', () => { void swUninstallPlugin(w); });
+    delBtn.classList.add('sw-installed-btn', 'sw-installed-del');
+    ctrl.append(toggle, editBtn, delBtn);
+    row.appendChild(ctrl);
+    return row;
+  }
+
+  async function swUninstallPlugin(w) {
+    if (!w) return;
+    const home = swPluginPageOf(w);
+    if (home && state.config?.activePage !== home.id) switchPage(home.id);
+    await removeWidget(w.id);
+    await syncPluginsWithCompanion({ apply: true });
+    if (state.swReady) void renderPluginCatalog();
+  }
+
+  function swEndPluginDrag() {
+    const wrap = $('#pluginCatalog');
+    state.swPluginDrag = null;
+    if (!wrap) return;
+    wrap.classList.remove('sw-dragging-installed', 'sw-dragging-catalog');
+    $$('.dragging', wrap).forEach((el) => el.classList.remove('dragging'));
+    $$('.sw-plugin-drop-over', wrap).forEach((el) => el.classList.remove('sw-plugin-drop-over'));
+    const trash = $('#swPluginTrash', wrap);
+    if (trash) trash.classList.remove('over');
+  }
+
+  // 只调整一页里 jsplugin 组件之间的相对顺序，其他类型组件位置不动
+  function swApplyPluginOrder(list, orderedIds) {
+    const pos = [];
+    list.forEach((w, i) => { if (w && w.type === 'jsplugin') pos.push(i); });
+    const ids = pos.map((i) => list[i].id);
+    if (ids.length !== orderedIds.length) return false;
+    const set = new Set(ids);
+    if (!orderedIds.every((id) => set.has(id))) return false;
+    if (ids.join('|') === orderedIds.join('|')) return false;
+    const byId = new Map(list.map((w) => [w.id, w]));
+    orderedIds.forEach((id, k) => { list[pos[k]] = byId.get(id); });
+    return true;
+  }
+
+  function swCommitPluginOrder(pageId, orderedIds) {
+    const page = (state.config?.pages || []).find((p) => p.id === pageId);
+    if (!page || !orderedIds.length) return;
+    let changed = false;
+    if (state.config.activePage === pageId) {
+      const list = state.config.widgets || [];
+      changed = swApplyPluginOrder(list, orderedIds);
+      page.widgets = list;
+      if (changed) {
+        const grid = $('#grid');
+        for (const w of list) {
+          const card = grid && $(`.card[data-id="${cssEscape(w.id)}"]`, grid);
+          if (card) grid.appendChild(card);
+        }
+      }
+    } else {
+      changed = swApplyPluginOrder(page.widgets || [], orderedIds);
+    }
+    if (changed) {
+      persistSoon();
+      swNotify('已调整插件顺序');
+    }
   }
 
   function renderSwPlugins(wrap, all) {
@@ -8926,38 +9036,16 @@
     wrap.appendChild(swHeader('已安装'));
     const installedBox = document.createElement('div');
     installedBox.id = 'swPluginInstalled';
+    installedBox.className = 'sw-plugin-dropzone';
     const entries = swPluginInstalledEntries();
-    if (!entries.length) installedBox.appendChild(swMuted('还没有安装插件 从下方目录安装'));
-    for (const { w, page } of entries) {
-      const opts = w.options || {};
-      const meta = `${page?.name || '页面'} · ${opts.pluginVersion ? `v${opts.pluginVersion}` : '未标版本'} · ${opts.pluginUrl || ''}`;
-      const onActivePage = () => (state.config.widgets || []).some((x) => x.id === w.id);
-      const toggle = swToggle(opts.pluginEnabled !== false, (v) => {
-        w.options = w.options || {};
-        w.options.pluginEnabled = v;
-        persistSoon();
-        if (onActivePage()) replaceWidgetCard(w);
-        void syncPluginsWithCompanion({ apply: true });
-        swNotify(v ? `已启用 ${w.title || '插件'}` : `已停用 ${w.title || '插件'}`);
-      });
-      const ensureActive = () => {
-        if (onActivePage()) return;
-        const home = swPluginPageOf(w);
-        if (home) switchPage(home.id);
-      };
-      const editBtn = swIconButton('edit', '编辑插件', () => { ensureActive(); openEditModal(w.id); });
-      const delBtn = swIconButton('trash', '删除插件', async () => {
-        ensureActive();
-        await removeWidget(w.id);
-        void renderPluginCatalog();
-        await syncPluginsWithCompanion({ apply: true });
-      });
-      installedBox.appendChild(swRow({
-        icon: 'code', title: w.title || 'JS 插件', desc: meta,
-        keywords: 'installed 已安装 启用 停用', ctrl: [toggle, editBtn, delBtn],
-      }));
-    }
+    if (!entries.length) installedBox.appendChild(swMuted('还没有安装插件 从下方目录拖到这里或点安装'));
+    for (const { w, page } of entries) installedBox.appendChild(swInstalledRow(w, page));
     wrap.appendChild(installedBox);
+    const trash = document.createElement('div');
+    trash.className = 'sw-plugin-trash';
+    trash.id = 'swPluginTrash';
+    trash.innerHTML = `${icon('trash')}<span>拖到这里卸载</span>`;
+    wrap.appendChild(trash);
 
     wrap.appendChild(swHeader('插件目录'));
     const filter = document.createElement('input');
@@ -8994,7 +9082,7 @@
       + '<button type="button" class="sw-link" data-plugin-publish>发布插件</button>'
       + '<a class="sw-link" href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>';
     wrap.appendChild(links);
-    wrap.appendChild(swMuted('安装与移除立即写入配置 插件在 Web Worker 中按声明权限运行'));
+    wrap.appendChild(swMuted('拖目录行到「已安装」直接安装 · 拖已安装行可排序或拖到下方卸载 · 插件在 Web Worker 中按声明权限运行'));
   }
 
   // 单个插件的安装、移除、更新只动它自己的卡片。之前这里统一走
@@ -9439,7 +9527,7 @@
     const m = $('#modal');
     m.hidden = true;
     const card = $('#modalCard');
-    if (card) card.classList.remove('library-modal');
+    if (card) card.classList.remove('library-modal', 'sw-plugin-modal');
     const cancel = $('#modalCancel');
     if (cancel) cancel.textContent = '取消';
     state.modal = null;
@@ -9484,8 +9572,198 @@
     if (state.wallpaperFormsReady) syncWallpaperFormProxies();
   }
 
+  // ---- 设置窗口的 JS 插件二级页面：插件信息头 + 简略/详细 双模式 ----
+  // 简略只展示插件 manifest 的 settings 配置项（自定义新建时额外给出 名称 + 插件地址）；
+  // 详细展示卡片、来源、运行参数与插件配置。两套字段共用同一批 DOM 节点，切模式只挪位置，
+  // 隐藏的字段仍在 DOM 里，collectForm() 不会丢值。
+  function swSetPluginEmpty(text) {
+    const slot = $('#pluginSettingsSlot');
+    if (!slot) return;
+    mountFormHtml(slot, `<div class="sw-pm-empty">${icon('code')}<span>${esc(text)}</span></div>`);
+  }
+
+  function swUpdatePluginHero(manifest, opts = {}) {
+    const root = $('#swPluginEditor');
+    if (!root) return;
+    const mode = state.modal?.mode;
+    const titleInput = $('#fTitle');
+    const nameEl = $('#swPmName');
+    if (mode === 'add' && titleInput && titleInput.dataset.auto !== '0' && manifest.name) {
+      titleInput.value = manifest.name;
+    }
+    if (nameEl) nameEl.textContent = (titleInput?.value || manifest.name || 'JS 插件').trim() || 'JS 插件';
+    const ver = $('#swPmVersion');
+    if (ver) {
+      const v = String(manifest.version || opts.pluginVersion || '').trim();
+      ver.textContent = v ? `v${v}` : '';
+      ver.hidden = !v;
+    }
+    const src = $('#swPmSource');
+    if (src) {
+      const key = String(opts.pluginSource || (mode === 'add' ? 'custom' : '')).trim();
+      const label = { bundled: '内置', repo: '外部仓库', manifest: '远程', url: '地址' }[key] || '自定义';
+      src.textContent = label;
+    }
+    const desc = $('#swPmDesc');
+    if (desc) desc.textContent = String(manifest.description || '这个插件没有填写描述');
+    const chips = $('#swPmChips');
+    if (chips) {
+      const risk = String(manifest.risk || 'low');
+      const riskLabel = PluginSecurity ? PluginSecurity.riskLabel(risk) : risk;
+      const perms = PluginSecurity ? PluginSecurity.permissionText(manifest) : '';
+      const tags = Array.isArray(manifest.tags) ? manifest.tags.slice(0, 4) : [];
+      chips.innerHTML = `<span class="sw-pm-chip risk-${esc(risk)}">${esc(riskLabel)}</span>`
+        + (perms ? `<span class="sw-pm-chip">${esc(perms)}</span>` : '')
+        + (manifest.author ? `<span class="sw-pm-chip soft">${esc(manifest.author)}</span>` : '')
+        + tags.map((tag) => `<span class="sw-pm-chip soft">${esc(tag)}</span>`).join('');
+    }
+  }
+
+  function swSetPluginMode(mode) {
+    const root = $('#swPluginEditor');
+    if (!root) return;
+    const simple = mode !== 'detail';
+    root.dataset.mode = simple ? 'simple' : 'detail';
+    $$('.sw-seg-btn', root).forEach((b) => {
+      const on = b.dataset.pmMode === (simple ? 'simple' : 'detail');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const simplePane = $('#swPmSimple', root);
+    const detailPane = $('#swPmDetail', root);
+    if (simplePane) simplePane.hidden = !simple;
+    if (detailPane) detailPane.hidden = simple;
+    const hint = $('#swPmModeHint', root);
+    if (hint) hint.textContent = simple ? '只显示插件需要配置的项' : '显示全部字段 包括地址、运行参数与脚本';
+    const isAdd = state.modal?.mode === 'add';
+    const essentials = $('#swPmEssentials', root);
+    const config = $('#swPmConfig', root);
+    const titleField = $('#swPmFieldTitle', root);
+    const urlField = $('#swPmFieldUrl', root);
+    const essGrid = $('#swPmEssGrid', root);
+    const cardGrid = $('#swPmCardGrid', root);
+    const sourceGrid = $('#swPmSourceGrid', root);
+    if (simple) {
+      if (essentials) essentials.hidden = !isAdd;
+      if (isAdd) {
+        if (titleField && essGrid) essGrid.appendChild(titleField);
+        if (urlField && essGrid) essGrid.appendChild(urlField);
+      } else {
+        if (titleField && cardGrid) cardGrid.insertBefore(titleField, cardGrid.firstChild);
+        if (urlField && sourceGrid) sourceGrid.insertBefore(urlField, sourceGrid.firstChild);
+      }
+      const home = $('#swPmSimpleHome', root);
+      if (config && home) home.appendChild(config);
+    } else {
+      if (essentials) essentials.hidden = true;
+      if (titleField && cardGrid) cardGrid.insertBefore(titleField, cardGrid.firstChild);
+      if (urlField && sourceGrid) sourceGrid.insertBefore(urlField, sourceGrid.firstChild);
+      const home = $('#swPmSettingsHome', root);
+      if (config && home) home.appendChild(config);
+    }
+  }
+
+  function renderSwPluginEditor(preset, existing) {
+    const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
+    const isAdd = !existing;
+    const title = existing?.title || preset.defaultTitle || preset.name;
+    const size = existing?.size || preset.defaultSize || 'medium';
+    const card = $('#modalCard');
+    card?.classList.add('sw-plugin-modal');
+    $('#modalTitle').textContent = isAdd ? '添加 JS 插件' : '插件设置';
+    $('#modalOk').textContent = isAdd ? '添加' : '保存';
+    $('#modalOk').style.display = '';
+    const fields = new Map((preset.fields || []).map((f) => [f.key, f]));
+    const fieldHtml = (key) => {
+      const f = fields.get(key);
+      return f ? renderField(f, opts[key] ?? f.default) : '';
+    };
+    $('#modalBody').innerHTML = `
+      <div class="sw-pm" id="swPluginEditor" data-mode="simple">
+        <div class="sw-pm-hero">
+          <span class="sw-pm-avatar">${icon('code')}</span>
+          <div class="sw-pm-id">
+            <div class="sw-pm-titlerow">
+              <strong id="swPmName">${esc(title)}</strong>
+              <span class="sw-pm-badge" id="swPmVersion" hidden></span>
+              <span class="sw-pm-badge src" id="swPmSource">${isAdd ? '自定义' : ''}</span>
+            </div>
+            <p class="sw-pm-desc" id="swPmDesc">${isAdd ? '填写插件地址后自动读取 manifest 与可配置项' : '正在读取插件信息…'}</p>
+            <div class="sw-pm-chips" id="swPmChips"></div>
+          </div>
+        </div>
+        <div class="sw-pm-bar">
+          <div class="sw-seg" role="tablist" aria-label="显示模式">
+            <button type="button" class="sw-seg-btn active" data-pm-mode="simple" role="tab" aria-selected="true">简略</button>
+            <button type="button" class="sw-seg-btn" data-pm-mode="detail" role="tab" aria-selected="false">详细</button>
+          </div>
+          <span class="sw-pm-bar-hint" id="swPmModeHint">只显示插件需要配置的项</span>
+        </div>
+        <div class="sw-pm-pane" id="swPmSimple">
+          <div class="sw-pm-sec" id="swPmEssentials" hidden>
+            <div class="sw-pm-sec-head">基本信息</div>
+            <div class="sw-pm-grid2" id="swPmEssGrid"></div>
+            <p class="sw-pm-note">${icon('info')}<span>填好地址后会自动读取插件的 manifest 与可配置项</span></p>
+          </div>
+          <div id="swPmSimpleHome"></div>
+        </div>
+        <div class="sw-pm-pane" id="swPmDetail" hidden>
+          <section class="sw-pm-sec">
+            <div class="sw-pm-sec-head">卡片</div>
+            <div class="sw-pm-grid2" id="swPmCardGrid">
+              <label class="field" id="swPmFieldTitle"><span>标题</span><input id="fTitle" type="text" value="${esc(title)}"></label>
+              <label class="field" id="swPmFieldSize"><span>尺寸</span><select id="fSize">${sizeOptions(size)}</select></label>
+            </div>
+            ${fieldHtml('openUrl')}
+          </section>
+          <section class="sw-pm-sec">
+            <div class="sw-pm-sec-head">来源</div>
+            <div class="sw-pm-grid2" id="swPmSourceGrid">
+              ${fieldHtml('pluginUrl')}
+              ${fieldHtml('manifestUrl')}
+            </div>
+            ${fieldHtml('pluginCode')}
+          </section>
+          <section class="sw-pm-sec">
+            <div class="sw-pm-sec-head">运行</div>
+            <div class="sw-pm-grid2" id="swPmRunGrid">
+              ${fieldHtml('timeout')}
+              ${fieldHtml('refresh')}
+            </div>
+          </section>
+          <div id="swPmSettingsHome"></div>
+        </div>
+        <div class="sw-pm-sec sw-pm-config" id="swPmConfig">
+          <div class="sw-pm-sec-head">插件配置</div>
+          <div id="pluginSettingsSlot" class="sw-pm-slot"></div>
+        </div>
+      </div>`;
+    const body = $('#modalBody');
+    const urlField = $('[data-field="pluginUrl"]', body)?.closest('.field');
+    if (urlField) urlField.id = 'swPmFieldUrl';
+    const titleInput = $('#fTitle', body);
+    titleInput?.addEventListener('input', () => {
+      titleInput.dataset.auto = '0';
+      const nameEl = $('#swPmName', body);
+      if (nameEl) nameEl.textContent = titleInput.value.trim() || preset.name;
+    });
+    $$('.sw-seg-btn', body).forEach((btn) => {
+      btn.addEventListener('click', () => swSetPluginMode(btn.dataset.pmMode));
+    });
+    swSetPluginMode('simple');
+    hydratePluginSettings(opts);
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms();
+      syncWallpaperFormProxies();
+    }
+  }
+
   function renderWidgetForm(preset, existing) {
     if (wallpaperFormsActive() && !state.wallpaperFormsReady) installWallpaperFormGuards();
+    if (preset.type === 'jsplugin' && state.swReady) {
+      renderSwPluginEditor(preset, existing);
+      return;
+    }
     const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
     const html = `
       <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(existing?.title || preset.defaultTitle || preset.name)}"></label>
@@ -9510,9 +9788,13 @@
   async function hydratePluginSettings(opts = {}) {
     const slot = $('#pluginSettingsSlot');
     if (!slot) return;
+    const swEditor = $('#swPluginEditor');
     const raw = String(opts.pluginUrl || '').trim();
     const code = String(opts.pluginCode || '').trim();
-    if (!raw && !code) return;
+    if (!raw && !code) {
+      if (swEditor) swSetPluginEmpty('填写插件地址后 这里会列出插件需要配置的项');
+      return;
+    }
     try {
       const manifest = await loadPluginManifest(code ? (opts.manifestUrl || '') : raw, opts);
       const fields = Array.isArray(manifest.settings) ? manifest.settings : [];
@@ -9524,6 +9806,17 @@
           <b>${esc(PluginSecurity.riskLabel(manifest.risk))}</b>
           <span>${esc(PluginSecurity.permissionText(manifest))}</span>
         </div>`;
+      // 设置窗口的插件二级页面：头和权限信息在 hero 里，槽位只渲染插件自己的配置项
+      if (swEditor) {
+        swUpdatePluginHero(manifest, opts);
+        if (!fields.length && !custom) {
+          swSetPluginEmpty('这个插件不需要额外配置 直接保存即可');
+          return;
+        }
+        mountFormHtml(slot, `<div class="plugin-settings sw-pm-settings">${fields.map((f) => renderField(f, opts[f.key] ?? f.default)).join('')}${custom ? `<div class="plugin-settings-html">${custom}</div>` : ''}</div>`);
+        void hydrateShortcutPickers(slot, opts);
+        return;
+      }
       if (!fields.length && !custom) {
         mountFormHtml(slot, `<div class="plugin-settings">${perms}</div>`);
         return;
@@ -9539,6 +9832,10 @@
         </div>`);
       void hydrateShortcutPickers(slot, opts);
     } catch (err) {
+      if (swEditor) {
+        swSetPluginEmpty(`manifest 加载失败：${err.message || '加载失败'}`);
+        return;
+      }
       mountFormHtml(slot, `<div class="plugin-settings"><div class="plugin-settings-head">插件设置</div><p class="css-hint">manifest 加载失败：${esc(err.message || '加载失败')}</p></div>`);
     }
   }
@@ -10005,6 +10302,7 @@
     if (added) appendWidgetCard(added);
     else if (edited) replaceWidgetCard(edited);
     renderWidgetList();
+    if (state.swReady && m.preset?.type === 'jsplugin') void renderPluginCatalog();
   }
 
   function uniqueId(type) {
@@ -10745,6 +11043,79 @@
         const removeBtn = e.target.closest('[data-remove-plugin]');
         if (removeBtn) { removeInstalledPlugin(Number(removeBtn.dataset.removePlugin)); return; }
       });
+
+      // ---- 设置窗口插件页：拖动排序 / 拖入已安装安装 / 拖到卸载区卸载 ----
+      const dragCls = () => pluginCatalog.classList;
+      pluginCatalog.addEventListener('dragstart', (e) => {
+        if (!state.swReady) return;
+        const installedRow = e.target.closest?.('.sw-installed-row');
+        if (installedRow) {
+          state.swPluginDrag = { kind: 'installed', id: installedRow.dataset.swPluginId, pageId: installedRow.dataset.swPluginPage };
+          installedRow.classList.add('dragging');
+          dragCls().add('sw-dragging-installed');
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', `sw-installed:${installedRow.dataset.swPluginId}`); } catch (_) { /* ignore */ }
+          return;
+        }
+        const catRow = e.target.closest?.('.sw-plugin-row');
+        if (catRow && catRow.dataset.pluginIndex != null && !e.target.closest?.('button')) {
+          state.swPluginDrag = { kind: 'catalog', index: Number(catRow.dataset.pluginIndex) };
+          catRow.classList.add('dragging');
+          dragCls().add('sw-dragging-catalog');
+          try { e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', `sw-catalog:${catRow.dataset.pluginIndex}`); } catch (_) { /* ignore */ }
+        }
+      });
+      pluginCatalog.addEventListener('dragover', (e) => {
+        const drag = state.swPluginDrag;
+        if (!drag) return;
+        if (drag.kind === 'catalog') {
+          const zone = e.target.closest?.('#swPluginInstalled');
+          $$('.sw-plugin-drop-over', pluginCatalog).forEach((el) => { if (el !== zone) el.classList.remove('sw-plugin-drop-over'); });
+          if (zone) { e.preventDefault(); zone.classList.add('sw-plugin-drop-over'); }
+          return;
+        }
+        const trash = e.target.closest?.('#swPluginTrash');
+        $$('#swPluginTrash.over', pluginCatalog).forEach((el) => { if (el !== trash) el.classList.remove('over'); });
+        if (trash) { e.preventDefault(); trash.classList.add('over'); return; }
+        if (e.target.closest?.('#swPluginInstalled')) e.preventDefault();
+        const overRow = e.target.closest?.('.sw-installed-row');
+        if (!overRow || overRow.dataset.swPluginId === drag.id) return;
+        if (overRow.dataset.swPluginPage !== drag.pageId) return;
+        e.preventDefault();
+        const dragRow = $(`.sw-installed-row[data-sw-plugin-id="${cssEscape(drag.id)}"]`, pluginCatalog);
+        if (!dragRow) return;
+        const rect = overRow.getBoundingClientRect();
+        const before = e.clientY < rect.top + rect.height / 2;
+        overRow.parentNode.insertBefore(dragRow, before ? overRow : overRow.nextSibling);
+      });
+      pluginCatalog.addEventListener('drop', (e) => {
+        const drag = state.swPluginDrag;
+        if (!drag) return;
+        if (drag.kind === 'catalog') {
+          if (!e.target.closest?.('#swPluginInstalled')) return;
+          e.preventDefault();
+          const index = drag.index;
+          swEndPluginDrag();
+          void installPlugin(index);
+          return;
+        }
+        if (e.target.closest?.('#swPluginTrash')) {
+          e.preventDefault();
+          const w = swFindPluginById(drag.id);
+          swEndPluginDrag();
+          if (w) void swUninstallPlugin(w);
+        }
+      });
+      pluginCatalog.addEventListener('dragend', () => {
+        const drag = state.swPluginDrag;
+        if (!drag) return;
+        if (drag.kind === 'installed') {
+          const ids = $$('.sw-installed-row', pluginCatalog)
+            .filter((r) => r.dataset.swPluginPage === drag.pageId)
+            .map((r) => r.dataset.swPluginId);
+          swCommitPluginOrder(drag.pageId, ids);
+        }
+        swEndPluginDrag();
+      });
     }
 
     // 插件地址/脚本变了就重新拉一次插件声明的设置项
@@ -10752,7 +11123,7 @@
       const field = e.target?.dataset?.field;
       if (field !== 'pluginUrl' && field !== 'pluginCode') return;
       if (state.modal?.preset?.type !== 'jsplugin') return;
-      try { hydratePluginSettings(collectForm()); } catch (_) { /* 表单还没就绪 */ }
+      try { hydratePluginSettings(collectForm().options); } catch (_) { /* 表单还没就绪 */ }
     });
 
     // 侧栏：收缩、页面切换、设置
@@ -11639,6 +12010,7 @@
     if (!ed || state.swReady) return;
     state.swReady = true;
     ed.classList.add('settings-shell');
+    document.body.classList.add('sw-mode');
 
     // 顶栏：品牌 + 居中（搜索 / 宿主状态 / 保存）
     const head = $('.editor-head', ed);
