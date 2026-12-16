@@ -744,7 +744,9 @@
   white-space: nowrap;
 }
 .settings-shell .sw-plugin-install { min-width: 64px; }
-.settings-shell .sw-plugin-custom { margin-top: 10px; }
+/* #pluginCatalog 基础样式是 flex column（ID 优先级更高），子项默认拉伸；
+   自定义插件按钮按旧 WinUI3 左对齐自适应宽 */
+.settings-shell .sw-plugin-custom { margin-top: 10px; align-self: flex-start; }
 .settings-shell .sw-plugin-links {
   display: flex;
   gap: 14px;
