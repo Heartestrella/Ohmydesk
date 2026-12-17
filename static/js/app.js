@@ -9565,7 +9565,7 @@
     const m = $('#modal');
     m.hidden = true;
     const card = $('#modalCard');
-    if (card) card.classList.remove('library-modal', 'sw-plugin-modal');
+    if (card) card.classList.remove('library-modal', 'sw-plugin-modal', 'sw-widget-modal');
     const cancel = $('#modalCancel');
     if (cancel) cancel.textContent = '取消';
     state.modal = null;
@@ -9796,10 +9796,174 @@
     }
   }
 
+  // ---- 设置窗口的普通组件二级页面：组件信息头 + 简略/详细 双模式 ----
+  // 简略只显示这个组件真正需要配置的项（天气与坐标、接口与提取字段等），
+  // 详细再给出卡片标题、尺寸与全部参数。两套视图共用同一批字段 DOM 节点，
+  // 切模式只挪位置，收在隐藏容器里的字段仍然会被 collectForm() 收集到。
+  const SW_WIDGET_ICONS = {
+    weather: 'cloud-sun', custom: 'globe', chart: 'activity', bookmarks: 'bookmark',
+    alarm: 'clock', browser: 'terminal', runtime: 'cpu', jsplugin: 'code',
+  };
+  // 各组件在简略模式下的必要配置项；没有列出的组件按通用规则排除高级参数。
+  const SW_WIDGET_ESSENTIALS = {
+    weather: ['location', 'latitude', 'longitude', 'unit'],
+    custom: ['url', 'method', 'fields'],
+    chart: ['url', 'method', 'series', 'kind', 'unit'],
+    bookmarks: ['links'],
+    alarm: ['time', 'label', 'days'],
+    browser: [],
+    runtime: ['display', 'showCpu', 'showMemory', 'showDisk', 'showUptime', 'showFps'],
+  };
+  const SW_WIDGET_ADVANCED = new Set([
+    'refresh', 'timeout', 'fixture', 'headers', 'body', 'labelsPath', 'max',
+    'columns', 'sound', 'enabled', 'openUrl', 'manifestUrl', 'pluginCode', 'pluginUrl',
+  ]);
+
+  function swWidgetEssentials(preset) {
+    const fields = preset.fields || [];
+    if (Object.prototype.hasOwnProperty.call(SW_WIDGET_ESSENTIALS, preset.type)) {
+      const allow = new Set(SW_WIDGET_ESSENTIALS[preset.type]);
+      return fields.filter((f) => allow.has(f.key)).map((f) => f.key);
+    }
+    return fields.filter((f) => !SW_WIDGET_ADVANCED.has(f.key)).map((f) => f.key);
+  }
+
+  function swSetWidgetMode(mode) {
+    const root = $('#swWidgetEditor');
+    if (!root) return;
+    const simple = mode !== 'detail';
+    const essentials = (root.dataset.essentials || '').split(',').filter(Boolean);
+    root.dataset.mode = simple ? 'simple' : 'detail';
+    $$('.sw-seg-btn', root).forEach((b) => {
+      const on = b.dataset.wmMode === (simple ? 'simple' : 'detail');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const simplePane = $('#swWmSimple', root);
+    const detailPane = $('#swWmDetail', root);
+    if (simplePane) simplePane.hidden = !simple;
+    if (detailPane) detailPane.hidden = simple;
+    const hint = $('#swWmModeHint', root);
+    if (hint) {
+      hint.textContent = simple
+        ? (essentials.length ? '只显示组件需要配置的项 标题与尺寸在详细里调整' : '这个组件无需额外配置 直接保存即可')
+        : '显示全部字段 包括标题 尺寸与高级参数';
+    }
+    const nodes = $$('.sw-wm-field', root).sort((a, b) => Number(a.dataset.wmOrder) - Number(b.dataset.wmOrder));
+    const simpleSec = $('#swWmSimpleSec', root);
+    const emptyEl = $('#swWmSimpleEmpty', root);
+    const simpleSlot = $('#swWmSimpleFields', root);
+    const detailSlot = $('#swWmDetailFields', root);
+    const spare = $('#swWmSpare', root);
+    if (!simpleSlot || !detailSlot || !spare) return;
+    if (simple) {
+      const hasEssential = essentials.length > 0;
+      if (simpleSec) simpleSec.hidden = !hasEssential;
+      if (emptyEl) emptyEl.hidden = hasEssential;
+      nodes.forEach((n) => {
+        if (essentials.includes(n.dataset.wmField)) simpleSlot.appendChild(n);
+        else spare.appendChild(n);
+      });
+    } else {
+      nodes.forEach((n) => detailSlot.appendChild(n));
+    }
+  }
+
+  function renderSwWidgetEditor(preset, existing) {
+    const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
+    const isAdd = !existing;
+    const title = existing?.title || preset.defaultTitle || preset.name;
+    const size = existing?.size || preset.defaultSize || 'medium';
+    const fields = preset.fields || [];
+    const essentials = swWidgetEssentials(preset);
+    const essSet = new Set(essentials);
+    const iconName = SW_WIDGET_ICONS[preset.type] || 'grid';
+    const card = $('#modalCard');
+    card?.classList.add('sw-widget-modal');
+    $('#modalTitle').textContent = isAdd ? `添加 · ${preset.name}` : '编辑组件';
+    $('#modalOk').textContent = isAdd ? '添加' : '保存';
+    $('#modalOk').style.display = '';
+    const chips = [
+      '<span class="sw-pm-chip">内置组件</span>',
+      preset.clientOnly ? '<span class="sw-pm-chip">纯前端</span>' : '',
+      `<span class="sw-pm-chip soft">${fields.length ? `${fields.length} 项参数` : '无参数'}</span>`,
+    ].join('');
+    const showType = title !== preset.name;
+    $('#modalBody').innerHTML = `
+      <div class="sw-pm" id="swWidgetEditor" data-mode="simple" data-essentials="${esc(essentials.join(','))}">
+        <div class="sw-pm-hero">
+          <span class="sw-pm-avatar">${icon(iconName)}</span>
+          <div class="sw-pm-id">
+            <div class="sw-pm-titlerow">
+              <strong id="swWmName">${esc(title)}</strong>
+              <span class="sw-pm-badge src" id="swWmType"${showType ? '' : ' hidden'}>${esc(preset.name)}</span>
+            </div>
+            <p class="sw-pm-desc" id="swWmDesc">${esc(preset.description || '这个组件没有填写描述')}</p>
+            <div class="sw-pm-chips" id="swWmChips">${chips}</div>
+          </div>
+        </div>
+        <div class="sw-pm-bar">
+          <div class="sw-seg" role="tablist" aria-label="显示模式">
+            <button type="button" class="sw-seg-btn active" data-wm-mode="simple" role="tab" aria-selected="true">简略</button>
+            <button type="button" class="sw-seg-btn" data-wm-mode="detail" role="tab" aria-selected="false">详细</button>
+          </div>
+          <span class="sw-pm-bar-hint" id="swWmModeHint">只显示组件需要配置的项</span>
+        </div>
+        <div class="sw-pm-pane" id="swWmSimple">
+          <div class="sw-pm-sec" id="swWmSimpleSec">
+            <div class="sw-pm-sec-head">需要配置</div>
+            <div class="sw-pm-settings" id="swWmSimpleFields"></div>
+          </div>
+          <div class="sw-pm-empty" id="swWmSimpleEmpty" hidden>${icon('check')}<span>这个组件不需要额外配置 直接保存即可</span></div>
+        </div>
+        <div class="sw-pm-pane" id="swWmDetail" hidden>
+          <section class="sw-pm-sec">
+            <div class="sw-pm-sec-head">卡片</div>
+            <div class="sw-pm-grid2">
+              <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(title)}"></label>
+              <label class="field"><span>尺寸</span><select id="fSize">${sizeOptions(size)}</select></label>
+            </div>
+          </section>
+          <section class="sw-pm-sec">
+            <div class="sw-pm-sec-head">组件参数</div>
+            <div class="sw-pm-settings" id="swWmDetailFields"></div>
+          </section>
+        </div>
+        <div id="swWmSpare" hidden></div>
+      </div>`;
+    const body = $('#modalBody');
+    const titleInput = $('#fTitle', body);
+    titleInput?.addEventListener('input', () => {
+      const nameEl = $('#swWmName', body);
+      if (nameEl) nameEl.textContent = titleInput.value.trim() || preset.defaultTitle || preset.name;
+    });
+    $$('.sw-seg-btn', body).forEach((btn) => {
+      btn.addEventListener('click', () => swSetWidgetMode(btn.dataset.wmMode));
+    });
+    // 字段节点先生成到详细容器，再交给 swSetWidgetMode 按模式分流
+    const detailSlot = $('#swWmDetailFields', body);
+    fields.forEach((f, i) => {
+      const holder = document.createElement('div');
+      holder.innerHTML = renderField(f, opts[f.key]);
+      const el = holder.firstElementChild;
+      if (!el || !detailSlot) return;
+      el.classList.add('sw-wm-field');
+      el.dataset.wmField = f.key;
+      el.dataset.wmOrder = String(i);
+      detailSlot.appendChild(el);
+    });
+    swSetWidgetMode('simple');
+    if (state.wallpaperFormsReady) {
+      upgradeWallpaperForms();
+      syncWallpaperFormProxies();
+    }
+  }
+
   function renderWidgetForm(preset, existing) {
     if (wallpaperFormsActive() && !state.wallpaperFormsReady) installWallpaperFormGuards();
-    if (preset.type === 'jsplugin' && state.swReady) {
-      renderSwPluginEditor(preset, existing);
+    if (state.swReady) {
+      if (preset.type === 'jsplugin') renderSwPluginEditor(preset, existing);
+      else renderSwWidgetEditor(preset, existing);
       return;
     }
     const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };

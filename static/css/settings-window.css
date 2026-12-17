@@ -837,8 +837,9 @@
 }
 .settings-shell .sw-plugin-trash .ui-icon { width: 14px; height: 14px; }
 
-/* ---- 设置窗口的 JS 插件二级页面（弹窗在 #editor 外，用 body.sw-mode 限定） ---- */
-body.sw-mode #modalCard.sw-plugin-modal { width: min(720px, 100%); max-height: min(88dvh, 820px); }
+/* ---- 设置窗口的 JS 插件 / 普通组件二级页面（弹窗在 #editor 外，用 body.sw-mode 限定） ---- */
+body.sw-mode #modalCard.sw-plugin-modal,
+body.sw-mode #modalCard.sw-widget-modal { width: min(720px, 100%); max-height: min(88dvh, 820px); }
 .sw-pm { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .sw-pm [hidden] { display: none !important; }
 .sw-pm-hero {
@@ -963,15 +964,15 @@ body.sw-mode #modalCard.sw-plugin-modal { width: min(720px, 100%); max-height: m
   appearance: none;
   -webkit-appearance: none;
   flex: none;
-  width: 40px;
+  width: 44px;
   height: 20px;
   margin: 0;
-  border-radius: 10px;
-  border: 1px solid var(--color-border);
-  background: color-mix(in srgb, var(--color-foreground) 18%, transparent);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-foreground) 45%, transparent);
+  background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
   position: relative;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 150ms ease, border-color 150ms ease;
 }
 .sw-pm .field.switch-field input[type="checkbox"]::after {
   content: "";
@@ -981,16 +982,16 @@ body.sw-mode #modalCard.sw-plugin-modal { width: min(720px, 100%); max-height: m
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--color-foreground-subtle);
-  transition: transform 120ms ease, background 120ms ease;
+  background: color-mix(in srgb, var(--color-foreground) 62%, transparent);
+  transition: transform 150ms ease, background 150ms ease;
 }
 .sw-pm .field.switch-field input[type="checkbox"]:checked {
   background: var(--color-brand);
   border-color: var(--color-brand);
 }
 .sw-pm .field.switch-field input[type="checkbox"]:checked::after {
-  transform: translateX(20px);
-  background: #fff;
+  transform: translateX(24px);
+  background: var(--color-primary-foreground, #fff);
 }
 .sw-pm-note {
   margin: 0;
@@ -1014,3 +1015,38 @@ body.sw-mode #modalCard.sw-plugin-modal { width: min(720px, 100%); max-height: m
   font-size: 12px;
 }
 .sw-pm-empty .ui-icon { width: 15px; height: 15px; flex: none; }
+/* 列表编辑器（导航链接 / 提取字段 / 数据序列）在二级页面内对齐 WinUI 输入框 */
+.sw-pm .list-editor { gap: 6px; }
+.sw-pm .list-head { font-size: 11px; color: var(--color-foreground-subtle); }
+.sw-pm .list-row { gap: 6px; }
+.sw-pm .list-row input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  border-bottom-color: color-mix(in srgb, var(--color-foreground) 32%, transparent);
+  background: var(--color-input);
+  font-size: 12.5px;
+}
+.sw-pm .list-row input:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  border-bottom-color: var(--color-brand);
+  box-shadow: inset 0 -1px 0 var(--color-brand);
+}
+.sw-pm .list-del {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--color-foreground-subtle);
+}
+.sw-pm .list-del .ui-icon { width: 12px; height: 12px; }
+.sw-pm .list-add {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--color-foreground-subtle);
+}
