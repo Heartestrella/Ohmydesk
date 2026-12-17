@@ -838,6 +838,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.settings-shell .sw-plugin-row .sw-desc {
+  color: var(--color-foreground-subtle);
+  font-size: 12px;
+  line-height: 1.45;
+}
 .settings-shell .sw-plugin-empty {
   display: flex;
   flex-direction: column;
@@ -1011,6 +1016,13 @@
   color: var(--color-brand);
 }
 .sw-pm-desc { margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-foreground-subtle); }
+.sw-pm-hero .plugin-desc-card { margin-top: 2px; padding: 8px 10px; }
+.sw-pm-hero .plugin-desc-card .sw-pm-desc {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--color-foreground);
+}
 .sw-pm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sw-pm-chips:empty { display: none; }
 .sw-pm-chip {

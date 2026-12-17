@@ -106,6 +106,8 @@ a .ui-icon { pointer-events: none; }
   --color-chart-5: #ff8a30;
   --color-chart-6: #42c8c8;
   --color-accent: #001d3d;
+  --color-link: #7cb7ff;
+  --color-link-hover: #b3d4ff;
   --accent: var(--color-brand);
 
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -159,6 +161,8 @@ a .ui-icon { pointer-events: none; }
   --color-chart-5: #e07b00;
   --color-chart-6: #0aa7a7;
   --color-accent: #ebf4ff;
+  --color-link: #0969da;
+  --color-link-hover: #0550ae;
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.08);
   --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.14);
 }
@@ -1803,9 +1807,45 @@ button.plugin-list-item {
 .gh-confirm-ok { background: #b3261e; border-color: #b3261e; color: #fff; }
 .gh-confirm-ok:hover { background: #8f1d17; border-color: #8f1d17; }
 .gh-confirm .modal-body { gap: 10px; }
+.gh-confirm-lead[hidden] { display: none; }
+.gh-confirm.gh-confirm-has-lead .modal-card { width: min(520px, 100%); }
 .gh-confirm.gh-confirm-wide .modal-card { width: min(680px, 100%); }
 .gh-confirm-extra[hidden] { display: none; }
 html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
+
+/* 插件 / manifest 描述：给简介一个第一眼能看到的层级 */
+.plugin-desc-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-info) 24%, var(--color-border));
+  border-left: 3px solid var(--color-link);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-info) 9%, var(--color-surface));
+}
+.plugin-desc-tag {
+  flex: none;
+  margin-top: 1px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-info) 18%, transparent);
+  color: var(--color-link);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+.plugin-desc-text {
+  margin: 0;
+  color: var(--color-foreground);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.gh-confirm .plugin-desc-text { font-size: var(--text-ui-base); }
+.gh-confirm .plugin-desc-card { padding: 10px 12px; }
 
 /* 插件 README（安装确认框与插件设置页共用） */
 .plugin-readme-box {
@@ -1871,7 +1911,17 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 .plugin-readme li > ul,
 .plugin-readme li > ol { margin: 3px 0; }
 .plugin-readme strong { color: var(--color-foreground); font-weight: 600; }
-.plugin-readme a { color: var(--color-accent, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+.plugin-readme a {
+  color: var(--color-link, var(--color-info));
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 58%, transparent);
+  text-underline-offset: 2px;
+}
+.plugin-readme a:hover {
+  color: var(--color-link-hover, var(--color-link));
+  text-decoration-color: currentColor;
+}
 .plugin-readme code {
   padding: 1px 4px;
   border-radius: 4px;

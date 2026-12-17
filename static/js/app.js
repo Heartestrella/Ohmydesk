@@ -2174,11 +2174,25 @@
     if (!modal) return Promise.resolve(window.confirm(message));
     if (confirmResolver) settleConfirm(false);
     const title = $('#ghConfirmTitle');
+    const lead = $('#ghConfirmLead');
     const text = $('#ghConfirmText');
     const extra = $('#ghConfirmExtra');
     const ok = $('#ghConfirmOk');
     const cancel = $('#ghConfirmCancel');
     if (title) title.textContent = options.title || '确认操作';
+    let hasLead = false;
+    if (lead) {
+      const leadHtml = String(options.leadHtml || '').trim();
+      if (leadHtml) {
+        lead.innerHTML = PluginSecurity && typeof PluginSecurity.sanitizeHtml === 'function'
+          ? PluginSecurity.sanitizeHtml(leadHtml)
+          : leadHtml;
+        hasLead = true;
+      } else {
+        lead.innerHTML = '';
+      }
+      lead.hidden = !hasLead;
+    }
     if (text) {
       text.textContent = String(message || '');
       text.hidden = !String(message || '');
@@ -2196,6 +2210,7 @@
       }
       extra.hidden = !hasExtra;
     }
+    modal.classList.toggle('gh-confirm-has-lead', hasLead);
     modal.classList.toggle('gh-confirm-wide', Boolean(options.wide || hasExtra));
     if (ok) {
       ok.textContent = options.okText || '确定';
@@ -8851,10 +8866,12 @@
       : (Array.isArray(manifest.tags) ? manifest.tags : []);
     const version = pluginVersionOf(entry);
     const delta = permissionDelta(previousPermissions, pluginPermissionsOf(manifest));
+    const leadHtml = `<div class="plugin-desc-card">
+      <span class="plugin-desc-tag">简介</span>
+      <p class="plugin-desc-text">${esc(description || '这个插件没有填写描述')}</p>
+    </div>`;
     const lines = [
-      description || '（这个插件没有填写描述）',
-      ...(tags.length ? [`标签：${tags.join(' / ')}`] : []),
-      '',
+      ...(tags.length ? [`标签：${tags.join(' / ')}`, ''] : []),
       `作者：${entry.author || manifest.author || '未署名'}    版本：${version ? `v${version}` : '未知'}`,
       `能力：${PluginSecurity.permissionText(manifest)}`,
       ...(delta.length ? ['', '权限变化：', ...delta.map((line) => `• ${line}`)] : []),
@@ -8879,6 +8896,7 @@
       okText: isUpdate ? '更新' : '安装',
       cancelText: '取消',
       danger: manifest.risk === 'high' || delta.length > 0,
+      leadHtml,
       extraHtml,
       wide: Boolean(readme),
     });
@@ -10022,7 +10040,10 @@
               <span class="sw-pm-badge" id="swPmVersion" hidden></span>
               <span class="sw-pm-badge src" id="swPmSource">${isAdd ? '自定义' : ''}</span>
             </div>
-            <p class="sw-pm-desc" id="swPmDesc">${isAdd ? '填写插件地址后自动读取 manifest 与可配置项' : '正在读取插件信息…'}</p>
+            <div class="plugin-desc-card sw-pm-desc-card">
+              <span class="plugin-desc-tag">简介</span>
+              <p class="sw-pm-desc plugin-desc-text" id="swPmDesc">${isAdd ? '填写插件地址后自动读取 manifest 与可配置项' : '正在读取插件信息…'}</p>
+            </div>
             <div class="sw-pm-chips" id="swPmChips"></div>
           </div>
         </div>
