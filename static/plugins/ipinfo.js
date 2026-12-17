@@ -5,7 +5,7 @@ export const manifest = {
   "id": "ipinfo",
   "name": "公网 IP",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥",
   "tags": [
     "数据与行情",
@@ -19,8 +19,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

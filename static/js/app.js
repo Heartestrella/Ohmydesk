@@ -1,4 +1,4 @@
-/* wallpaper_ohmydesk 前端逻辑（无构建、无依赖） */
+/* Ohmydesk 前端逻辑（无构建、无依赖） */
 (() => {
   'use strict';
 
@@ -21,7 +21,7 @@
     return s.length > n ? `${s.slice(0, n - 1)}…` : s;
   };
 
-  // 图标全部使用 index.html 里的内联 SVG symbol 避免依赖系统 emoji 字体 
+  // 图标全部使用 index.html 里的内联 SVG symbol 避免依赖系统 emoji 字体
   const ICON_NAMES = new Set([
     'terminal', 'menu', 'theme', 'settings', 'chevron-left', 'chevron-right',
     'plus', 'search', 'close', 'keyboard', 'music', 'play', 'pause', 'prev',
@@ -180,17 +180,11 @@
     storeHydration: null,
     storePromise: null,
     storeSeq: 0,
-    wallpaperHost: null,
     bgVideoUrl: '',
     bgVideoWarned: '',
     bgVideoRetryTimer: 0,
     bgVideoRetrySeq: 0,
     bgVideoRetryAttempts: 0,
-    scenePlayer: null,
-    sceneKey: '',
-    sceneError: '',
-    hostRefreshTimer: 0,
-    library: null,
     idleTimer: 0,
     idleHidden: false,
     idleActivityAt: 0,
@@ -198,19 +192,16 @@
     bgAppliedKey: '',
     taskbarAppliedKey: '',
     opacityApplied: '',
-    wallpaperFormsReady: false,
-    wpKeyboardEl: null,
-    wpKeyboardTarget: null,
     uploadJobs: new Map(),
     pluginTag: '',
     pluginSyncPromise: null,
     pluginSyncTimer: 0,
     pluginStateApplied: false,
-    companionOnline: null,
-    companionStatusTimer: 0,
-    companionProbePromise: null,
-    companionProbedAt: 0,
-    companionPromptShown: false,
+    nativeHostOnline: null,
+    nativeHostStatusTimer: 0,
+    nativeHostProbePromise: null,
+    nativeHostProbedAt: 0,
+    nativeHostPromptShown: false,
     alarmFired: new Set(),
     alarmAudio: null,
     windowZ: 40,
@@ -239,10 +230,11 @@
   // =========================================================
   // 静态版：内置预设与本地配置
   // =========================================================
-  const STORE_KEY = 'wallpaper_ohmydesk-config-v1';
-  const LEGACY_STORE_KEY = 'go-homepage-static-config-v1';
-  const CSS_KEY = 'wallpaper_ohmydesk-css-v1';
-  const LEGACY_CSS_KEY = 'go-homepage-static-css-v1';
+  // 旧版存储 key 仅用于首启迁移，不再写入新数据。
+  const STORE_KEY = 'ohmydesk-config-v1';
+  const LEGACY_STORE_KEY = ['go-homepage-static-config-v1', 'wallpaper_' + 'ohmydesk-config-v1'];
+  const CSS_KEY = 'ohmydesk-css-v1';
+  const LEGACY_CSS_KEY = ['go-homepage-static-css-v1', 'wallpaper_' + 'ohmydesk-css-v1'];
   const PLUGIN_WORKER_URL = './js/plugin-worker.js';
   const PluginSecurity = window.OhmydeskPluginSecurity;
   if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝执行 JS 插件');
@@ -414,7 +406,7 @@
       description: 'Base64 / URL / HTML 实体编解码 纯本地处理 ',
       url: './plugins/codec.js',
       icon: 'code',
-      options: { mode: 'base64-encode', text: 'hello, wallpaper_ohmydesk', refresh: 3600 },
+      options: { mode: 'base64-encode', text: 'hello, ohmydesk', refresh: 3600 },
     },
     {
       name: '颜色转换',
@@ -645,13 +637,6 @@
     background: {
       mode: 'theme',
       url: '',
-      source: 'url',
-      libraryId: '',
-      libraryKind: '',
-      libraryTitle: '',
-      libraryUrl: 'http://127.0.0.1:17321',
-      scene: 'blackhole',
-      sceneAudio: false,
       opacity: 0.72,
       blur: 0,
       dim: 0.28,
@@ -795,44 +780,26 @@
     const active = pages.find((p) => p.id === (cfg && cfg.activePage)) || pages[0];
     out.pages = pages;
     out.activePage = active.id;
-    // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在 
+    // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
     if (window.__OHMYDESK_NATIVE__?.standalone) {
       // 桌面版不加载页面壁纸：桌面层透出 Windows 壁纸，控制面板用主题底色。
       out.background.mode = 'none';
       out.background.url = '';
-      out.background.libraryId = '';
-      out.background.libraryUrl = '';
-      if (!out.subtitle || /wallpaper_ohmydesk|wallpaper engine/i.test(out.subtitle)) {
+      if (!out.subtitle || /ohmydesk/i.test(out.subtitle)) {
         out.subtitle = 'Ohmydesk Desktop';
       }
     }
-    if (!['theme', 'image', 'video', 'scene', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
-    out.background.scene = ['blackhole', 'earth'].includes(out.background.scene) ? out.background.scene : 'blackhole';
-    out.background.source = ['url', 'library'].includes(out.background.source) ? out.background.source : 'url';
-    out.background.libraryId = typeof out.background.libraryId === 'string' ? out.background.libraryId : '';
-    out.background.libraryKind = ['image', 'video', 'scene'].includes(out.background.libraryKind) ? out.background.libraryKind : '';
-    out.background.libraryTitle = typeof out.background.libraryTitle === 'string' ? out.background.libraryTitle : '';
-    const nativeScene = nativeScenePresetForLibrary(out.background.libraryId, out.background.libraryTitle);
-    if (out.background.source === 'library' && nativeScene && out.background.libraryKind !== 'video') {
-      // 旧版本把这两张 Scene 壁纸存成了 cover 图；升级后自动切到真正的
-      // CEF WebGL 样本，避免用户再次看到“把 preview 放大”的静态背景。
-      out.background.mode = 'scene';
-      out.background.libraryKind = 'scene';
-      out.background.scene = nativeScene;
-      out.background.url = '';
-    } else if (out.background.source === 'library' && out.background.libraryKind === 'scene' && !nativeScene) {
-      // 0.5.7 曾把无法内嵌的 Scene 回退成 preview 封面；0.5.9 起
-      // 不再把 preview 当作可见背景，旧配置直接回到默认主题。
+    if (!['theme', 'image', 'video', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
+    delete out.background.scene;
+    delete out.background.sceneAudio;
+    if (out.background.source === 'library') {
+      // 旧版壁纸库配置已废弃，回退到主题背景。
       out.background.mode = 'theme';
       out.background.url = '';
-      out.background.libraryKind = '';
-      out.background.libraryId = '';
-      out.background.libraryTitle = '';
-      out.background.libraryNote = '';
     }
-    out.background.libraryUrl = typeof out.background.libraryUrl === 'string' ? out.background.libraryUrl : DEFAULT_CONFIG.background.libraryUrl;
+    for (const key of ['source', 'libraryId', 'libraryKind', 'libraryTitle', 'libraryUrl', 'libraryNote', 'scene', 'sceneAudio']) delete out.background[key];
     out.layoutMode = out.layoutMode === 'free' ? 'free' : 'grid';
     out.componentOpacity = clamp(Number.isFinite(Number(out.componentOpacity)) ? Number(out.componentOpacity) : 1, 0.2, 1);
     out.desktopGlass = out.desktopGlass === true || out.desktopGlass === 'true';
@@ -910,7 +877,7 @@
 
   function loadSavedConfig() {
     try {
-      const raw = localStorage.getItem(STORE_KEY) || localStorage.getItem(LEGACY_STORE_KEY);
+      const raw = localStorage.getItem(STORE_KEY) || LEGACY_STORE_KEY.map((key) => localStorage.getItem(key)).find(Boolean) || null;
       if (raw) {
         const parsed = JSON.parse(raw);
         // schema 2 允许只存 pages（顶层 widgets 是可选的镜像）。只认顶层 widgets
@@ -992,7 +959,7 @@
   }
 
   function loadSavedCss() {
-    try { return localStorage.getItem(CSS_KEY) || localStorage.getItem(LEGACY_CSS_KEY) || ''; } catch (_) { return ''; }
+    try { return localStorage.getItem(CSS_KEY) || LEGACY_CSS_KEY.map((key) => localStorage.getItem(key)).find(Boolean) || ''; } catch (_) { return ''; }
   }
 
   function persistCss(css) {
@@ -1253,25 +1220,20 @@
   }
 
   async function fetchRuntime(opts = {}) {
-    const host = state.wallpaperHost;
     const refreshSec = runtimeRefreshSec(opts.refresh);
     const wantFps = opts.showFps !== false;
-    const hostFps = Number(host?.fps) || 0;
-    const useHostFps = Boolean(wantFps && host?.isWallpaper && hostFps > 0);
     const readInfo = async () => {
-      const url = companionEndpoint('/sysinfo');
+      const url = nativeHostEndpoint('/sysinfo');
       if (!url) return null;
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : 0;
       try {
         const res = await fetch(url, { cache: 'no-store', signal: ctrl?.signal });
         return res.ok ? await res.json() : null;
-      } catch (_) { /* companion 未运行或超时 */ }
+      } catch (_) { /* nativeHost 未运行或超时 */ }
       finally { if (timer) clearTimeout(timer); }
     };
-    const fpsTask = useHostFps
-      ? Promise.resolve(hostFps)
-      : (wantFps ? measureFps(runtimeFpsWindow(refreshSec)) : Promise.resolve(null));
+    const fpsTask = wantFps ? measureFps(runtimeFpsWindow(refreshSec)) : Promise.resolve(null);
     // 系统指标与帧率并行探测 不再先后串行叠加等待
     const [info, measuredFps] = await Promise.all([readInfo(), fpsTask]);
     const fps = Number.isFinite(measuredFps) && measuredFps > 0 ? measuredFps : null;
@@ -1287,22 +1249,23 @@
       diskTotal: supported ? Number(info.diskTotal) || 0 : 0,
       uptimeSeconds: supported ? Number(info.uptimeSeconds) || 0 : 0,
       fps,
-      fpsFromHost: useHostFps,
-      source: supported ? 'companion' : '',
+      fpsFromHost: false,
+      source: supported ? 'nativeHost' : '',
       note: supported
         ? 'CPU 内存 磁盘来自 Native Host 系统 API'
         : (wantFps ? 'Native Host 未响应，只保留帧率采样' : 'Native Host 未响应'),
     };
   }
 
-  const PLUGIN_STORAGE_PREFIX = 'wallpaper_ohmydesk.plugin.';
+  const PLUGIN_STORAGE_PREFIX = 'ohmydesk.plugin.';
+  // 旧版插件存储前缀，仅用于首启迁移。
+  const LEGACY_PLUGIN_STORAGE_PREFIX = 'wallpaper_' + 'ohmydesk.plugin.';
   const PLUGIN_HTTP_LIMIT = 5 * 1024 * 1024;
-  const PLUGIN_COMPANION_READ = new Set(['health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'clipboard']);
-  const COMPANION_PATHS = {
+  const PLUGIN_NATIVE_HOST_READ = new Set(['health', 'sysinfo', 'shortcuts', 'lyrics', 'clipboard']);
+  const NATIVE_HOST_PATHS = {
     health: '/health',
     sysinfo: '/sysinfo',
     shortcuts: '/shortcuts',
-    wallpapers: '/wallpapers',
     lyrics: '/lyrics',
     arknights: '/arknights',
     http: '/http',
@@ -1314,9 +1277,6 @@
     'convert-status': '/convert/status',
     'convert-file': '/convert/file',
     'media-file': '/media-file',
-    'wallpaper-cover': '/wallpaper-cover',
-    'wallpaper-media': '/wallpaper-media',
-    'wallpaper-convert': '/wallpaper-convert',
   };
 
   function pluginManifestCacheKey(url, version = '') {
@@ -1404,13 +1364,28 @@
     return `${PLUGIN_STORAGE_PREFIX}${String(key || '').trim()}`;
   }
 
+  function migrateLegacyPluginStorage(manifest) {
+    const base = pluginStorageBase(manifest);
+    const legacyBase = `${LEGACY_PLUGIN_STORAGE_PREFIX}${manifest.id}.`;
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const k = localStorage.key(i) || '';
+        if (!k.startsWith(legacyBase)) continue;
+        const next = `${base}${k.slice(legacyBase.length)}`;
+        if (localStorage.getItem(next) == null) localStorage.setItem(next, localStorage.getItem(k));
+        localStorage.removeItem(k);
+      }
+    } catch (_) { /* ignore */ }
+  }
+
   function readPluginStorage(manifest, key, fallback = null) {
     try {
+      migrateLegacyPluginStorage(manifest);
       const scoped = pluginStorageKey(manifest, key);
       let raw = localStorage.getItem(scoped);
       if (raw == null) {
         // 0.4.x 只有一个全局命名空间；第一次读取时迁移到插件自己的命名空间。
-        const legacy = legacyPluginStorageKey(key);
+        const legacy = `${LEGACY_PLUGIN_STORAGE_PREFIX}${String(key || '').trim()}`;
         const old = localStorage.getItem(legacy);
         if (old != null) {
           localStorage.setItem(scoped, old);
@@ -1455,16 +1430,10 @@
     throw new Error(`插件未在 manifest 声明 API：${name}`);
   }
 
-  function requireCompanionOp(manifest, op) {
-    if (!manifest || !Array.isArray(manifest.companion)) throw new Error('插件没有 manifest');
-    if (manifest.companion.includes('*') || manifest.companion.includes(op)) return;
-    throw new Error(`插件未在 manifest 声明 companion：${op}`);
-  }
-
-  function requireWeapiKey(manifest, key) {
-    if (!manifest || !Array.isArray(manifest.weapi)) throw new Error('插件没有 manifest');
-    if (manifest.weapi.includes('*') || manifest.weapi.includes(key)) return;
-    throw new Error(`插件未在 manifest 声明旧版桌面接口：${key}`);
+  function requireNativeHostOp(manifest, op) {
+    if (!manifest || !Array.isArray(manifest.nativeHost)) throw new Error('插件没有 manifest');
+    if (manifest.nativeHost.includes('*') || manifest.nativeHost.includes(op)) return;
+    throw new Error(`插件未在 manifest 声明 Native Host：${op}`);
   }
 
   function pluginHttpOptions(raw) {
@@ -1523,11 +1492,11 @@
     return cookie;
   }
 
-  async function pluginCompanionHttpRequest(manifest, url, options, cookie, allowWithoutCompanionPermission = false) {
-    if (!allowWithoutCompanionPermission) {
-      requireCompanionOp(manifest, 'http');
+  async function pluginNativeHostHttpRequest(manifest, url, options, cookie, allowWithoutNativeHostPermission = false) {
+    if (!allowWithoutNativeHostPermission) {
+      requireNativeHostOp(manifest, 'http');
     } else {
-      // apis: ["http"] 已经授权 HTTP，只是旧 companion 没声明时也允许走本机代理。
+      // apis: ["http"] 已经授权 HTTP，只是旧 nativeHost 没声明时也允许走本机代理。
       requirePluginApi(manifest, 'http');
       const check = PluginSecurity.originAllowed(manifest, url);
       if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
@@ -1547,9 +1516,9 @@
       timeout,
       allowLocalNetwork: manifest.allowLocalNetwork === true,
     };
-    const result = allowWithoutCompanionPermission
-      ? await companionRequest(manifest, 'http', { body })
-      : await pluginCompanionCall(manifest, 'http', { body });
+    const result = allowWithoutNativeHostPermission
+      ? await nativeHostRequest(manifest, 'http', { body })
+      : await pluginNativeHostCall(manifest, 'http', { body });
     if (!result || result.ok === false) {
       throw new Error((result && result.error) || 'Native Host 请求失败');
     }
@@ -1570,7 +1539,7 @@
     const cookie = pluginCookieValue(rawOptions);
     if (cookie || rawOptions.credentials === 'include') {
       if (!cookie) throw new Error('带 Cookie 的请求需要传 options.cookie；本机服务没有浏览器 Cookie 罐');
-      return pluginCompanionHttpRequest(manifest, url, rawOptions, cookie);
+      return pluginNativeHostHttpRequest(manifest, url, rawOptions, cookie);
     }
     const { init, timeout } = pluginHttpOptions(params.options);
     const controller = new AbortController();
@@ -1583,7 +1552,7 @@
       // WebView2 直连失败时改走 Native Host 的本机 HTTP 代理：它能走系统代理，
       // 也绕开浏览器 CORS。apis: ["http"] 已在上面校验，cors 白名单保持不变。
       try {
-        return await pluginCompanionHttpRequest(manifest, url, rawOptions, '', true);
+        return await pluginNativeHostHttpRequest(manifest, url, rawOptions, '', true);
       } catch (nativeErr) {
         throw new Error(`网络或 CORS 拒绝：${err.message || '无法访问接口'}；本机代理也失败：${nativeErr.message || nativeErr}`);
       }
@@ -1602,7 +1571,7 @@
       // GitHub 一类站点在国内直连常被 403/429 或 TLS 拦截；改走本机代理再试一次。
       if (res.status === 403 || res.status === 429 || res.status >= 500) {
         try {
-          return await pluginCompanionHttpRequest(manifest, url, rawOptions, '', true);
+          return await pluginNativeHostHttpRequest(manifest, url, rawOptions, '', true);
         } catch (_) { /* 本机代理也失败时保留原始 HTTP 状态 */ }
       }
       throw new Error(`HTTP ${res.status}`);
@@ -1649,7 +1618,7 @@
     if (recent.length >= 10) throw new Error('打开链接过于频繁，请稍后再试');
     recent.push(now);
     PLUGIN_OPEN_LOG.set(key, recent);
-    if (isWallpaperMode()) return openExternalFromWallpaper(url);
+    if (isDesktopOverlay()) return openExternalFromOverlay(url);
     window.open(url, '_blank', 'noopener,noreferrer');
     return true;
   }
@@ -1658,8 +1627,8 @@
     requirePluginApi(manifest, 'clipboard');
     let text = '';
     // 壁纸 CEF 里 navigator.clipboard.readText() 可能一直 pending；
-    // 有 companion 时优先走它的只读接口。
-    const endpoint = companionEndpoint('/clipboard');
+    // 有 nativeHost 时优先走它的只读接口。
+    const endpoint = nativeHostEndpoint('/clipboard');
     if (endpoint) {
       try {
         const res = await fetch(endpoint, { cache: 'no-store' });
@@ -1680,33 +1649,33 @@
     return String(text || '').slice(0, 100000);
   }
 
-  async function pluginCompanionCall(manifest, op, params = {}) {
-    requireCompanionOp(manifest, op);
+  async function pluginNativeHostCall(manifest, op, params = {}) {
+    requireNativeHostOp(manifest, op);
     if (op === 'http') {
-      // 通用 Cookie 代理也必须服从 manifest.cors；否则 companion: ["http"]
+      // 通用 Cookie 代理也必须服从 manifest.cors；否则 nativeHost: ["http"]
       // 会变成绕过域名白名单的任意请求入口。
       const target = String(params && params.body && params.body.url || '').trim();
       const check = PluginSecurity.originAllowed(manifest, target);
       if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
     }
-    const path = COMPANION_PATHS[op];
+    const path = NATIVE_HOST_PATHS[op];
     if (!path) throw new Error(`未知本机服务接口：${op}`);
     const query = { ...(params && typeof params.query === 'object' ? params.query : {}) };
     delete query.op;
     delete query.token;
     const method = String(params && params.method || (params && params.body != null ? 'POST' : 'GET')).toUpperCase();
     if (method !== 'GET' && method !== 'POST') throw new Error('本机服务只允许 GET / POST');
-    const endpoint = companionEndpoint(path, method === 'GET' ? query : {});
+    const endpoint = nativeHostEndpoint(path, method === 'GET' ? query : {});
     if (!endpoint) throw new Error('Native Host 未启动或没有配置地址');
-    if (method === 'GET' && PLUGIN_COMPANION_READ.has(op)) {
-      const apiEndpoint = companionEndpoint('/api', { op, ...query });
+    if (method === 'GET' && PLUGIN_NATIVE_HOST_READ.has(op)) {
+      const apiEndpoint = nativeHostEndpoint('/api', { op, ...query });
       if (apiEndpoint) {
         try {
           const unified = await fetchJsonLoose(apiEndpoint, 5000);
           if (unified && unified.ok && unified.data !== undefined) return unified.data;
           if (unified && unified.error) throw new Error(unified.error);
         } catch (err) {
-          // 0.4.x companion 没有 /api，回退到旧端点；401 等明确错误不要掩盖。
+          // 0.4.x nativeHost 没有 /api，回退到旧端点；401 等明确错误不要掩盖。
           if (!/HTTP 404|HTTP 405|接口返回的不是 JSON/.test(String(err.message || err))) throw err;
         }
       }
@@ -1727,39 +1696,6 @@
       throw new Error(`本机服务 HTTP ${res.status}${detail ? `：${detail}` : ''}`);
     }
     return res.json();
-  }
-
-  // WE props 里可能带 companion 地址/ token（shortcutsurl / shortcutstoken），
-  // 插件只能看到清理后的快照，不能借 weapi 读取宿主凭据。
-  function redactHostSecrets(value, depth = 0) {
-    if (depth > 4 || value == null) return value;
-    if (Array.isArray(value)) return value.map((item) => redactHostSecrets(item, depth + 1));
-    if (typeof value !== 'object') return value;
-    const out = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (/token|secret|cookie|password|authorization|shortcutsurl/i.test(key)) continue;
-      if (typeof item === 'string') {
-        out[key] = item.replace(/([?&](?:token|key|secret|password)=)[^&]+/gi, '$1***');
-      } else {
-        out[key] = redactHostSecrets(item, depth + 1);
-      }
-    }
-    return out;
-  }
-
-  function pluginWeGet(manifest, key) {
-    requireWeapiKey(manifest, key);
-    const host = state.wallpaperHost || {};
-    switch (key) {
-      case 'host': return redactHostSecrets(host);
-      case 'props': return redactHostSecrets(host.props || {});
-      case 'fps': return Number(host.fps) || 0;
-      case 'paused': return Boolean(host.paused);
-      case 'media': return { ...(host.media || {}) };
-      case 'audio': return Array.isArray(host.audio) ? host.audio.slice(0, 128) : [];
-      case 'isWallpaper': return Boolean(host.isWallpaper);
-      default: throw new Error(`未知旧版桌面接口：${key}`);
-    }
   }
 
   const PLUGIN_SIDECAR_CALLS = new Map();
@@ -1822,12 +1758,10 @@
           return (navigator.storage && navigator.storage.estimate)
             ? navigator.storage.estimate()
             : null;
-        case 'companion.call':
-          return pluginCompanionCall(manifest, String(params.op || ''), params.params || {});
+        case 'nativeHost.call':
+          return pluginNativeHostCall(manifest, String(params.op || ''), params.params || {});
         case 'sidecar.call':
           return pluginSidecarCall(manifest, params);
-        case 'we.get':
-          return pluginWeGet(manifest, String(params.key || ''));
         case 'ui.openExternal':
           return pluginOpenExternal(manifest, params);
         default:
@@ -1861,12 +1795,9 @@
       sidecar: manifest && manifest.sidecar
         ? { call: (method, params = {}) => PluginHostApi.dispatch(manifest, 'sidecar.call', { method, params }) }
         : undefined,
-      companion: {
-        get: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'GET' } }),
-        post: (op, params = {}) => PluginHostApi.dispatch(manifest, 'companion.call', { op, params: { ...params, method: 'POST' } }),
-      },
-      we: {
-        get: (key) => PluginHostApi.dispatch(manifest, 'we.get', { key }),
+      nativeHost: {
+        get: (op, params = {}) => PluginHostApi.dispatch(manifest, 'nativeHost.call', { op, params: { ...params, method: 'GET' } }),
+        post: (op, params = {}) => PluginHostApi.dispatch(manifest, 'nativeHost.call', { op, params: { ...params, method: 'POST' } }),
       },
       storage: {
         get: (key, fallback = null) => PluginHostApi.dispatch(manifest, 'storage.get', { key, fallback }),
@@ -1941,8 +1872,7 @@
           version: manifest.version,
           apis: manifest.apis,
           cors: manifest.cors,
-          companion: manifest.companion,
-          weapi: manifest.weapi,
+          nativeHost: manifest.nativeHost,
           sidecar: manifest.sidecar,
         },
       });
@@ -1999,7 +1929,7 @@
     return data && typeof data === 'object' ? data : null;
   }
 
-  // 给壁纸桥和第三方脚本的最小入口；宿主仍按 manifest 校验权限。
+  // 给第三方脚本的最小入口；宿主仍按 manifest 校验权限。
   window.OhmydeskRunPlugin = (pluginUrl, options = {}) => fetchJsPlugin({
     pluginUrl,
     timeout: Number(options.timeout) || 20000,
@@ -2161,7 +2091,7 @@
     });
   }
 
-  // 壁纸模式的 CEF 对原生 confirm 支持很差 统一走页面内确认框 
+  // 壁纸模式的 CEF 对原生 confirm 支持很差 统一走页面内确认框
   function settleConfirm(ok) {
     const modal = $('#ghConfirm');
     if (modal) modal.hidden = true;
@@ -2226,610 +2156,11 @@
   }
 
   // =========================================================
-  // 壁纸模式的安全表单代理
-  // CEF 146 在部分 Windows 桌面合成路径里 平铺的原生 input/select/
-  // textarea 会触发 STATUS_ILLEGAL_INSTRUCTION 原生控件继续作为数据源 
-  // 但隐藏起来；用 div/button/contenteditable 代理交互和渲染 
-  // =========================================================
-  function wallpaperFormsActive() {
-    return document.documentElement.classList.contains('we-wallpaper');
-  }
-
-  function emitNativeEvent(native, type) {
-    native.dispatchEvent(new Event(type, { bubbles: true }));
-    syncWallpaperFormProxies();
-  }
-
-  function closeSafeMenus(except) {
-    $$('.wp-safe-menu').forEach((menu) => {
-      if (menu === except) return;
-      menu.hidden = true;
-      menu.parentElement?.querySelector('.wp-safe-select-button')?.setAttribute('aria-expanded', 'false');
-    });
-  }
-
-  function safeTextValue(proxy, multiline) {
-    let value = String(proxy.innerText || '').replace(/\r/g, '');
-    if (!multiline) value = value.replace(/\n+/g, ' ');
-    return value;
-  }
-
-  function createWallpaperProxy(native, originalClass) {
-    const tag = native.tagName.toLowerCase();
-    const type = String(native.type || '').toLowerCase();
-    let proxy = null;
-
-    if (tag === 'select') {
-      proxy = document.createElement('div');
-      proxy.className = 'wp-safe-select';
-      if (native.classList.contains('w-size')) proxy.classList.add('is-compact');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'wp-safe-select-button';
-      button.setAttribute('aria-haspopup', 'listbox');
-      button.setAttribute('aria-expanded', 'false');
-      const label = document.createElement('span');
-      label.className = 'wp-safe-select-label';
-      button.append(label);
-      const menu = document.createElement('div');
-      menu.className = 'wp-safe-menu';
-      menu.hidden = true;
-      menu.setAttribute('role', 'listbox');
-      proxy.append(button, menu);
-      proxy.dataset.wpKind = 'select';
-      proxy._wpButton = button;
-      proxy._wpLabel = label;
-      proxy._wpMenu = menu;
-      button.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (native.disabled) return;
-        closeSafeMenus(menu);
-        menu.hidden = !menu.hidden;
-        button.setAttribute('aria-expanded', String(!menu.hidden));
-      });
-      menu.addEventListener('click', (event) => {
-        const item = event.target.closest('button[data-value]');
-        if (!item) return;
-        event.preventDefault();
-        event.stopPropagation();
-        native.value = item.dataset.value;
-        emitNativeEvent(native, 'change');
-        menu.hidden = true;
-        button.setAttribute('aria-expanded', 'false');
-        syncWallpaperProxy(proxy);
-      });
-    } else if (type === 'checkbox') {
-      proxy = document.createElement('button');
-      proxy.type = 'button';
-      proxy.className = 'wp-safe-check';
-      proxy.setAttribute('role', 'switch');
-      proxy.dataset.wpKind = 'check';
-      proxy.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (native.disabled) return;
-        native.checked = !native.checked;
-        emitNativeEvent(native, 'change');
-        syncWallpaperProxy(proxy);
-      });
-    } else if (type === 'range') {
-      proxy = document.createElement('div');
-      proxy.className = 'wp-safe-range';
-      proxy.tabIndex = 0;
-      proxy.setAttribute('role', 'slider');
-      const track = document.createElement('div');
-      track.className = 'wp-safe-range-track';
-      const fill = document.createElement('div');
-      fill.className = 'wp-safe-range-fill';
-      track.append(fill);
-      const thumb = document.createElement('div');
-      thumb.className = 'wp-safe-range-thumb';
-      proxy.append(track, thumb);
-      proxy.dataset.wpKind = 'range';
-      proxy._wpFill = fill;
-      proxy._wpThumb = thumb;
-      proxy._wpDragging = false;
-      const rangeValue = () => {
-        const min = Number(native.min || 0);
-        const max = Number(native.max || 100);
-        const step = Number(native.step || 1) || 1;
-        const raw = Number(native.value || min);
-        if (!Number.isFinite(raw)) return min;
-        const decimals = (String(step).split('.')[1] || '').length;
-        return Number((Math.round((raw - min) / step) * step + min).toFixed(decimals));
-      };
-      const setFromPointer = (event) => {
-        const rect = proxy.getBoundingClientRect();
-        const min = Number(native.min || 0);
-        const max = Number(native.max || 100);
-        const ratio = clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-        const step = Number(native.step || 1) || 1;
-        const decimals = (String(step).split('.')[1] || '').length;
-        let value = min + ratio * (max - min);
-        value = Math.round(value / step) * step;
-        value = clamp(Number(value.toFixed(decimals)), min, max);
-        if (String(value) !== String(native.value)) {
-          native.value = String(value);
-          emitNativeEvent(native, 'input');
-        }
-        syncWallpaperProxy(proxy);
-      };
-      proxy.addEventListener('pointerdown', (event) => {
-        if (native.disabled) return;
-        event.preventDefault();
-        event.stopPropagation();
-        proxy._wpDragging = true;
-        try { proxy.setPointerCapture(event.pointerId); } catch (_) {}
-        setFromPointer(event);
-      });
-      proxy.addEventListener('pointermove', (event) => {
-        if (proxy._wpDragging) setFromPointer(event);
-      });
-      const endDrag = (event) => {
-        if (!proxy._wpDragging) return;
-        proxy._wpDragging = false;
-        emitNativeEvent(native, 'change');
-        try { proxy.releasePointerCapture(event.pointerId); } catch (_) {}
-      };
-      proxy.addEventListener('pointerup', endDrag);
-      proxy.addEventListener('pointercancel', endDrag);
-      proxy.addEventListener('keydown', (event) => {
-        if (native.disabled) return;
-        const min = Number(native.min || 0);
-        const max = Number(native.max || 100);
-        const step = Number(native.step || 1) || 1;
-        let value = rangeValue();
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') value -= step;
-        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') value += step;
-        else if (event.key === 'Home') value = min;
-        else if (event.key === 'End') value = max;
-        else return;
-        event.preventDefault();
-        value = clamp(value, min, max);
-        native.value = String(value);
-        emitNativeEvent(native, 'input');
-        emitNativeEvent(native, 'change');
-        syncWallpaperProxy(proxy);
-      });
-    } else if (type === 'color') {
-      proxy = document.createElement('div');
-      proxy.className = 'wp-safe-color-wrap';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'wp-safe-color';
-      const palette = document.createElement('div');
-      palette.className = 'wp-safe-palette';
-      palette.hidden = true;
-      const colors = ['#f5f5f5', '#ffffff', '#171717', '#000000', '#ff5f57', '#febc2e', '#28c840', '#0a84ff', '#bf5af2', '#ff375f', '#64d2ff', '#ff9f0a'];
-      colors.forEach((color) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.style.background = color;
-        item.title = color;
-        item.dataset.color = color;
-        palette.append(item);
-      });
-      proxy.append(button, palette);
-      proxy.dataset.wpKind = 'color';
-      proxy._wpButton = button;
-      proxy._wpPalette = palette;
-      button.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (native.disabled) return;
-        palette.hidden = !palette.hidden;
-      });
-      palette.addEventListener('click', (event) => {
-        const item = event.target.closest('button[data-color]');
-        if (!item) return;
-        event.preventDefault();
-        event.stopPropagation();
-        native.value = item.dataset.color;
-        emitNativeEvent(native, 'input');
-        emitNativeEvent(native, 'change');
-        palette.hidden = true;
-        syncWallpaperProxy(proxy);
-      });
-    } else if (tag === 'textarea' || type === 'text' || type === 'number' || type === 'url' || type === 'search' || type === 'password') {
-      proxy = document.createElement('div');
-      const multiline = tag === 'textarea';
-      proxy.className = `wp-safe-text${multiline ? ' is-multiline' : ''}`;
-      proxy.contentEditable = 'true';
-      proxy.tabIndex = 0;
-      proxy.spellcheck = false;
-      proxy.setAttribute('role', 'textbox');
-      if (multiline) proxy.setAttribute('aria-multiline', 'true');
-      proxy.dataset.placeholder = native.getAttribute('placeholder') || '';
-      proxy.dataset.wpKind = 'text';
-      proxy._wpMultiline = multiline;
-      const syncFromProxy = () => {
-        let value = safeTextValue(proxy, multiline);
-        const max = Number(native.maxLength || -1);
-        if (max > 0) value = value.slice(0, max);
-        proxy.classList.toggle('is-empty', value.length === 0);
-        if (value !== native.value) {
-          native.value = value;
-          emitNativeEvent(native, 'input');
-        }
-      };
-      proxy.addEventListener('input', syncFromProxy);
-      proxy.addEventListener('blur', () => {
-        syncFromProxy();
-        emitNativeEvent(native, 'change');
-        syncWallpaperProxy(proxy);
-      });
-      proxy.addEventListener('focus', () => {
-        if (document.activeElement === proxy && proxy.innerText !== native.value) {
-          proxy.textContent = native.value || '';
-          proxy.classList.toggle('is-empty', !proxy.textContent);
-        }
-      });
-      proxy.addEventListener('keydown', (event) => {
-        if (event.key === 'Tab') {
-          event.preventDefault();
-          proxy.blur();
-        } else if (!multiline && event.key === 'Enter') {
-          event.preventDefault();
-          proxy.blur();
-          const form = proxy.closest('form');
-          if (form?.requestSubmit) form.requestSubmit();
-          else if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          proxy.textContent = native.value || '';
-          proxy.classList.toggle('is-empty', !proxy.textContent);
-          proxy.blur();
-        }
-      });
-    }
-
-    if (!proxy) return null;
-    proxy.dataset.nativeClass = originalClass || '';
-    proxy._wpNative = native;
-    return proxy;
-  }
-
-  function syncWallpaperProxy(proxy) {
-    const native = proxy._wpNative;
-    if (!native) return;
-    const disabled = Boolean(native.disabled);
-    const kind = proxy.dataset.wpKind;
-    proxy.classList.toggle('is-disabled', disabled);
-
-    if (kind === 'text') {
-      if (document.activeElement !== proxy) {
-        const value = String(native.value ?? '');
-        proxy.textContent = value;
-        proxy.classList.toggle('is-empty', value.length === 0);
-      }
-      const readonly = disabled || Boolean(native.readOnly);
-      proxy.setAttribute('contenteditable', readonly ? 'false' : 'true');
-      proxy.tabIndex = readonly ? -1 : 0;
-    } else if (kind === 'select') {
-      const button = proxy._wpButton;
-      const menu = proxy._wpMenu;
-      const options = Array.from(native.options || []);
-      const option = options[native.selectedIndex];
-      if (proxy._wpLabel) proxy._wpLabel.textContent = option ? option.textContent : '';
-      if (button) button.disabled = disabled;
-      const hash = `${options.length}:${native.selectedIndex}:${options.map((o) => `${o.value}\u001f${o.textContent}`).join('\u001e')}`;
-      if (menu && proxy._wpOptionsHash !== hash) {
-        proxy._wpOptionsHash = hash;
-        menu.textContent = '';
-        options.forEach((opt, index) => {
-          const item = document.createElement('button');
-          item.type = 'button';
-          item.dataset.value = opt.value;
-          item.textContent = opt.textContent;
-          item.setAttribute('role', 'option');
-          item.setAttribute('aria-selected', String(index === native.selectedIndex));
-          menu.append(item);
-        });
-      }
-    } else if (kind === 'check') {
-      proxy.setAttribute('aria-checked', String(Boolean(native.checked)));
-      proxy.disabled = disabled;
-    } else if (kind === 'range') {
-      const min = Number(native.min || 0);
-      const max = Number(native.max || 100);
-      const value = Number(native.value || min);
-      const pct = max > min ? clamp(((value - min) / (max - min)) * 100, 0, 100) : 0;
-      if (proxy._wpFill) proxy._wpFill.style.width = `${pct}%`;
-      if (proxy._wpThumb) proxy._wpThumb.style.left = `${pct}%`;
-      proxy.setAttribute('aria-valuemin', String(min));
-      proxy.setAttribute('aria-valuemax', String(max));
-      proxy.setAttribute('aria-valuenow', String(value));
-      proxy.tabIndex = disabled ? -1 : 0;
-    } else if (kind === 'color') {
-      if (proxy._wpButton) {
-        proxy._wpButton.style.background = native.value || 'transparent';
-        proxy._wpButton.disabled = disabled;
-      }
-    }
-  }
-
-  function syncWallpaperFormProxies() {
-    if (!state.wallpaperFormsReady) return;
-    $$('[data-wp-proxy]').forEach(syncWallpaperProxy);
-  }
-
-  // ------------------------------------------------------------------
-  // 壁纸模式屏幕键盘：WE 只在“本地 URL + 隐藏桌面图标”时才实验性转发
-  // 物理键盘；这里给设置里的文本代理一个纯鼠标可用的兜底输入 
-  // ------------------------------------------------------------------
-  const WP_KB_ROWS = [
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
-    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
-    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
-    ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
-  ];
-  const WP_KB_QUICK = ['https://', 'file:///', '.webm', '/', ':', '.', '-', '_', '?', '=', '&', '%'];
-
-  function wpKeyboardInput(proxy, text) {
-    if (!proxy || !proxy.isConnected) return;
-    proxy.focus();
-    const sel = window.getSelection();
-    let range = null;
-    if (sel && sel.rangeCount && proxy.contains(sel.anchorNode)) {
-      range = sel.getRangeAt(0);
-    } else {
-      range = document.createRange();
-      range.selectNodeContents(proxy);
-      range.collapse(false);
-    }
-    range.deleteContents();
-    const node = document.createTextNode(text);
-    range.insertNode(node);
-    range.setStartAfter(node);
-    range.collapse(true);
-    if (sel) {
-      sel.removeAllRanges();
-      sel.addRange(range);
-    }
-    try {
-      proxy.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-    } catch (_) {
-      proxy.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    proxy.classList.toggle('is-empty', !safeTextValue(proxy, proxy._wpMultiline));
-  }
-
-  function wpKeyboardBackspace() {
-    const proxy = state.wpKeyboardTarget;
-    if (!proxy || !proxy.isConnected) return;
-    proxy.focus();
-    const sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return;
-    if (!sel.isCollapsed) {
-      sel.deleteFromDocument();
-    } else {
-      const range = sel.getRangeAt(0);
-      if (range.startOffset > 0) {
-        range.setStart(range.startContainer, range.startOffset - 1);
-        range.deleteContents();
-        range.collapse(true);
-      }
-    }
-    try {
-      proxy.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
-    } catch (_) {
-      proxy.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    proxy.classList.toggle('is-empty', !safeTextValue(proxy, proxy._wpMultiline));
-  }
-
-  function hideWallpaperKeyboard() {
-    if (state.wpKeyboardEl) state.wpKeyboardEl.hidden = true;
-    document.documentElement.classList.remove('we-keyboard-open');
-  }
-
-  function buildWallpaperKeyboard() {
-    if (state.wpKeyboardEl) return state.wpKeyboardEl;
-    const el = document.createElement('div');
-    el.className = 'wp-keyboard';
-    el.dataset.wpKeyboard = '1';
-    el.hidden = true;
-    const rows = WP_KB_ROWS.map((row) => `<div class="wp-kb-row">${row.map((key) => `<button type="button" class="wp-kb-key" data-wp-key="${esc(key)}">${esc(key)}</button>`).join('')}</div>`).join('');
-    const quick = WP_KB_QUICK.map((key) => `<button type="button" class="wp-kb-key wp-kb-quick" data-wp-key="${esc(key)}">${esc(key)}</button>`).join('');
-    el.innerHTML = `
-      <div class="wp-kb-head">
-        <strong>屏幕键盘</strong>
-        <span>壁纸模式 · 鼠标点按键输入</span>
-        <button type="button" class="wp-kb-close" data-wp-kb-close>收起</button>
-      </div>
-      <div class="wp-kb-grid">${rows}</div>
-      <div class="wp-kb-quick-row">${quick}</div>
-      <div class="wp-kb-actions">
-        <button type="button" class="wp-kb-key wp-kb-space" data-wp-key=" ">空格</button>
-        <button type="button" class="wp-kb-key" data-wp-action="back">⌫ 退格</button>
-        <button type="button" class="wp-kb-key" data-wp-action="clear">清空</button>
-        <button type="button" class="wp-kb-key" data-wp-action="paste">粘贴</button>
-      </div>`;
-    document.body.appendChild(el);
-    el.addEventListener('pointerdown', (event) => {
-      if (event.target.closest('button')) event.preventDefault();
-    });
-    el.addEventListener('click', (event) => {
-      const btn = event.target.closest('button');
-      if (!btn) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (btn.hasAttribute('data-wp-kb-close')) { hideWallpaperKeyboard(); return; }
-      const proxy = state.wpKeyboardTarget;
-      if (!proxy) return;
-      if (btn.dataset.wpAction === 'back') { wpKeyboardBackspace(); return; }
-      if (btn.dataset.wpAction === 'clear') {
-        proxy.textContent = '';
-        proxy.classList.add('is-empty');
-        proxy.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
-      if (btn.dataset.wpAction === 'paste') { wpKeyboardPaste(); return; }
-      if (btn.dataset.wpKey != null) wpKeyboardInput(proxy, btn.dataset.wpKey);
-    });
-    state.wpKeyboardEl = el;
-    return el;
-  }
-
-  function showWallpaperKeyboard(proxy) {
-    if (!wallpaperFormsActive()) return;
-    buildWallpaperKeyboard();
-    if (proxy) state.wpKeyboardTarget = proxy;
-    if (!state.wpKeyboardTarget || !state.wpKeyboardTarget.isConnected) return;
-    state.wpKeyboardEl.hidden = false;
-    document.documentElement.classList.add('we-keyboard-open');
-  }
-
-  async function wpKeyboardPaste() {
-    const proxy = state.wpKeyboardTarget;
-    if (!proxy) return;
-    let text = '';
-    // Wallpaper Engine 的 CEF 里 navigator.clipboard.readText() 可能一直
-    // pending（没有权限提示） 壁纸模式优先走 companion 避免点粘贴没反应 
-    if (wallpaperFormsActive()) {
-      const url = companionEndpoint('/clipboard');
-      if (url) {
-        try {
-          const res = await fetch(url, { cache: 'no-store' });
-          const data = await res.json();
-          text = String(data.text || '');
-        } catch (_) { /* 回退到浏览器剪贴板 */ }
-      }
-    }
-    if (!text) {
-      try {
-        if (navigator.clipboard?.readText) {
-          text = await Promise.race([
-            navigator.clipboard.readText(),
-            new Promise((resolve) => window.setTimeout(() => resolve(''), 700)),
-          ]);
-        }
-      } catch (_) { /* ignore */ }
-    }
-    if (!text) {
-      toast('剪贴板为空，或主进程未就绪', 'err');
-      return;
-    }
-    if (!proxy._wpMultiline) text = text.replace(/[\r\n]+/g, ' ').trim();
-    wpKeyboardInput(proxy, text);
-  }
-
-  function buildWallpaperKeyboardFab() {
-    if (document.querySelector('[data-wp-kb-fab]')) return;
-    const fab = document.createElement('button');
-    fab.type = 'button';
-    fab.className = 'wp-keyboard-fab';
-    fab.dataset.wpKbFab = '1';
-    fab.innerHTML = `${icon('keyboard')} 输入`;
-    fab.title = '打开屏幕键盘（壁纸模式）';
-    fab.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (state.wpKeyboardEl && !state.wpKeyboardEl.hidden) {
-        hideWallpaperKeyboard();
-        return;
-      }
-      let proxy = state.wpKeyboardTarget;
-      if (!proxy || !proxy.isConnected) {
-        proxy = document.querySelector('#editor .wp-safe-text, #modal .wp-safe-text, #searchForm .wp-safe-text');
-      }
-      if (!proxy) {
-        toast('先打开设置并点一个输入框', 'err');
-        return;
-      }
-      proxy.focus();
-      showWallpaperKeyboard(proxy);
-    });
-    document.body.appendChild(fab);
-  }
-
-  function upgradeWallpaperForms(root) {
-    if (!wallpaperFormsActive()) return;
-    const roots = root ? [root] : ['#editor', '#modal', '#searchForm'].map((selector) => $(selector)).filter(Boolean);
-    roots.forEach((scope) => {
-      scope.querySelectorAll('input, select, textarea').forEach((native) => {
-        if (native.dataset.wpNative === '1') return;
-        if (native.closest('#ghConfirm')) return;
-        // 桌面图标选择器整张卡片就是开关，不能再套一层原生控件代理；
-        // 但搜索框需要屏幕键盘/剪贴板代理，否则壁纸模式里根本没法搜索。
-        if (native.closest('[data-shortcut-picker]') && !native.matches('[data-shortcut-search]')) return;
-        const type = String(native.type || '').toLowerCase();
-        if (type === 'file' || type === 'hidden' || type === 'submit' || type === 'button') return;
-        const originalClass = native.className || '';
-        const proxy = createWallpaperProxy(native, originalClass);
-        if (!proxy) return;
-        native.dataset.wpNative = '1';
-        native.classList.add('wp-native-control');
-        proxy.dataset.wpProxy = '1';
-        native.insertAdjacentElement('afterend', proxy);
-        syncWallpaperProxy(proxy);
-      });
-    });
-  }
-
-  function installWallpaperFormGuards() {
-    if (!wallpaperFormsActive() || state.wallpaperFormsReady) return;
-    state.wallpaperFormsReady = true;
-    document.addEventListener('click', () => closeSafeMenus());
-    // 原生控件藏起来后 点 <label> 文本仍可能去触发隐藏控件；把焦点/开关
-    // 转交给代理 避免出现“看不到控件却改了值”的错位 
-    document.addEventListener('click', (event) => {
-      const label = event.target?.closest?.('label');
-      if (!label || event.target.closest?.('[data-wp-proxy]')) return;
-      const native = label.querySelector('.wp-native-control');
-      const proxy = native?.nextElementSibling;
-      if (!proxy?.matches?.('[data-wp-proxy]')) return;
-      event.preventDefault();
-      if (proxy.dataset.wpKind === 'check') proxy.click();
-      else if (proxy.dataset.wpKind === 'select' || proxy.dataset.wpKind === 'color') proxy._wpButton?.focus();
-      else proxy.focus();
-    }, true);
-    buildWallpaperKeyboardFab();
-    document.addEventListener('focusin', (event) => {
-      const proxy = event.target?.closest?.('[data-wp-proxy][data-wp-kind="text"]');
-      if (proxy) showWallpaperKeyboard(proxy);
-    });
-    document.addEventListener('focusout', (event) => {
-      if (!event.target?.matches?.('[data-wp-proxy][data-wp-kind="text"]')) return;
-      window.setTimeout(() => {
-        const active = document.activeElement;
-        if (active?.closest?.('[data-wp-keyboard]')) return;
-        if (active === state.wpKeyboardTarget) return;
-        hideWallpaperKeyboard();
-      }, 120);
-    });
-    upgradeWallpaperForms();
-    const observer = new MutationObserver((mutations) => {
-      let dirty = false;
-      for (const mutation of mutations) {
-        if (!mutation.target?.closest?.('#editor, #modal, #searchForm')) continue;
-        if (mutation.type === 'attributes') { dirty = true; break; }
-        for (const node of mutation.addedNodes) {
-          if (node.nodeType !== 1) continue;
-          if (node.matches?.('input, select, textarea') || node.querySelector?.('input, select, textarea')) {
-            dirty = true;
-            break;
-          }
-        }
-        if (dirty) break;
-      }
-      if (dirty) queueMicrotask(upgradeWallpaperForms);
-    });
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['disabled', 'readonly', 'value', 'min', 'max', 'step', 'checked'],
-    });
-  }
-
-  // =========================================================
   // 待机隐藏：无操作 N 秒后只留背景 单击恢复
   // =========================================================
   function idleEnabled() {
     // 桌面注入模式下鼠标被桌面图标层吃掉，页面收不到 pointermove；
-    // 一旦按 WE 的 60s 空闲淡出就会永久黑屏（只能重启），所以桌面模式强制常显。
+    // 桌面覆盖层收不到桌面图标层的鼠标移动，空闲淡出会直接黑屏，因此强制常显。
     if (window.__OHMYDESK_DESKTOP__) return false;
     return Boolean(state.config && state.config.idleFade !== false);
   }
@@ -2928,12 +2259,12 @@
   }
 
   // =========================================================
-  // 壁纸底部安全区：避免内容压在 Windows 任务栏下面
+  // 桌面底部安全区：避免内容压在 Windows 任务栏下面
   // =========================================================
   function taskbarInsetPx() {
     const manual = Math.round(clamp(Number(state.config?.taskbarInset) || 0, 0, 120));
     if (manual > 0) return manual;
-    if (!isWallpaperMode()) return 0;
+    if (!isDesktopOverlay()) return 0;
     const screenInfo = window.screen || {};
     const screenH = Number(screenInfo.height) || 0;
     const availH = Number(screenInfo.availHeight) || 0;
@@ -2950,7 +2281,7 @@
     const key = `${manual}|${px}`;
     if (state.taskbarAppliedKey === key) return;
     state.taskbarAppliedKey = key;
-    document.documentElement.style.setProperty('--we-safe-bottom', `${px}px`);
+    document.documentElement.style.setProperty('--ohmydesk-safe-bottom', `${px}px`);
     document.documentElement.dataset.taskbarInset = String(px);
     const value = $('#taskbarInsetVal');
     if (value) {
@@ -2969,8 +2300,8 @@
     state.bgVideoWarned = src;
     toast(
       isUnsupportedVideoUrl(src)
-        ? 'Wallpaper Engine Web 壁纸不支持 MP4/H.264 请转换为 WebM/OGV 后再试'
-        : '背景视频加载失败；Web 壁纸仅支持 WebM/OGV',
+        ? '当前环境不支持 MP4/H.264 背景视频，请转换为 WebM/OGV 后再试'
+        : '背景视频加载失败；仅支持 WebM/OGV',
       'err',
     );
   }
@@ -3015,15 +2346,15 @@
     return Boolean(target && current && target === current);
   }
 
-  // 开机时 companion 往往比 CEF 晚就绪，第一次 video 请求会直接失败；
-  // 失败后 CEF 还会缓存这个错误。这里轮询 companion /health，就绪后用
+  // 开机时 nativeHost 往往比 CEF 晚就绪，第一次 video 请求会直接失败；
+  // 失败后 CEF 还会缓存这个错误。这里轮询 nativeHost /health，就绪后用
   // 带 cache-buster 的地址重新加载，避免背景一直空到下次手动刷新。
   function scheduleVideoBackgroundRetry(src) {
     const target = videoUrlKey(src);
     if (!target || !/^https?:\/\//i.test(target)) return;
     if (!isCurrentVideoBackground(target)) return;
     if (state.bgVideoRetryAttempts >= 30) {
-      if (isWallpaperMode()) warnVideoFailure(target);
+      if (isDesktopOverlay()) warnVideoFailure(target);
       return;
     }
     if (state.bgVideoRetryTimer) return;
@@ -3036,7 +2367,7 @@
       if (seq !== state.bgVideoRetrySeq || !isCurrentVideoBackground(target)) return;
       const healthUrl = healthUrlForImage(target);
       if (healthUrl) {
-        const ready = await probeCompanionHealth(healthUrl);
+        const ready = await probeNativeHostHealth(healthUrl);
         if (seq !== state.bgVideoRetrySeq || !isCurrentVideoBackground(target)) return;
         if (!ready) {
           scheduleVideoBackgroundRetry(target);
@@ -3058,7 +2389,7 @@
     const src = state.bgVideoUrl || video.currentSrc || video.src || '';
     if (!src) return;
     if (isUnsupportedVideoUrl(src)) {
-      if (isWallpaperMode()) warnVideoFailure(src);
+      if (isDesktopOverlay()) warnVideoFailure(src);
       return;
     }
     if (!/^https?:\/\//i.test(src)) return;
@@ -3077,51 +2408,12 @@
       const src = state.bgVideoUrl || video.currentSrc || video.src || '';
       if (!src) return;
       if (isUnsupportedVideoUrl(src)) {
-        if (isWallpaperMode()) warnVideoFailure(src);
+        if (isDesktopOverlay()) warnVideoFailure(src);
         return;
       }
-      // 这里不能只在 we-wallpaper 下重试：app.js 比 wallpaper-bridge.js 先加载，
-      // 首次失败发生时 state.wallpaperHost 还可能为空，拦截会让重试彻底丢失。
       if (!/^https?:\/\//i.test(src)) return;
       scheduleVideoBackgroundRetry(src);
     });
-  }
-
-  // 桌面快捷方式从固定 Dock 迁移为标准 jsplugin 卡片。只在 Wallpaper
-  // Engine 宿主里自动补一次，普通浏览器/没有 companion 的页面不会多出空卡片。
-  function ensureShortcutsWidget() {
-    const host = state.wallpaperHost;
-    const shell = document.documentElement.classList.contains('we-wallpaper');
-    const preview = document.documentElement.classList.contains('we-browser-preview');
-    // 正常情况看 isWallpaper；CEF 若拿不到媒体监听函数，则用 bridge
-    // 注入的 we-wallpaper 外壳兜底，但普通浏览器预览绝不自动加卡片。
-    if (!host || (!host.isWallpaper && (!shell || preview))) return false;
-    const props = host.props || {};
-    if (props.shortcuts === false || props.shortcuts === 'false' || props.shortcuts === 0) return false;
-    const widgets = state.config?.widgets || [];
-    const exists = widgets.some((w) => w && w.type === 'jsplugin'
-      && /(^|\/)shortcuts\.js(?:\?|$)/.test(String(w.options?.pluginUrl || '')));
-    if (exists) return false;
-    const entry = (state.store || []).find((p) => p && p.id === 'shortcuts');
-    if (!entry) return false;
-    widgets.push({
-      id: 'shortcuts-desktop',
-      type: 'jsplugin',
-      title: entry.name || '桌面应用',
-      size: 'large',
-      options: {
-        pluginUrl: versionedPluginUrl(entry.url, entry.version),
-        manifestUrl: entry.manifestUrl || './plugins/shortcuts.manifest.json',
-        pluginVersion: entry.version || '1.2.1',
-        runtime: 'worker',
-        timeout: 8000,
-        limit: 0,
-        refresh: 300,
-      },
-    });
-    state.config.schemaVersion = 2;
-    persistConfig();
-    return true;
   }
 
   // =========================================================
@@ -3131,7 +2423,7 @@
     installGlobalErrorGuard();
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) {
-        notifyCompanionUIClosed();
+        notifyNativeHostUIClosed();
         const native = window.__OHMYDESK_NATIVE__ || {};
         // 桌面覆盖层和独立设置窗都从磁盘配置启动，关闭时不能再把旧内存状态写回去
         // 否则设置页刚保存的配置会被覆盖。
@@ -3151,10 +2443,9 @@
           console.warn('[ohmydesk] 初始化配置文件失败', err);
         }
       }
-      if (window.__ghWallpaperHost) state.wallpaperHost = window.__ghWallpaperHost;
-      // 先和 companion 对齐已安装插件：把 GUI 的启用状态/删除 tombstone
-      // 应用回本地配置，再渲染页面；companion 不可用时静默跳过。
-      await syncPluginsWithCompanion({ apply: true });
+      // 先和 nativeHost 对齐已安装插件：把 GUI 的启用状态/删除 tombstone
+      // 应用回本地配置，再渲染页面；nativeHost 不可用时静默跳过。
+      await syncPluginsWithNativeHost({ apply: true });
       if (state._configMigrated) {
         state._configMigrated = false;
         persistConfig();
@@ -3172,7 +2463,6 @@
       } catch (_) { /* version.json 不存在时使用构建版本兜底 */ }
       await ensureStore();
       applySavedCss();
-      ensureShortcutsWidget();
       bindBackgroundVideoEvents();
       applyConfig();
       renderAll();
@@ -3180,7 +2470,6 @@
       startPluginStatePolling();
       bindGlobal();
       initDesktopSearch();
-      installWallpaperFormGuards();
       bindExternalLinkGuard();
       startIdleFade();
       updateGridCols();
@@ -3199,7 +2488,7 @@
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
       document.documentElement.dataset.ohmydeskBooted = '1';
-      startCompanionStatusPolling();
+      startNativeHostStatusPolling();
     } catch (err) {
       showPageError(err, '主页加载失败');
       // 保留原始页面骨架，允许用户重试；只在完全没有 DOM 时给最小提示。
@@ -3296,10 +2585,6 @@
         <button type="button" class="page-del" data-page-del title="删除页面" aria-label="删除页面">${icon('close')}</button>
       </div>`;
     }).join('');
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms();
-      syncWallpaperFormProxies();
-    }
   }
 
   function switchPage(id) {
@@ -3411,9 +2696,9 @@
     if (!s) return '';
     const local = localMediaPath(s);
     if (local && /\.(webm|ogv|ogg|png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)/i.test(local)) {
-      // Wallpaper Engine 的 CEF 不允许页面直接播放 file:/// 视频（会报
-      // MEDIA_ELEMENT_ERROR: Format error） 本地媒体统一由 companion 流式转发 
-      const proxied = companionEndpoint('/media-file', { path: local });
+      // WebView 不允许页面直接播放 file:/// 视频（会报
+      // MEDIA_ELEMENT_ERROR: Format error） 本地媒体统一由 nativeHost 流式转发
+      const proxied = nativeHostEndpoint('/media-file', { path: local });
       if (proxied) return proxied;
     }
     if (/^[a-zA-Z]:[\\/]/.test(s)) return `file:///${s.replace(/\\/g, '/')}`;
@@ -3426,19 +2711,9 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
-  // Wallpaper Engine 属性里的“背景类型”默认是 theme；只填了背景地址时 
-  // 按扩展名推断 避免 WebM 地址因为类型仍是 theme 而被忽略 
-  function inferBackgroundMode(raw) {
-    const s = String(raw || '').trim();
-    if (!s) return '';
-    if (/^data:video\//i.test(s) || /\.(webm|ogv|ogg)(?:[?#]|$)/i.test(s)) return 'video';
-    if (/^data:image\//i.test(s) || /\.(png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)/i.test(s)) return 'image';
-    return '';
-  }
-
   // 桌面版：页面由 WebView2 虚拟主机加载，所有本机能力都走 host object。
-  // 不再识别 Wallpaper Engine 属性、companion 地址或手填 token。
-  function companionBase() {
+  // 不再识别旧宿主属性、nativeHost 地址或手填 token。
+  function nativeHostBase() {
     const native = window.__OHMYDESK_NATIVE__;
     if (!native || !native.standalone) return null;
     try {
@@ -3448,8 +2723,8 @@
     }
   }
 
-  function companionEndpoint(pathname, params = {}) {
-    const c = companionBase();
+  function nativeHostEndpoint(pathname, params = {}) {
+    const c = nativeHostBase();
     if (!c) return '';
     const u = new URL(c.base.href);
     u.pathname = `${u.pathname.replace(/\/+$/, '')}${pathname}`;
@@ -3463,20 +2738,20 @@
     return u.toString();
   }
 
-  // 桌面宿主没有独立的 companion 小窗；页面关闭不需要通知任何外部进程。
-  function notifyCompanionUIClosed() {
+  // 桌面宿主没有独立的 nativeHost 小窗；页面关闭不需要通知任何外部进程。
+  function notifyNativeHostUIClosed() {
     if (window.__OHMYDESK_NATIVE__?.standalone) return;
   }
 
   // 壁纸里 window.open / target=_blank 会把壁纸本身导走；统一交给本机
-  // companion 调用系统默认浏览器。没有配置或服务未启动时返回明确原因。
-  async function openExternalViaCompanion(rawUrl) {
+  // nativeHost 调用系统默认浏览器。没有配置或服务未启动时返回明确原因。
+  async function openExternalViaNativeHost(rawUrl) {
     let target = '';
     try { target = new URL(String(rawUrl || ''), location.href).href; } catch (_) { target = ''; }
     if (!/^https?:\/\//i.test(target)) {
       return { ok: false, reason: 'invalid', message: '只支持 http(s) 链接' };
     }
-    const endpoint = companionEndpoint('/open-url');
+    const endpoint = nativeHostEndpoint('/open-url');
     if (!endpoint) {
       return { ok: false, reason: 'not-configured', message: '桌面宿主未就绪' };
     }
@@ -3511,8 +2786,8 @@
     }
   }
 
-  async function openExternalFromWallpaper(rawUrl) {
-    const result = await openExternalViaCompanion(rawUrl);
+  async function openExternalFromOverlay(rawUrl) {
+    const result = await openExternalViaNativeHost(rawUrl);
     if (result.ok) {
       toast('已在浏览器中打开', 'ok');
       return true;
@@ -3525,48 +2800,15 @@
     return false;
   }
 
-  function nativeScenePresetForLibrary(id, title) {
-    const key = String(id || '');
-    const text = String(title || '').toLowerCase();
-    // 已知的两张 Wallpaper Engine Scene 样本，和 static/scene 下的原生运行时一一对应。
-    if (key === '515d9643af89' || text.includes('4k sci-fi black hole') || text.includes('black hole')) return 'blackhole';
-    if (key === '5f98c028b682' || text.includes('3d earth') || text.includes('earth - close orbit')) return 'earth';
-    return '';
-  }
-
-  function resolveLibraryAsset(id, kind) {
-    if (!id || kind === 'scene') return '';
-    return companionEndpoint(kind === 'video' ? '/wallpaper-media' : '/wallpaper-cover', { id });
-  }
-
   function resolvedBackground() {
     const cfg = state.config?.background || {};
-    const hostActive = Boolean(state.wallpaperHost?.isWallpaper);
-    const host = hostActive ? (state.wallpaperHost?.props || {}) : {};
-    const hostType = String(host.backgroundtype || '').trim();
-    const hostRawUrl = String(host.backgroundurl || host.backgroundfile || '').trim();
-    // 用户在设置里明确从壁纸库选过背景时，以这次选择为准。
-    // WE 属性里可能还残留上一次的 backgroundurl（例如 output.webm），
-    // 旧逻辑会让它压过壁纸库选择，表现为“点了壁纸但桌面没变”。
-    const cfgLibrarySelection = Boolean(cfg.source === 'library' && cfg.libraryId);
-    const hostExplicit = hostActive && !cfgLibrarySelection && Boolean(hostRawUrl || (hostType && hostType !== 'theme'));
-    let hostMode = hostType;
-    if (hostRawUrl && (!hostMode || hostMode === 'theme')) {
-      hostMode = inferBackgroundMode(hostRawUrl) || hostMode;
-    }
-    const cfgUrl = cfg.source === 'library'
-      ? resolveLibraryAsset(cfg.libraryId, cfg.libraryKind)
-      : mediaUrl(cfg.url || '');
-    const mode = hostExplicit ? (hostMode || 'theme') : String(cfg.mode || 'theme');
-    const url = hostExplicit ? mediaUrl(hostRawUrl) : cfgUrl;
+    const mode = ['theme', 'image', 'video', 'none'].includes(cfg.mode) ? cfg.mode : 'theme';
     return {
-      mode: ['theme', 'image', 'video', 'scene', 'none'].includes(mode) ? mode : 'theme',
-      scene: ['blackhole', 'earth'].includes(cfg.scene) ? cfg.scene : 'blackhole',
-      sceneAudio: Boolean(cfg.sceneAudio),
-      url,
-      opacity: clamp(numberOr(hostExplicit ? host.backgroundopacity : cfg.opacity, 0.72), 0, 1),
-      blur: clamp(numberOr(hostExplicit ? host.backgroundblur : cfg.blur, 0), 0, 40),
-      dim: clamp(numberOr(hostExplicit ? host.backgrounddim : cfg.dim, 0.28), 0, 0.8),
+      mode,
+      url: mediaUrl(cfg.url || ''),
+      opacity: clamp(numberOr(cfg.opacity, 0.72), 0, 1),
+      blur: clamp(numberOr(cfg.blur, 0), 0, 40),
+      dim: clamp(numberOr(cfg.dim, 0.28), 0, 0.8),
     };
   }
 
@@ -3595,7 +2837,7 @@
     try {
       const entries = performance.getEntriesByName(url);
       // 连接被拒绝的失败请求也会留下 responseEnd，但没有实际传输字节；
-      // 不能只看 responseEnd，否则 companion 晚启动时会被误判为已加载。
+      // 不能只看 responseEnd，否则 nativeHost 晚启动时会被误判为已加载。
       return entries.some((entry) => (entry.transferSize || 0) > 0
         || (entry.encodedBodySize || 0) > 0
         || (entry.decodedBodySize || 0) > 0);
@@ -3617,7 +2859,7 @@
     }
   }
 
-  async function probeCompanionHealth(healthUrl) {
+  async function probeNativeHostHealth(healthUrl) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
@@ -3630,10 +2872,10 @@
     }
   }
 
-  // 开机时 WE 的 CEF 往往比 companion 先启动，最初那次 CSS 背景请求会失败。
+  // 启动阶段本机服务可能比页面晚就绪，最初那次 CSS 背景请求会失败。
   // 这里不靠 Image 探测（CEF 对跨源 Image 会误报），而是：
   // 1) 先让 CSS 自己加载；2) 若 performance 里没有成功记录，轮询 /health；
-  // 3) companion 就绪后 fetch 封面并转成 blob URL，保证 CEF 一定重绘。
+  // 3) nativeHost 就绪后 fetch 封面并转成 blob URL，保证 CEF 一定重绘。
   function applyImageBackground(media, url) {
     // 已经用 blob 挂载同一张图时只改外层 opacity，不要把 blob 撤掉重来；
     // 否则拖动背景不透明度滑块会让 CEF 在失败缓存和重试之间闪一下。
@@ -3654,7 +2896,7 @@
     };
     const tick = async () => {
       if (seq !== bgRetrySeq) return;
-      const ready = await probeCompanionHealth(healthUrl);
+      const ready = await probeNativeHostHealth(healthUrl);
       if (seq !== bgRetrySeq) return;
       if (!ready) {
         schedule();
@@ -3695,7 +2937,7 @@
 
   function applyBackground() {
     // 桌面宿主不再渲染页面壁纸：桌面层透出真正的 Windows 壁纸，
-    // 控制面板使用主题底色。背景视频/图片/Scene 一律不加载。
+    // 控制面板使用主题底色。背景视频/图片一律不加载。
     if (window.__OHMYDESK_NATIVE__?.standalone) {
       cancelVideoBackgroundRetry();
       cancelBackgroundRetry();
@@ -3703,11 +2945,9 @@
       const pageBg = $('#pageBg');
       const media = $('#pageBgMedia');
       const video = $('#pageBgVideo');
-      const sceneBox = $('#pageBgScene');
       if (pageBg) pageBg.hidden = true;
       if (media) { media.hidden = true; media.style.backgroundImage = ''; }
       if (video) { try { video.pause(); } catch (_) {} video.hidden = true; video.removeAttribute('src'); }
-      if (sceneBox) sceneBox.hidden = true;
       state.bgVideoUrl = '';
       return;
     }
@@ -3716,37 +2956,10 @@
     const pageBg = $('#pageBg');
     const media = $('#pageBgMedia');
     const video = $('#pageBgVideo');
-    const sceneBox = $('#pageBgScene');
     if (!pageBg || !media || !video) return;
-    // 真注入桌面：背景画面由 Wallpaper Engine 的壁纸层渲染，
-    // 页面不设置任何背景媒体，避免再下载/解码一份 webm。
-    if (window.__OHMYDESK_NATIVE__?.weBackdrop) {
-      cancelBackgroundRetry();
-      cancelVideoBackgroundRetry();
-      releaseBgObjectUrl();
-      pageBg.hidden = true;
-      video.pause();
-      video.hidden = true;
-      if (video.hasAttribute('src')) {
-        video.removeAttribute('src');
-        video.load();
-      }
-      media.hidden = true;
-      media.style.backgroundImage = '';
-      state.bgVideoUrl = '';
-      if (sceneBox) sceneBox.hidden = true;
-      if (state.scenePlayer) {
-        try { state.scenePlayer.dispose(); } catch (_) { /* ignore */ }
-        state.scenePlayer = null;
-        state.sceneKey = '';
-      }
-      state.bgAppliedKey = 'we-backdrop';
-      return null;
-    }
-    const hasMedia = ((bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url))
-      || bg.mode === 'scene';
-    const paused = Boolean(state.wallpaperHost?.paused) || document.documentElement.classList.contains('we-paused');
-    const key = [bg.mode, bg.url, bg.scene, bg.sceneAudio ? 1 : 0, bg.opacity, bg.blur, bg.dim, hasMedia ? 1 : 0, paused ? 1 : 0].join('|');
+    const hasMedia = ((bg.mode === 'image' || bg.mode === 'video') && Boolean(bg.url));
+    const paused = false;
+    const key = [bg.mode, bg.url, bg.opacity, bg.blur, bg.dim, hasMedia ? 1 : 0, paused ? 1 : 0].join('|');
     if (state.bgAppliedKey === key) return;
     state.bgAppliedKey = key;
     pageBg.hidden = !hasMedia;
@@ -3756,57 +2969,6 @@
     document.documentElement.style.setProperty('--bg-opacity', String(bg.opacity));
     document.documentElement.style.setProperty('--bg-blur', `${bg.blur}px`);
     document.documentElement.style.setProperty('--bg-dim', String(bg.dim));
-    // blur(0px) 也会让 CEF 为整个背景层创建离屏滤镜，scene 每帧更新时
-    // 合成器会跟着全屏重绘。没有模糊需求时直接去掉 filter。
-    if (sceneBox) sceneBox.style.filter = Number(bg.blur) > 0 ? `blur(${bg.blur}px)` : 'none';
-
-    if (bg.mode === 'scene') {
-      cancelBackgroundRetry();
-      releaseBgObjectUrl();
-      video.pause();
-      video.hidden = true;
-      media.hidden = true;
-      media.style.backgroundImage = '';
-      state.bgVideoUrl = '';
-      state.sceneError = '';
-      if (sceneBox) {
-        sceneBox.hidden = false;
-        const sceneId = bg.scene === 'earth' ? 'earth' : 'blackhole';
-        if (state.sceneKey !== sceneId || !state.scenePlayer) {
-          try { state.scenePlayer?.dispose(); } catch (_) { /* ignore */ }
-          state.scenePlayer = null;
-          state.sceneKey = sceneId;
-          sceneBox.innerHTML = '';
-          try {
-            if (!window.OhmydeskScene?.create) throw new Error('Scene 运行时未加载');
-            state.scenePlayer = window.OhmydeskScene.create(sceneBox, sceneId, {
-              baseUrl: `./scene/${sceneId}/`,
-              audio: bg.sceneAudio,
-            }) || null;
-            if (!state.scenePlayer) throw new Error('Scene 运行时未返回播放器');
-          } catch (err) {
-            const message = `Scene 初始化失败：${String(err?.message || err)}`;
-            state.sceneError = message;
-            sceneBox.innerHTML = `<div class="scene-error">${esc(message)}</div>`;
-            state.scenePlayer = null;
-          }
-        }
-        if (!state.sceneError) {
-          state.scenePlayer?.setPaused(paused);
-          state.scenePlayer?.setAudioEnabled?.(bg.sceneAudio && !paused);
-        }
-      }
-      return state.sceneError;
-    }
-
-    state.sceneError = '';
-    if (sceneBox) sceneBox.hidden = true;
-    if (state.scenePlayer) {
-      try { state.scenePlayer.dispose(); } catch (_) { /* ignore */ }
-      state.scenePlayer = null;
-      state.sceneKey = '';
-    }
-
     if (bg.mode === 'image' && bg.url) {
       video.pause();
       video.hidden = true;
@@ -3842,13 +3004,9 @@
   function syncBackgroundFields() {
     if (window.__OHMYDESK_NATIVE__?.standalone) return;
     const bg = state.config?.background || {};
-    const mode = ['theme', 'image', 'video', 'scene', 'none'].includes(bg.mode) ? bg.mode : 'theme';
+    const mode = ['theme', 'image', 'video', 'none'].includes(bg.mode) ? bg.mode : 'theme';
     const modeEl = $('#cfgBgMode');
     if (modeEl) modeEl.value = mode;
-    const sceneEl = $('#cfgBgScene');
-    if (sceneEl) sceneEl.value = ['blackhole', 'earth'].includes(bg.scene) ? bg.scene : 'blackhole';
-    const sceneAudioEl = $('#cfgBgSceneAudio');
-    if (sceneAudioEl) sceneAudioEl.checked = Boolean(bg.sceneAudio);
     const urlEl = $('#cfgBgUrl');
     if (urlEl) urlEl.value = bg.url || '';
     const opacityEl = $('#cfgBgOpacity');
@@ -3861,309 +3019,8 @@
     if (blurVal) blurVal.textContent = `${numberOr(bg.blur, 0)} px`;
     const dimEl = $('#cfgBgDim');
     if (dimEl) dimEl.checked = numberOr(bg.dim, 0.28) > 0.01;
-    const libUrlEl = $('#cfgBgLibraryUrl');
-    if (libUrlEl) libUrlEl.value = bg.libraryUrl || '';
-    const libCurrent = $('#bgLibraryCurrent');
-    if (libCurrent) {
-      const kindLabel = bg.libraryKind === 'video' ? '视频' : (bg.libraryKind === 'scene' ? '原生 Scene' : '封面图');
-      const noteText = String(bg.libraryNote || '').replace(/[，,]?使用封面图/g, '');
-      const note = bg.source === 'library' && noteText ? `，${noteText}` : '';
-      libCurrent.textContent = bg.source === 'library' && bg.libraryId
-        ? `当前壁纸库背景：${bg.libraryTitle || bg.libraryId}（${kindLabel}${note}）`
-        : '尚未从壁纸库选择背景 ';
-    }
     const urlField = $('#bgUrlField');
-    if (urlField) urlField.hidden = mode === 'theme' || mode === 'none' || mode === 'scene';
-    const sceneField = $('#bgSceneField');
-    if (sceneField) sceneField.hidden = mode !== 'scene';
-    syncWallpaperFormProxies();
-  }
-
-  function companionAssetUrl(raw) {
-    const c = companionBase();
-    if (!c || !raw) return '';
-    try { return new URL(raw, c.base).toString(); } catch (_) { return ''; }
-  }
-
-  function renderLibraryGrid() {
-    const grid = $('#libraryGrid');
-    const statusEl = $('#libraryStatus');
-    if (!grid || !statusEl) return;
-    const lib = state.library || { items: [], loading: true, error: '', query: '' };
-    const q = String(lib.query || '').trim().toLowerCase();
-    const items = (lib.items || []).filter((item) => !q || `${item.title} ${item.type}`.toLowerCase().includes(q));
-    if (lib.loading) {
-      statusEl.textContent = '正在读取 Wallpaper Engine 壁纸列表…';
-    } else if (lib.error) {
-      statusEl.textContent = lib.error;
-    } else if (!items.length) {
-      statusEl.textContent = q ? '没有匹配的壁纸 ' : '壁纸库是空的 或本机服务找不到 Wallpaper Engine 目录 ';
-    } else {
-      statusEl.textContent = `找到 ${items.length} 张壁纸背景${q ? '（已筛选）' : ''}`;
-    }
-    grid.innerHTML = items.map((item) => {
-      const isScene = item.type === 'scene';
-      const cover = isScene ? '' : companionAssetUrl(item.coverUrl);
-      const scenePreset = isScene ? nativeScenePresetForLibrary(item.id, item.title) : '';
-      const unsupportedScene = isScene && !scenePreset;
-      const kind = item.kind === 'video'
-        ? (item.converted ? '视频（已转码）' : '视频')
-        : (scenePreset ? '原生 Scene（可播放）'
-          : unsupportedScene ? 'Scene · 无法加载 / 用 WE 打开'
-            : (item.needsConvert ? '封面图 · 可自动转码' : (item.type === 'video' ? '封面图（格式不支持）' : '封面图')));
-      const note = item.note ? ` title="${esc(item.note)}"` : '';
-      // Scene 不展示 preview/封面：能内嵌就明确写「原生 Scene」，
-      // 不能内嵌就直接写「无法加载」，绝不再拿静态预览冒充场景。
-      const coverHtml = isScene
-        ? `<span class="library-cover-scene${unsupportedScene ? ' is-error' : ''}">
-            <strong>${unsupportedScene ? '无法加载' : '原生 Scene'}</strong>
-            <small>${unsupportedScene ? '需用 WE 打开' : '点击应用'}</small>
-          </span>`
-        : (cover ? `<img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i>无封面</i>');
-      const errorNote = item.loadError ? `<em class="library-note is-error">${esc(item.loadError)}</em>` : '';
-      return `<button type="button" class="library-card" data-library-id="${esc(item.id)}"${note}>
-        <span class="library-cover">${coverHtml}</span>
-        <span class="library-info"><strong>${esc(item.title)}</strong><em>${esc(kind)} · ${esc(item.type)}</em>${item.note ? `<em class="library-note">${esc(item.note)}</em>` : ''}${errorNote}${isScene ? `<span class="library-scene-open" data-library-open="${esc(item.id)}" role="button" tabindex="0">用 WE 打开</span>` : ''}</span>
-      </button>`;
-    }).join('');
-  }
-
-  async function loadWallpaperLibrary(refresh = false) {
-    if (!state.library) return;
-    const url = companionEndpoint('/wallpapers', refresh ? { refresh: 1 } : {});
-    if (!url) {
-      state.library.loading = false;
-      state.library.error = '没有可用的本机服务地址，请先启动 Native Host ';
-      renderLibraryGrid();
-      return;
-    }
-    state.library.loading = true;
-    state.library.error = '';
-    renderLibraryGrid();
-    try {
-      const res = await fetch(url, { cache: 'no-store', mode: 'cors' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      state.library.items = Array.isArray(data.items) ? data.items : [];
-      state.library.error = data.error || '';
-    } catch (err) {
-      state.library.items = [];
-      state.library.error = `连接壁纸库失败：${err.message || 'companion 未启动或 token 不正确'}`;
-    } finally {
-      state.library.loading = false;
-      renderLibraryGrid();
-    }
-  }
-
-  function openWallpaperLibrary() {
-    state.library = { items: [], loading: true, error: '', query: '' };
-    state.modal = { mode: 'library' };
-    const card = $('#modalCard');
-    if (card) card.classList.add('library-modal');
-    $('#modalTitle').textContent = 'Wallpaper Engine 壁纸库';
-    // 壁纸模式下弹窗里也有搜索框等原生控件，必须先套安全代理再挂入文档，
-    // 否则可能像 0.4.6 的 FX 设置一样把 CEF renderer 打崩。
-    mountFormHtml($('#modalBody'), `
-      <div class="library-picker">
-        <div class="library-tools">
-          <input id="librarySearch" class="library-search" type="search" placeholder="搜索壁纸标题…" autocomplete="off" spellcheck="false">
-          <button class="btn tiny" id="libraryRefresh" type="button">刷新</button>
-        </div>
-        <div class="library-status" id="libraryStatus">正在读取…</div>
-        <div class="library-grid" id="libraryGrid"></div>
-      </div>`);
-    $('#modalOk').style.display = 'none';
-    $('#modalCancel').textContent = '关闭';
-    showModal();
-    $('#librarySearch').addEventListener('input', debounce((e) => {
-      if (!state.library) return;
-      state.library.query = e.target.value;
-      renderLibraryGrid();
-    }, 100));
-    $('#libraryRefresh').addEventListener('click', () => loadWallpaperLibrary(true));
-    $('#libraryGrid').addEventListener('click', (e) => {
-      const openBtn = e.target.closest('[data-library-open]');
-      if (openBtn && state.library) {
-        e.preventDefault();
-        e.stopPropagation();
-        const scene = state.library.items.find((x) => x.id === openBtn.dataset.libraryOpen);
-        if (scene) openLibraryScene(scene);
-        return;
-      }
-      const btn = e.target.closest('[data-library-id]');
-      if (!btn || !state.library) return;
-      const item = state.library.items.find((x) => x.id === btn.dataset.libraryId);
-      if (item) chooseLibraryWallpaper(item);
-    });
-    loadWallpaperLibrary(false);
-  }
-
-  let libraryConvertBusy = false;
-
-  function setLibraryStatus(text) {
-    const statusEl = $('#libraryStatus');
-    const currentEl = $('#bgLibraryCurrent');
-    if (statusEl) statusEl.textContent = text;
-    if (currentEl) currentEl.textContent = text;
-  }
-
-  function applyLibraryItem(item, kind, url, applying, scenePreset, finalStatusOverride) {
-    const bg = state.config.background = state.config.background || {};
-    bg.mode = kind;
-    bg.url = url;
-    bg.source = 'library';
-    bg.libraryId = item.id;
-    bg.libraryKind = kind;
-    bg.libraryTitle = item.title || '';
-    if (kind === 'scene') {
-      bg.url = '';
-      bg.scene = scenePreset || 'blackhole';
-      bg.libraryNote = '原生 WebGL Scene';
-    } else {
-      bg.libraryNote = item.converted
-        ? '已转码：ohmydesk_output.webm'
-        : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
-    }
-    applyBackground();
-    const sceneError = kind === 'scene' ? String(state.sceneError || '') : '';
-    syncBackgroundFields();
-    persistConfig();
-    // 同步应用后先保留“正在应用”提示，等一帧/加载窗口过去再显示最终结果。
-    setLibraryStatus(applying);
-    closeModal();
-    const finalStatus = sceneError || finalStatusOverride || (kind === 'scene'
-      ? `已应用原生 Scene：${item.title || '未命名'}`
-      : item.converted
-        ? `已应用转码视频：${item.title || '未命名'} · ohmydesk_output.webm`
-        : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`));
-    setTimeout(() => {
-      syncBackgroundFields();
-      setLibraryStatus(finalStatus);
-    }, 650);
-    if (sceneError) {
-      toast(finalStatus, 'err');
-    } else if (kind === 'scene') {
-      toast(`已切换到原生 Scene：${item.title || '未命名'}`);
-    } else if (item.converted || kind === 'video') {
-      toast(`已应用视频背景：${item.title || '未命名'}`);
-    } else if (item.type === 'video' && kind === 'image') {
-      toast(`已应用「${item.title || '未命名'}」的封面图：原视频不是 WebM/OGV，未做转码`, 'err');
-    } else {
-      toast(`已应用壁纸背景：${item.title || '未命名'}`);
-    }
-  }
-
-  async function convertLibraryWallpaper(item) {
-    if (libraryConvertBusy) {
-      toast('正在转码另一张壁纸，请稍候', 'err');
-      return;
-    }
-    libraryConvertBusy = true;
-    const label = item.title || '未命名';
-    const source = item.sourceName ? `（${item.sourceName}）` : '';
-    const startText = `正在转码视频：${label}${source} → ohmydesk_output.webm…`;
-    setLibraryStatus(startText);
-    toast(`正在转码视频：${label}${source}…`);
-    try {
-      const startUrl = companionEndpoint('/wallpaper-convert', { id: item.id });
-      if (!startUrl) throw new Error('没有可用的 companion 地址，请先启动 companion');
-      const res = await fetch(startUrl, { method: 'POST', cache: 'no-store' });
-      let data = {};
-      try { data = await res.json(); } catch (_) { data = {}; }
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      if (data.state === 'done') {
-        const media = data.mediaUrl || companionEndpoint('/wallpaper-media', { id: item.id });
-        const converted = Object.assign({}, item, { kind: 'video', needsConvert: false, converted: true, mediaUrl: media });
-        applyLibraryItem(converted, 'video', companionAssetUrl(media), `正在应用转码视频：${label}…`);
-        return;
-      }
-      const jobId = data.id;
-      if (!jobId) throw new Error('转码任务没有返回 id');
-      const started = Date.now();
-      while (true) {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        const statusUrl = companionEndpoint('/wallpaper-convert/status', { id: jobId });
-        const statusRes = await fetch(statusUrl, { cache: 'no-store' });
-        let st = {};
-        try { st = await statusRes.json(); } catch (_) { st = {}; }
-        if (!statusRes.ok && st.state !== 'error') throw new Error(st.error || `HTTP ${statusRes.status}`);
-        const pct = Math.max(0, Math.min(100, Math.round((Number(st.progress) || 0) * 100)));
-        const stage = st.stage ? ` · ${st.stage}` : '';
-        setLibraryStatus(`正在转码视频：${label}${source} · ${pct}%${stage} → ohmydesk_output.webm`);
-        if (st.state === 'done') {
-          const media = st.mediaUrl || companionEndpoint('/wallpaper-media', { id: item.id });
-          const converted = Object.assign({}, item, { kind: 'video', needsConvert: false, converted: true, mediaUrl: media });
-          applyLibraryItem(converted, 'video', companionAssetUrl(media), `正在应用转码视频：${label}…`);
-          return;
-        }
-        if (st.state === 'error') throw new Error(st.error || '转码失败');
-        if (Date.now() - started > 30 * 60 * 1000) throw new Error('转码超时');
-      }
-    } catch (err) {
-      const message = err && err.message ? err.message : String(err);
-      setLibraryStatus(`转码失败：${label} · ${message}`);
-      toast(`转码失败：${message}`, 'err');
-    } finally {
-      libraryConvertBusy = false;
-    }
-  }
-
-  async function openLibraryScene(item) {
-    const url = companionEndpoint('/wallpaper-open', { id: item.id });
-    if (!url) {
-      toast('请先启动 companion 后再打开 Scene', 'err');
-      return;
-    }
-    setLibraryStatus(`正在让 Wallpaper Engine 打开：${item.title || '未命名'}…`);
-    try {
-      const res = await fetch(url, { method: 'POST', cache: 'no-store' });
-      let data = {};
-      try { data = await res.json(); } catch (_) { data = {}; }
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      const message = `已在 Wallpaper Engine 中打开「${item.title || '未命名'}」；Ohmydesk 会被暂时替换`;
-      setLibraryStatus(message);
-      toast(message, 'ok');
-      setTimeout(() => closeModal(), 900);
-    } catch (err) {
-      const message = `打开 Scene 失败：${err && err.message ? err.message : String(err)}`;
-      setLibraryStatus(message);
-      toast(message, 'err');
-    }
-  }
-
-  async function chooseLibraryWallpaper(item) {
-    if (item.type === 'scene') {
-      const preset = nativeScenePresetForLibrary(item.id, item.title);
-      if (preset) {
-        applyLibraryItem(item, 'scene', '', `正在应用原生 Scene：${item.title || '未命名'}…`, preset);
-        return;
-      }
-      // 原生 Scene 不能在 Web 壁纸里播放；不再用 preview 封面兜底。
-      // 明确告诉用户这张 Scene 无法在 Ohmydesk 内加载，并保留「用 WE 打开」。
-      const message = `「${item.title || '未命名'}」无法在 Ohmydesk 内加载：原生 Scene 不能嵌入 Web 壁纸。请点卡片里的「用 WE 打开」让 Wallpaper Engine 直接播放`;
-      item.loadError = '无法在 Ohmydesk 内加载，需用 WE 打开';
-      renderLibraryGrid();
-      setLibraryStatus(message);
-      toast(message, 'err');
-      return;
-    }
-    if (item.needsConvert) {
-      await convertLibraryWallpaper(item);
-      return;
-    }
-    const cover = companionAssetUrl(item.coverUrl);
-    const media = companionAssetUrl(item.mediaUrl);
-    const kind = item.kind === 'video' && media ? 'video' : 'image';
-    const url = kind === 'video' ? media : cover;
-    if (!url) {
-      toast('这张壁纸没有可用的封面或视频', 'err');
-      return;
-    }
-    const applying = kind === 'video'
-      ? `正在应用视频背景：${item.title || '未命名'}…`
-      : `正在应用封面图：${item.title || '未命名'}…`;
-    setLibraryStatus(applying);
-    applyLibraryItem(item, kind, url, applying);
+    if (urlField) urlField.hidden = mode === 'theme' || mode === 'none';
   }
 
   function renderAbout() {
@@ -4172,19 +3029,13 @@
     // 设置没打开 或当前不在“关于”页时不必每 2 秒重建一遍 DOM
     const activeTab = $('.tab.active')?.dataset.tab;
     if (!state.editing || (activeTab !== 'about' && activeTab !== 'advanced')) return;
-    const h = state.wallpaperHost || null;
-    const m = h?.media || {};
     const native = Boolean(window.__OHMYDESK_NATIVE__?.standalone);
     const page = activePage();
-    const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
     const rows = [
       ['数据源', native ? 'Native Host · WebView2 内部通信' : '浏览器 / 静态数据'],
       ['当前页面', page ? `${page.name} · ${(page.widgets || []).length} 个组件` : '—'],
       ['页面数量', `${state.config?.pages?.length || 0} 个`],
-      ['渲染帧率', h?.fps ? `${h.fps} FPS` : '—'],
       ['屏幕', `${window.innerWidth}×${window.innerHeight} · ${window.devicePixelRatio || 1}x`],
-      ['系统媒体', m.title || '未播放'],
-      ['播放状态', m.title ? stateText : '—'],
       ['音频可视化', native ? '128 频段 · Native Media' : '浏览器预览'],
       ['版本', `v${state.version || '1.0.0'}`],
       ['说明', native ? '不监听本地端口；页面与主进程直接通信' : '静态页'],
@@ -4192,28 +3043,8 @@
     wrap.innerHTML = rows.map(([k, v]) => `<div class="about-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
   }
 
-  function applyWallpaperHost(detail) {
-    state.wallpaperHost = detail || null;
-    if (ensureShortcutsWidget() && document.documentElement.dataset.ohmydeskBooted === '1') renderAll();
-    applyTaskbarInset();
-    applyComponentOpacity();
-    applyBackground();
-    retryFailedVideoIfNeeded();
-    renderAbout();
-    refreshStatus(false);
-    if (isWallpaperMode()) startCompanionStatusPolling();
-    if (state.hostRefreshTimer) clearTimeout(state.hostRefreshTimer);
-    state.hostRefreshTimer = setTimeout(() => {
-      (state.config?.widgets || []).filter((w) => w.type === 'runtime').forEach((w) => loadWidget(w, true));
-    }, 450);
-  }
-
-  function onWallpaperHostEvent(event) {
-    applyWallpaperHost(event.detail);
-  }
-
-  // 原生桌面宿主本身就是桌面层，不再读取 Wallpaper Engine 的 isWallpaper。
-  function isWallpaperMode() {
+  // 原生桌面宿主本身就是桌面层。
+  function isDesktopOverlay() {
     return Boolean(window.__OHMYDESK_NATIVE__?.desktopOverlay);
   }
 
@@ -4221,8 +3052,8 @@
     return Boolean(window.__OHMYDESK_NATIVE__?.standalone);
   }
 
-  // 桌面宿主没有 companion 进程，也不再显示连接状态。
-  function startCompanionStatusPolling() {
+  // 桌面宿主没有 nativeHost 进程，也不再显示连接状态。
+  function startNativeHostStatusPolling() {
     // no-op：本机能力由 C# 主进程直接提供。
   }
 
@@ -4238,13 +3069,7 @@
   }
 
   function componentOpacityValue() {
-    const host = state.wallpaperHost;
-    const hostActive = Boolean(host?.isWallpaper);
-    const hostValue = hostActive ? Number(host?.props?.cardopacity) : NaN;
-    const cfgValue = numberOr(state.config?.componentOpacity, 1);
-    // 属性仍用默认 0.78 时 允许设置里的值覆盖；属性被手动改过时以属性为准 
-    const hostCustom = Number.isFinite(hostValue) && Math.abs(hostValue - 0.78) > 0.001;
-    return clamp(hostCustom ? hostValue : (cfgValue !== 1 ? cfgValue : (Number.isFinite(hostValue) ? hostValue : 1)), 0.2, 1);
+    return clamp(numberOr(state.config?.componentOpacity, 1), 0.2, 1);
   }
 
   function applyComponentOpacity() {
@@ -4294,7 +3119,6 @@
     if (rt) rt.textContent = pref === 'auto' ? `auto · ${dark ? 'dark' : 'light'}` : pref;
     const meta = $('#cfgAccent');
     if (meta && !validHex(state.config?.accent)) meta.value = dark ? '#f5f5f5' : '#171717';
-    syncWallpaperFormProxies();
   }
 
 
@@ -4333,12 +3157,11 @@
       .join('');
     const cur = state.config?.search?.engine;
     if (engines.some((e) => e.key === cur)) sel.value = cur;
-    syncWallpaperFormProxies();
   }
 
   function updateGridCols() {
     const width = window.innerWidth;
-    // 侧栏可收缩；设置窗是浮层 不再挤占主区宽度 
+    // 侧栏可收缩；设置窗是浮层 不再挤占主区宽度
     const collapsed = Boolean(state.config?.ui?.sidebarCollapsed);
     const rail = width > 960 ? (collapsed ? 72 : 232) : 0;
     const pad = width > 1200 ? 40 : width > 960 ? 32 : 24;
@@ -4366,7 +3189,7 @@
   }
 
   function windowMode() {
-    // 不再用 hover/maxTouchPoints 排除触屏本：Wallpaper Engine 在部分
+    // 不再用 hover/maxTouchPoints 排除触屏本：部分驱动在
     // Windows 触屏设备/远程桌面里会报告 hover:none，但鼠标拖动仍然可用。
     // 只要桌面宽度足够就启用窗口式布局，触摸指针也能走 pointer 事件。
     if (state.config?.layoutMode === 'free') return window.innerWidth > 760;
@@ -4689,7 +3512,7 @@
   }
 
   // 任务栏区域不可交互，自由布局的窗口也不该滑进去（原生宿主没有
-  // Wallpaper Engine 的 --we-safe-bottom，需要自己按可用区算）。
+  // 桌面覆盖层的 --ohmydesk-safe-bottom，需要自己按可用区算）。
   function windowVisibleBottom() {
     return Math.max(220, window.innerHeight - taskbarInsetPx());
   }
@@ -5317,7 +4140,7 @@
     const h = now.getHours();
     const auto = h < 5 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好'
       : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 22 ? '晚上好' : '夜深了';
-    if (g) g.textContent = isWallpaperMode()
+    if (g) g.textContent = isDesktopOverlay()
       ? `${auto} · Ohmydesk Desktop`
       : (state.config?.subtitle ? `${state.config.subtitle} · ${auto}` : auto);
     updateAlarms();
@@ -5434,7 +4257,7 @@
     }
     event?.preventDefault?.();
     event?.stopPropagation?.();
-    if (isWallpaperMode()) void openExternalFromWallpaper(url);
+    if (isDesktopOverlay()) void openExternalFromOverlay(url);
     else window.open(url, '_blank', 'noopener,noreferrer');
     return true;
   }
@@ -5443,33 +4266,17 @@
     const w = (state.config?.widgets || []).find((x) => x.id === card.dataset.id);
     const title = card.querySelector('.card-title');
     if (!w || !title || card.querySelector('.card-title-input')) return;
-    const wallpaper = wallpaperFormsActive();
-    const input = document.createElement(wallpaper ? 'div' : 'input');
+    const input = document.createElement('input');
     input.className = 'card-title-input';
-    const current = w.title || presetOf(w.type)?.defaultTitle || w.type;
-    if (wallpaper) {
-      // 壁纸里原生 input 的 IME 经常收不到输入；直接让标题本身变成
-      // contenteditable，屏幕键盘/companion 剪贴板都能作用在同一个节点上。
-      input.contentEditable = 'true';
-      input.spellcheck = false;
-      input.setAttribute('role', 'textbox');
-      input.textContent = current;
-    } else {
-      input.type = 'text';
-      input.maxLength = 48;
-      input.value = current;
-    }
+    input.type = 'text';
+    input.maxLength = 48;
+    input.value = w.title || presetOf(w.type)?.defaultTitle || w.type;
     title.replaceWith(input);
-    const valueOf = () => String(wallpaper ? input.textContent : input.value || '')
-      .replace(/\r/g, '')
-      .replace(/\n+/g, ' ')
-      .trim()
-      .slice(0, 48);
     let done = false;
     const finish = (save) => {
       if (done) return;
       done = true;
-      const value = valueOf();
+      const value = input.value.replace(/\r/g, '').replace(/\n+/g, ' ').trim().slice(0, 48);
       if (save) {
         w.title = value || presetOf(w.type)?.defaultTitle || w.type;
         title.textContent = w.title;
@@ -5478,7 +4285,6 @@
         renderWidgetList();
       }
       input.replaceWith(title);
-      if (wallpaper) hideWallpaperKeyboard();
     };
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
@@ -5486,18 +4292,7 @@
     });
     input.addEventListener('blur', () => finish(true));
     input.focus();
-    if (wallpaper) {
-      try {
-        const range = document.createRange();
-        range.selectNodeContents(input);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-      } catch (_) {}
-      showWallpaperKeyboard(input);
-    } else {
-      input.select();
-    }
+    input.select();
   }
 
   function buildCard(w) {
@@ -6007,7 +4802,7 @@
   }
 
   // 标准 upload 视图：插件只返回文件上传描述，宿主统一负责拖拽/选择、
-  // 表单控件、companion 上传、进度轮询与下载。任何插件都能复用，不再为
+  // 表单控件、nativeHost 上传、进度轮询与下载。任何插件都能复用，不再为
   // 某一个“格式转换”插件在 app.js 里写专用分支。
   function pluginUploadConfig(d) {
     const raw = d && d.upload && typeof d.upload === 'object' ? d.upload : {};
@@ -6018,7 +4813,7 @@
     const wanted = String(raw.format || (d && d.format) || fallbackFormat);
     const labels = raw.labels && typeof raw.labels === 'object' ? raw.labels : {};
     return {
-      companion: String(raw.companion || 'convert'),
+      nativeHost: String(raw.nativeHost || 'convert'),
       submitPath: String(raw.submitPath || '/convert'),
       statusPath: String(raw.statusPath || '/convert/status'),
       filePath: String(raw.filePath || '/convert/file'),
@@ -6040,9 +4835,9 @@
 
   function renderPluginUpload(d, w) {
     const cfg = pluginUploadConfig(d);
-    const endpoint = companionEndpoint(cfg.submitPath);
-    const statusEndpoint = companionEndpoint(cfg.statusPath);
-    const fileEndpoint = companionEndpoint(cfg.filePath);
+    const endpoint = nativeHostEndpoint(cfg.submitPath);
+    const statusEndpoint = nativeHostEndpoint(cfg.statusPath);
+    const fileEndpoint = nativeHostEndpoint(cfg.filePath);
     if (!endpoint) {
       return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 Native Host</b><span>重新启动 Ohmydesk Desktop 后再刷新本页。</span></div></div>`;
     }
@@ -6053,7 +4848,7 @@
     const currentLabel = (formats.find((f) => f.value === current) || formats[0] || {}).label || current;
     return `
       <div class="plugin-upload" data-plugin-upload
-        data-upload-companion="${esc(cfg.companion)}"
+        data-upload-nativeHost="${esc(cfg.nativeHost)}"
         data-upload-submit-url="${esc(endpoint)}"
         data-upload-status-url="${esc(statusEndpoint)}"
         data-upload-file-url="${esc(fileEndpoint)}"
@@ -6273,7 +5068,7 @@
         .filter(Boolean);
       if (!ids.length) return;
       // 拖动只重排当前可见图标；暂时不可见的已选项保留在末尾，避免一次
-      // companion 返回不完整列表就把用户的配置丢掉。
+      // nativeHost 返回不完整列表就把用户的配置丢掉。
       const previous = Array.isArray(w.options?.selection)
         ? w.options.selection.map((id) => String(id || '').trim()).filter(Boolean)
         : [];
@@ -6305,7 +5100,7 @@
       if (!id) return;
       runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '', btn);
     };
-    // CEF（Wallpaper Engine）在部分版本不会给 button 合成 dblclick，
+    // 部分 WebView 版本不会给 button 合成 dblclick，
     // 因此桌面图标用两次 click 的时间差判断双击，不依赖原生 dblclick。
     // 即使 CEF 缓存了旧版 1.0.0 shortcuts 插件（item 上没有 activate:"double"），
     // 只要卡片是 card-shortcuts，也强制走双击，避免旧缓存退回单击启动。
@@ -6439,7 +5234,7 @@
 
   function uploadConfigFromBox(box) {
     return {
-      companion: box.dataset.uploadCompanion || 'convert',
+      nativeHost: box.dataset.uploadNativeHost || 'convert',
       status: box.dataset.uploadStatusUrl || '',
       file: box.dataset.uploadFileUrl || '',
       maxBytes: Number(box.dataset.uploadMax) || 0,
@@ -6585,12 +5380,12 @@
     });
   }
 
-  async function assertWidgetCompanion(w, op) {
+  async function assertWidgetNativeHost(w, op) {
     const opts = w && w.options ? w.options : {};
     if (!opts.pluginUrl && !opts.pluginCode) throw new Error('组件缺少插件来源');
     const manifest = await loadPluginManifest(opts.pluginCode ? (opts.manifestUrl || '') : opts.pluginUrl, opts);
-    if (!manifest.companion.includes('*') && !manifest.companion.includes(op)) {
-      throw new Error(`插件未在 manifest 声明 companion：${op}`);
+    if (!manifest.nativeHost.includes('*') && !manifest.nativeHost.includes(op)) {
+      throw new Error(`插件未在 manifest 声明 nativeHost：${op}`);
     }
     return manifest;
   }
@@ -6603,7 +5398,7 @@
       return;
     }
     try {
-      await assertWidgetCompanion(w, cfg.companion);
+      await assertWidgetNativeHost(w, cfg.nativeHost);
     } catch (err) {
       toast(err.message || 'manifest 未授权该上传任务', 'err');
       return;
@@ -7037,7 +5832,7 @@
       runtimeHistories.set(key, hist);
     }
     const last = hist[hist.length - 1];
-    // 壁纸宿主会以约 0.45s 的频率推送 sysinfo；这里按秒取样，
+    // 桌面宿主会以约 0.45s 的频率推送 sysinfo；这里按秒取样，
     // 既避免曲线在 2 分钟内被同一秒的重复采样撑满，也保证时间轴连续。
     if (last && now - last.t < RUNTIME_SAMPLE_INTERVAL) {
       sample.t = last.t;
@@ -8045,7 +6840,7 @@
     let lrc = String(t.lrc || '').trim();
     let tlrc = String(t.tlrc || '').trim();
     if (!lrc && !t.lyricsTried && t.name && typeof window.OhmydeskLyricsLookup === 'function') {
-      // 取词统一交给歌词插件：连接 companion 时走多源聚合，没有时插件
+      // 取词统一交给歌词插件：连接 nativeHost 时走多源聚合，没有时插件
       // 自己回退 LRCLIB；播放器只消费插件返回的 LRC 文本。
       if (empty) { empty.textContent = '正在匹配歌词…'; empty.hidden = false; }
       try {
@@ -8068,7 +6863,7 @@
         }
       } catch (_) {
         if (seq === lyricSeq) {
-          // 网络/companion 临时不可用时不要永久标记“已尝试”，
+          // 网络/nativeHost 临时不可用时不要永久标记“已尝试”，
           // 用户重新展开歌词时还能再匹配一次。
           t.lyricsTried = false;
           if (empty) { empty.textContent = '歌词服务未连接，收起后重试'; empty.hidden = false; }
@@ -8317,7 +7112,6 @@
 
   function closeEditor() {
     state.editing = false;
-    hideWallpaperKeyboard();
     document.body.classList.remove('editing');
     const ed = $('#editor');
     ed.classList.remove('open');
@@ -8363,7 +7157,6 @@
     if (!document.activeElement?.closest('#pageEditorList')) renderPageEditor();
     if (!document.activeElement?.closest('[data-pane="background"]')) syncBackgroundFields();
     renderAbout();
-    syncWallpaperFormProxies();
     swPaintRanges();
   }
 
@@ -8418,7 +7211,7 @@
       out.author = entry.author || '';
       out.official = false;
       out.engine = out.engine || 'js';
-      out.permissions = entry.permissions || { cors: [], apis: [], companion: [], weapi: [], allowLocalNetwork: false, sidecar: null, risk: 'low' };
+      out.permissions = entry.permissions || { cors: [], apis: [], nativeHost: [], allowLocalNetwork: false, sidecar: null, risk: 'low' };
       out.tags = Array.isArray(entry.tags) ? entry.tags : [];
     } else {
       out.url = entry.entry || entry.url;
@@ -8469,7 +7262,7 @@
         description: `插件仓库读取失败：${err.message || err}`,
         version: '',
         official: false,
-        permissions: { cors: [], apis: [], companion: [], weapi: [], allowLocalNetwork: false, sidecar: null, risk: 'low' },
+        permissions: { cors: [], apis: [], nativeHost: [], allowLocalNetwork: false, sidecar: null, risk: 'low' },
         tags: [],
         tracking: true,
         unavailable: true,
@@ -8618,7 +7411,7 @@
     });
   }
 
-  // 插件在 companion 里的稳定 ID：新版卡片用 pluginId；旧卡片没有 pluginId 时
+  // 插件在 nativeHost 里的稳定 ID：新版卡片用 pluginId；旧卡片没有 pluginId 时
   // 用去掉 query/hash 的 URL 作为回退身份，保证同一插件跨版本仍能对上。
   function pluginWidgetIdentity(w) {
     if (!w || w.type !== 'jsplugin') return '';
@@ -8669,7 +7462,7 @@
     return Boolean(w && w.type === 'jsplugin' && w.options?.pluginEnabled === false);
   }
 
-  function applyCompanionPluginState(serverState) {
+  function applyNativeHostPluginState(serverState) {
     if (!serverState || !state.config) return false;
     const deleted = new Set((serverState.deleted || []).map(String));
     const byId = new Map();
@@ -8710,10 +7503,10 @@
     return changed;
   }
 
-  // companion 面板的“安装”只会排队；页面轮询到这里时再创建 jsplugin 卡片。
-  // 这样安装仍然发生在页面自己的 localStorage 配置里，不需要 companion
+  // nativeHost 面板的“安装”只会排队；页面轮询到这里时再创建 jsplugin 卡片。
+  // 这样安装仍然发生在页面自己的 localStorage 配置里，不需要 nativeHost
   // 去碰 CEF 的 localStorage，也不会绕过 manifest/权限校验。
-  async function applyCompanionPendingPlugins(serverState) {
+  async function applyNativeHostPendingPlugins(serverState) {
     const pending = Array.isArray(serverState?.pending) ? serverState.pending : [];
     if (!state.config || !pending.length) return 0;
     // 启动阶段 boot() 还会 renderAll()；这里只写配置，避免先 append 再被
@@ -8729,7 +7522,7 @@
         name: String(raw.name || id).trim() || id,
         version: String(raw.version || '').trim(),
         description: String(raw.description || '').trim(),
-        source: String(raw.source || 'companion').trim(),
+        source: String(raw.source || 'nativeHost').trim(),
         url: String(raw.entry || raw.url || '').trim(),
         manifestUrl: String(raw.manifestUrl || raw.manifest || '').trim(),
         repo: String(raw.repo || '').trim(),
@@ -8753,25 +7546,25 @@
         if (appendNow) appendWidgetCard(widget);
         added += 1;
       } catch (err) {
-        toast(`companion 插件「${entry.name}」安装失败：${err.message || err}`, 'err');
+        toast(`nativeHost 插件「${entry.name}」安装失败：${err.message || err}`, 'err');
       }
     }
     if (!added) return 0;
     await saveConfig({ silent: true });
     renderWidgetList();
-    toast(`已从 companion 安装 ${added} 个插件`);
-    // 再同步一次，让 companion 清掉 pending 并拿到新卡片的 enabled 状态。
-    setTimeout(() => { void syncPluginsWithCompanion({ apply: false, cleanup: false }); }, 700);
+    toast(`已从 nativeHost 安装 ${added} 个插件`);
+    // 再同步一次，让 nativeHost 清掉 pending 并拿到新卡片的 enabled 状态。
+    setTimeout(() => { void syncPluginsWithNativeHost({ apply: false, cleanup: false }); }, 700);
     return added;
   }
 
-  // 页面 -> companion：上报所有页面的 jsplugin 卡片；companion 只保存元数据，
+  // 页面 -> nativeHost：上报所有页面的 jsplugin 卡片；nativeHost 只保存元数据，
   // enabled 由 GUI 决定，所以页面同步不会覆盖用户刚在 GUI 里设置的开关。
-  async function syncPluginsWithCompanion(opts = {}) {
+  async function syncPluginsWithNativeHost(opts = {}) {
     if (window.__OHMYDESK_NATIVE__?.standalone) return null;
     if (!state.config) return null;
     if (state.pluginSyncPromise) return state.pluginSyncPromise;
-    const endpoint = companionEndpoint('/plugins/sync');
+    const endpoint = nativeHostEndpoint('/plugins/sync');
     if (!endpoint) return null;
     const payload = { authoritative: true, plugins: installedPluginSyncRecords() };
     const promise = (async () => {
@@ -8798,12 +7591,12 @@
     try {
       const serverState = await promise;
       if (serverState && opts.apply) {
-        await applyCompanionPendingPlugins(serverState);
-        const changed = applyCompanionPluginState(serverState);
+        await applyNativeHostPendingPlugins(serverState);
+        const changed = applyNativeHostPluginState(serverState);
         state.pluginStateApplied = true;
         if (changed && opts.cleanup !== false) {
-          // 删除 tombstone 在页面移除卡片后，再同步一次让 companion 清理记录。
-          setTimeout(() => { void syncPluginsWithCompanion({ apply: false, cleanup: false }); }, 700);
+          // 删除 tombstone 在页面移除卡片后，再同步一次让 nativeHost 清理记录。
+          setTimeout(() => { void syncPluginsWithNativeHost({ apply: false, cleanup: false }); }, 700);
         }
       }
       return serverState;
@@ -8817,10 +7610,10 @@
     if (state.pluginSyncTimer) return;
     state.pluginSyncTimer = window.setInterval(async () => {
       if (document.visibilityState !== 'visible' || state.editing) return;
-      const serverState = await syncPluginsWithCompanion({ apply: false });
+      const serverState = await syncPluginsWithNativeHost({ apply: false });
       if (!serverState) return;
-      const installed = await applyCompanionPendingPlugins(serverState);
-      const changed = applyCompanionPluginState(serverState);
+      const installed = await applyNativeHostPendingPlugins(serverState);
+      const changed = applyNativeHostPluginState(serverState);
       if ((installed || changed) && !state.editing) renderAll();
     }, 15000);
   }
@@ -8872,8 +7665,7 @@
     return {
       cors: Array.isArray(manifest?.cors) ? [...manifest.cors] : [],
       apis: Array.isArray(manifest?.apis) ? [...manifest.apis] : [],
-      companion: Array.isArray(manifest?.companion) ? [...manifest.companion] : [],
-      weapi: Array.isArray(manifest?.weapi) ? [...manifest.weapi] : [],
+      nativeHost: Array.isArray(manifest?.nativeHost) ? [...manifest.nativeHost] : [],
       allowLocalNetwork: manifest?.allowLocalNetwork === true,
       sidecar: manifest?.sidecar?.entry ? { entry: String(manifest.sidecar.entry) } : null,
       risk: manifest?.risk || 'low',
@@ -8890,12 +7682,12 @@
     const risk = perms.risk || 'low';
     const cors = Array.isArray(perms.cors) ? perms.cors : [];
     const apis = Array.isArray(perms.apis) ? perms.apis : [];
-    const companion = Array.isArray(perms.companion) ? perms.companion : [];
+    const nativeHost = Array.isArray(perms.nativeHost) ? perms.nativeHost : [];
     const corsText = cors.includes('*') ? 'CORS *' : cors.length ? `CORS ${cors.length}` : 'CORS 无';
     const apiText = apis.includes('*') ? 'API *' : apis.length ? `API ${apis.length}` : 'API 无';
     const extra = [];
-    if (companion.includes('*')) extra.push('Native Host *');
-    else if (companion.length) extra.push(`Native Host ${companion.length}`);
+    if (nativeHost.includes('*')) extra.push('Native Host *');
+    else if (nativeHost.length) extra.push(`Native Host ${nativeHost.length}`);
     if (perms.allowLocalNetwork) extra.push('局域网');
     if (perms.sidecar) extra.push('Sidecar');
     const detail = [corsText, apiText, ...extra].join(' · ');
@@ -8971,7 +7763,7 @@
       const raw = q.toLowerCase();
       return fields.some((value) => String(value).toLowerCase().includes(raw));
     }
-    // 插件页主要面向 Wallpaper Engine：中文名通过全拼/首字母匹配，
+    // 插件页主要面向桌面覆盖层：中文名通过全拼/首字母匹配，
     // 英文名和 id 仍按原文匹配；空白输入显示全部。
     return fields.some((value) => matcher.match(value, q));
   }
@@ -9126,10 +7918,6 @@
         <div class="css-head"><span>插件协议</span><span class="mono">ES module · spec 1.0</span></div>
         <p class="css-hint">插件导出 <code>run(ctx)</code> 返回 <code>{ view, values, series, rows, items, text }</code> 默认在 Worker 执行；插件不要操作 DOM 官方列表只收录经过检查的插件 </p>
       </div>`;
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms(wrap);
-      syncWallpaperFormProxies();
-    }
   }
 
   // ---- 设置窗口插件页：对齐旧 WinUI3 的分区行式布局 ----
@@ -9237,7 +8025,7 @@
       persistSoon();
       const onActive = (state.config.widgets || []).some((x) => x.id === w.id);
       if (onActive) replaceWidgetCard(w);
-      void syncPluginsWithCompanion({ apply: true });
+      void syncPluginsWithNativeHost({ apply: true });
       swNotify(v ? `已启用 ${title}` : `已停用 ${title}`);
     });
     toggle.title = '启用 / 停用';
@@ -9269,7 +8057,7 @@
     const home = swPluginPageOf(w);
     if (home && state.config?.activePage !== home.id) switchPage(home.id);
     await removeWidget(w.id);
-    await syncPluginsWithCompanion({ apply: true });
+    await syncPluginsWithNativeHost({ apply: true });
     if (state.swReady) void renderPluginCatalog();
   }
 
@@ -9610,7 +8398,7 @@
       await saveConfig({ silent: true });
       await Promise.all(installed.map((w) => loadWidget(w, true)));
       if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
-      await syncPluginsWithCompanion({ apply: true });
+      await syncPluginsWithNativeHost({ apply: true });
       toast(`已更新插件：${entry.name} v${version}`);
       return;
     }
@@ -9630,7 +8418,7 @@
     if (!state.config.widgets.length) renderAll();
     else renderWidgetList();
     if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
-    await syncPluginsWithCompanion({ apply: true });
+    await syncPluginsWithNativeHost({ apply: true });
     toast(`已移除插件：${entry.name}`);
   }
 
@@ -9667,7 +8455,7 @@
     appendWidgetCard(widget);
     renderWidgetList();
     if (!updatePluginCatalogCard(index)) await renderPluginCatalog();
-    await syncPluginsWithCompanion({ apply: true });
+    await syncPluginsWithNativeHost({ apply: true });
     toast(`已安装插件：${entry.name}`);
   }
 
@@ -9705,10 +8493,6 @@
           </div>`;
       })
       .join('');
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms();
-      syncWallpaperFormProxies();
-    }
   }
 
   // ---------- 拖动排序 ----------
@@ -9954,7 +8738,7 @@
     const m = $('#modal');
     m.hidden = true;
     const card = $('#modalCard');
-    if (card) card.classList.remove('library-modal', 'sw-plugin-modal', 'sw-widget-modal');
+    if (card) card.classList.remove('sw-plugin-modal', 'sw-widget-modal');
     const cancel = $('#modalCancel');
     if (cancel) cancel.textContent = '取消';
     state.modal = null;
@@ -9986,17 +8770,10 @@
     showModal();
   }
 
-  // 壁纸模式下先把表单渲染在游离 DOM 里，套好安全代理再挂进文档，
-  // 避免原生 input/select 有一帧真正参与 CEF 布局。
   function mountFormHtml(target, html) {
     const holder = document.createElement('div');
     holder.innerHTML = html;
-    if (wallpaperFormsActive()) {
-      if (!state.wallpaperFormsReady) installWallpaperFormGuards();
-      upgradeWallpaperForms(holder);
-    }
     target.replaceChildren(...holder.childNodes);
-    if (state.wallpaperFormsReady) syncWallpaperFormProxies();
   }
 
   // ---- 设置窗口的 JS 插件二级页面：插件信息头 + 简略/详细 双模式 ----
@@ -10187,10 +8964,6 @@
     });
     swSetPluginMode('simple');
     hydratePluginSettings(opts);
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms();
-      syncWallpaperFormProxies();
-    }
   }
 
   // ---- 设置窗口的普通组件二级页面：组件信息头 + 简略/详细 双模式 ----
@@ -10350,38 +9123,11 @@
       detailSlot.appendChild(el);
     });
     swSetWidgetMode('simple');
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms();
-      syncWallpaperFormProxies();
-    }
   }
 
   function renderWidgetForm(preset, existing) {
-    if (wallpaperFormsActive() && !state.wallpaperFormsReady) installWallpaperFormGuards();
-    // 设置窗口与桌面覆盖层的编辑弹窗统一走新的二级页面（hero + 简略/详细）；
-    // 只有 Wallpaper Engine 壁纸模式继续用旧平铺表单（依赖安全表单代理）。
-    if (!wallpaperFormsActive()) {
-      if (preset.type === 'jsplugin') renderSwPluginEditor(preset, existing);
-      else renderSwWidgetEditor(preset, existing);
-      return;
-    }
-    const opts = { ...(preset.defaultOptions || {}), ...((existing && existing.options) || {}) };
-    const html = `
-      <label class="field"><span>标题</span><input id="fTitle" type="text" value="${esc(existing?.title || preset.defaultTitle || preset.name)}"></label>
-      <label class="field"><span>尺寸</span><select id="fSize">${sizeOptions(existing?.size || preset.defaultSize || 'medium')}</select></label>
-      ${(preset.fields || []).map((f) => renderField(f, opts[f.key])).join('')}
-      ${preset.settingsHtml ? `<div class="plugin-settings-html">${preset.settingsHtml}</div>` : ''}
-      <div id="pluginSettingsSlot"></div>
-    `;
-    mountFormHtml($('#modalBody'), html);
-    $('#modalTitle').textContent = existing ? '编辑组件' : `添加 · ${preset.name}`;
-    $('#modalOk').textContent = existing ? '保存' : '添加';
-    $('#modalOk').style.display = '';
-    if (preset.type === 'jsplugin') hydratePluginSettings(opts);
-    if (state.wallpaperFormsReady) {
-      upgradeWallpaperForms();
-      syncWallpaperFormProxies();
-    }
+    if (preset.type === 'jsplugin') renderSwPluginEditor(preset, existing);
+    else renderSwWidgetEditor(preset, existing);
   }
 
   async function hydratePluginReadme(manifest, opts = {}) {
@@ -10758,13 +9504,8 @@
     const input = picker.querySelector('[data-shortcut-search]');
     if (!input) return;
     input.value = '';
-    const proxy = input.nextElementSibling?.matches?.('[data-wp-proxy]') ? input.nextElementSibling : null;
-    if (proxy) {
-      proxy.textContent = '';
-      proxy.classList.add('is-empty');
-    }
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    (proxy || input).focus();
+    input.focus();
   }
 
   function applyShortcutPickerItems(picker, items) {
@@ -10777,7 +9518,7 @@
     picker._shortcutItems = items;
     picker._shortcutById = byId;
     if (!items.length) {
-      list.innerHTML = '<p class="css-hint">没有找到桌面项目；请确认 companion 正在 Windows 桌面运行。</p>';
+      list.innerHTML = '<p class="css-hint">没有找到桌面项目；请确认 nativeHost 正在 Windows 桌面运行。</p>';
       picker.dataset.loaded = '1';
       renderShortcutFilters(picker, []);
       updateShortcutPickerCount(picker);
@@ -10806,14 +9547,7 @@
     picker.dataset.loaded = '1';
     picker.dataset.activeType = 'all';
     const search = picker.querySelector('[data-shortcut-search]');
-    if (search) {
-      search.value = '';
-      const proxy = search.nextElementSibling?.matches?.('[data-wp-proxy]') ? search.nextElementSibling : null;
-      if (proxy) {
-        proxy.textContent = '';
-        proxy.classList.add('is-empty');
-      }
-    }
+    if (search) search.value = '';
     renderShortcutFilters(picker, items);
     applyShortcutPickerView(picker);
   }
@@ -10824,11 +9558,11 @@
     pickers.forEach((picker) => {
       if (picker.dataset.limit == null) picker.dataset.limit = String(opts.limit ?? '');
     });
-    const endpoint = companionEndpoint('/shortcuts');
+    const endpoint = nativeHostEndpoint('/shortcuts');
     if (!endpoint) {
       pickers.forEach((picker) => {
         const list = picker.querySelector('[data-shortcut-list]');
-        if (list) list.innerHTML = '<p class="css-hint">未配置 companion 服务，无法读取桌面快捷方式。</p>';
+        if (list) list.innerHTML = '<p class="css-hint">未配置 nativeHost 服务，无法读取桌面快捷方式。</p>';
       });
       return;
     }
@@ -10976,7 +9710,6 @@
     try {
       $('#cssInput').value = loadSavedCss();
       state.cssLoaded = true;
-      syncWallpaperFormProxies();
     } catch (err) {
       toast('读取自定义 CSS 失败', 'err');
     }
@@ -11041,7 +9774,7 @@
     swSetSaveState('saving');
     await saveConfig();
     await saveCss();
-    // 设置跑在独立窗口里，壁纸层不会自己重读配置；显式保存后重建一次覆盖层。
+    // 设置跑在独立窗口里，桌面底层不会自己重读配置；显式保存后重建一次覆盖层。
     if (window.__OHMYDESK_NATIVE__?.settingsWindow && window.__OHMYDESK_NATIVE__?.standalone) {
       try {
         await fetch('/desktop/reload', { method: 'POST' });
@@ -11053,9 +9786,8 @@
   // =========================================================
   // 全局事件
   // =========================================================
-  // CEF/远程桌面里鼠标滚轮有时不会落到内部滚动容器。这里统一把 wheel
-  // 转发给最近的纵向可滚动祖先，没有内部容器时再滚动页面；只在壁纸模式
-  // 启用，普通浏览器保留原生滚动。
+  // 远程桌面里鼠标滚轮有时不会落到内部滚动容器。这里统一把 wheel
+  // 转发给最近的纵向可滚动祖先，没有内部容器时再滚动页面。
   function bindWheelBridge() {
     if (state.wheelBridgeBound) return;
     state.wheelBridgeBound = true;
@@ -11071,7 +9803,7 @@
     };
     const onWheel = (event) => {
       if (event.ctrlKey || event.defaultPrevented) return;
-      // 旧 CEF 可能只派发 mousewheel；把 wheelDelta 归一化后再滚动。
+      // 旧 WebView 可能只派发 mousewheel；把 wheelDelta 归一化后再滚动。
       const rawY = Number(event.deltaY) || (event.wheelDelta ? -Number(event.wheelDelta) : 0);
       const rawX = Number(event.deltaX) || 0;
       const target = event.target instanceof Element ? event.target : null;
@@ -11497,8 +10229,7 @@
       }
       if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && !document.activeElement?.isContentEditable) {
         e.preventDefault();
-        const searchProxy = $('#searchInput')?.nextElementSibling;
-        (searchProxy?.matches?.('[data-wp-proxy]') ? searchProxy : $('#searchInput'))?.focus();
+        $('#searchInput')?.focus();
       }
       if (e.key === 'Escape') {
         if (closeCtxMenu()) return;
@@ -11516,11 +10247,11 @@
       });
     }
 
-    // 壁纸模式的手动滚轮兜底：部分 CEF 版本不会把滚轮事件交给设置面板的滚动容器 
+    // 桌面覆盖层的手动滚轮兜底：部分 WebView 版本不会把滚轮事件交给设置面板的滚动容器
     const editorBody = $('.editor-body');
     if (editorBody) {
       editorBody.addEventListener('wheel', (event) => {
-        if (!isWallpaperMode() || event.ctrlKey || event.defaultPrevented) return;
+        if (!isDesktopOverlay() || event.ctrlKey || event.defaultPrevented) return;
         if (event.target?.closest?.('textarea, select, input[type="range"], .code-editor')) return;
         const max = editorBody.scrollHeight - editorBody.clientHeight;
         if (max <= 1) return;
@@ -11537,8 +10268,8 @@
       }, { passive: false });
     }
 
-    // Wallpaper Engine 出于安全考虑只向 Web 壁纸转发鼠标移动/点击，
-    // 不转发滚轮。滚轮监听在真实 CEF 里收不到事件，这里给一个
+    // 桌面覆盖层只向页面转发鼠标移动/点击，
+    // 不转发滚轮；这里给一个
     // 点击可用的替代滚动入口，避免设置页下半部分无法到达。
     const settingsScrollTarget = () => {
       const modal = $('#modal');
@@ -11598,18 +10329,7 @@
         requestAnimationFrame(() => {
           const native = $('#pluginSearch');
           if (!native) return;
-          const proxy = native.dataset.wpNative === '1' ? native.nextElementSibling : null;
-          const target = proxy?.matches?.('[data-wp-proxy]') ? proxy : native;
-          target.focus({ preventScroll: true });
-          if (proxy) {
-            // 壁纸模式用 contenteditable 代理，把插入点放到末尾，和刚输入一致。
-            const range = document.createRange();
-            range.selectNodeContents(proxy);
-            range.collapse(false);
-            const sel = window.getSelection();
-            if (sel) { sel.removeAllRanges(); sel.addRange(range); }
-            return;
-          }
+          native.focus({ preventScroll: true });
           const at = Math.min(Math.max(0, pos), native.value.length);
           try { native.setSelectionRange(at, at); } catch (_) { /* ignore */ }
         });
@@ -11617,9 +10337,7 @@
       pluginCatalog.addEventListener('input', (e) => {
         const input = e.target.closest('[data-plugin-search]');
         if (!input) return;
-        const pos = input.dataset.wpNative === '1' || input.selectionStart == null
-          ? input.value.length
-          : input.selectionStart;
+        const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
         state.pluginQuery = input.value;
         clearTimeout(state.pluginSearchTimer);
         state.pluginSearchTimer = window.setTimeout(() => {
@@ -11628,9 +10346,7 @@
       });
       pluginCatalog.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        const direct = e.target.closest('[data-plugin-search]');
-        const proxy = e.target.closest('[data-wp-proxy]');
-        const native = direct || (proxy?._wpNative?.matches?.('[data-plugin-search]') ? proxy._wpNative : null);
+        const native = e.target.closest('[data-plugin-search]');
         if (!native) return;
         state.pluginQuery = '';
         clearTimeout(state.pluginSearchTimer);
@@ -11805,20 +10521,6 @@
       if (row) deletePage(row.dataset.pageId);
     });
 
-    window.addEventListener('gh-wallpaper-host', onWallpaperHostEvent);
-    window.addEventListener('gh-wallpaper-pause', (e) => {
-      if (e.detail?.paused) {
-        clearIdleTimer();
-      } else {
-        revealIdle();
-        resetIdleTimer();
-      }
-      const video = $('#pageBgVideo');
-      if (!video) return;
-      if (e.detail?.paused) video.pause();
-      else if (document.documentElement.dataset.bg === 'video') video.play().catch(() => {});
-    });
-
     // 外观设置
     $('#cfgTitle').addEventListener('input', (e) => {
       state.config.title = e.target.value;
@@ -11920,10 +10622,7 @@
       }
       applyFont();
       persistSoon();
-      if (e.target.value === 'custom') {
-        const customProxy = $('#cfgFontCustom')?.nextElementSibling;
-        (customProxy?.matches?.('[data-wp-proxy]') ? customProxy : $('#cfgFontCustom'))?.focus();
-      }
+      if (e.target.value === 'custom') $('#cfgFontCustom')?.focus();
     });
     $('#cfgFontCustom').addEventListener('input', (e) => {
       state.config.fontCustom = e.target.value.trim();
@@ -12005,37 +10704,6 @@
         persistSoon();
       });
     }
-    const bgScene = $('#cfgBgScene');
-    if (bgScene) {
-      bgScene.addEventListener('change', (e) => {
-        state.config.background = state.config.background || {};
-        state.config.background.scene = e.target.value === 'earth' ? 'earth' : 'blackhole';
-        state.config.background.mode = 'scene';
-        state.config.background.source = 'url';
-        state.bgAppliedKey = '';
-        applyBackground();
-        persistSoon();
-      });
-    }
-    const sceneAudio = $('#cfgBgSceneAudio');
-    if (sceneAudio) {
-      sceneAudio.addEventListener('change', (e) => {
-        state.config.background = state.config.background || {};
-        state.config.background.sceneAudio = Boolean(e.target.checked);
-        state.config.background.mode = 'scene';
-        state.config.background.source = 'url';
-        state.bgAppliedKey = '';
-        applyBackground();
-        persistSoon();
-      });
-    }
-    const sceneDemoBtn = $('#sceneDemoBtn');
-    if (sceneDemoBtn) {
-      sceneDemoBtn.addEventListener('click', () => {
-        const scene = state.config?.background?.scene === 'earth' ? 'earth' : 'blackhole';
-        try { window.open(`./scene-demo.html?scene=${scene}`, '_blank', 'noopener'); } catch (_) { /* ignore */ }
-      });
-    }
     const bgUrl = $('#cfgBgUrl');
     if (bgUrl) {
       const applyUrl = () => {
@@ -12048,17 +10716,6 @@
       bgUrl.addEventListener('change', applyUrl);
       bgUrl.addEventListener('input', debounce(applyUrl, 400));
     }
-    const bgLibraryUrl = $('#cfgBgLibraryUrl');
-    if (bgLibraryUrl) {
-      bgLibraryUrl.addEventListener('change', () => {
-        state.config.background = state.config.background || {};
-        state.config.background.libraryUrl = bgLibraryUrl.value.trim();
-        persistSoon();
-      });
-    }
-    const bgLibraryBtn = $('#bgLibraryBtn');
-    if (bgLibraryBtn) bgLibraryBtn.addEventListener('click', openWallpaperLibrary);
-
     const bgOpacity = $('#cfgBgOpacity');
     if (bgOpacity) {
       bgOpacity.addEventListener('input', (e) => {
@@ -12101,7 +10758,7 @@
       await importConfig(file);
     });
     $('#cssSaveBtn').addEventListener('click', saveCss);
-    // 独立设置窗口里没有“浏览器”这回事，按钮直接说保存；保存后必须让壁纸层重建才能看到效果。
+    // 独立设置窗口里没有“浏览器”这回事，按钮直接说保存；保存后必须让桌面底层重建才能看到效果。
     const saveAllBtn = $('#saveAllBtn');
     if (saveAllBtn && window.__OHMYDESK_NATIVE__?.settingsWindow) saveAllBtn.textContent = '保存设置';
     saveAllBtn.addEventListener('click', saveAll);
@@ -12151,11 +10808,11 @@
         return;
       }
       if (e.target.closest('[data-plugin-open-template]')) {
-        openExternalViaCompanion('https://github.com/Heartestrella/Plugin-Template').catch(() => {});
+        openExternalViaNativeHost('https://github.com/Heartestrella/Plugin-Template').catch(() => {});
         return;
       }
       if (e.target.closest('[data-plugin-open-spec]')) {
-        openExternalViaCompanion('https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md').catch(() => {});
+        openExternalViaNativeHost('https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md').catch(() => {});
         return;
       }
       const ncmBtn = e.target.closest('[data-ncm-login]');
@@ -12218,20 +10875,20 @@
       const href = link.getAttribute('href') || '';
       // 壁纸里的 target=_blank 也要拦截：相对路径（例如 plugins.json）同样会把壁纸导走
       if (!/^(https?:)?\/\//i.test(href) && link.target !== '_blank') return;
-      if (!isWallpaperMode()) return;
+      if (!isDesktopOverlay()) return;
       event.preventDefault();
       event.stopPropagation();
       let absolute = '';
       try { absolute = new URL(href, location.href).href; } catch (_) { absolute = ''; }
       if (!/^https?:\/\//i.test(absolute)) return;
-      // 先在桌面模式里尝试 companion；连接不上再提示用户启动它。
+      // 先在桌面模式里尝试 nativeHost；连接不上再提示用户启动它。
       // 不能在这里直接 window.open，否则 CEF 会把壁纸自己导航走。
-      void openExternalFromWallpaper(absolute);
+      void openExternalFromOverlay(absolute);
     }, true);
     const nativeOpen = window.open.bind(window);
     window.open = (url, ...args) => {
-      if (isWallpaperMode()) {
-        if (url) void openExternalFromWallpaper(url);
+      if (isDesktopOverlay()) {
+        if (url) void openExternalFromOverlay(url);
         return null;
       }
       return nativeOpen(url, ...args);
@@ -12253,9 +10910,9 @@
       if (!engine) return;
       target = engine.url.replace('{q}', encodeURIComponent(q));
     }
-    if (isWallpaperMode()) {
-      // 搜索也走 companion，不再提示“桌面模式无法搜索”。
-      void openExternalFromWallpaper(target);
+    if (isDesktopOverlay()) {
+      // 搜索也走 nativeHost，不再提示“桌面模式无法搜索”。
+      void openExternalFromOverlay(target);
       return;
     }
     window.location.href = target;
@@ -12710,8 +11367,8 @@
       keywords: 'host status version 连接 状态 版本',
       ctrl: [hostStatus, swIconButton('refresh', '重新检测', () => swRefreshHost())],
     }));
-    const layerSelect = swSelect([['wallpaper', '壁纸层'], ['desktop', '桌面层'], ['floating', '悬浮窗']],
-      'wallpaper', async (layer) => {
+    const layerSelect = swSelect([['bottom', '桌面底层'], ['desktop', '桌面层'], ['floating', '悬浮窗']],
+      'bottom', async (layer) => {
         if (state.swLayerLoading) return;
         try {
           await swHostJson('/desktop/layer', 'POST', { layer });
@@ -12720,8 +11377,8 @@
       }, 132);
     layerSelect.id = 'swLayerSelect';
     general.appendChild(swRow({
-      icon: 'grid', title: '桌面层级', desc: '壁纸层在图标下方 桌面层在图标上方 悬浮窗置顶',
-      keywords: 'layer wallpaper desktop floating 壁纸 悬浮', ctrl: layerSelect,
+      icon: 'grid', title: '桌面层级', desc: '桌面底层在图标下方 桌面层在图标上方 悬浮窗置顶',
+      keywords: 'layer desktop floating 底层 悬浮', ctrl: layerSelect,
     }));
     general.appendChild(swRow({
       icon: 'zap', title: '桌面组件', desc: '立即生效 无需保存',
@@ -12767,7 +11424,7 @@
     taskbarBlock?.remove();
 
     const glassRow = swRow({
-      icon: 'cloud', title: '桌面毛玻璃', desc: '壁纸层背景加模糊', keywords: 'glass blur 毛玻璃 透明',
+      icon: 'cloud', title: '桌面毛玻璃', desc: '桌面底层背景加模糊', keywords: 'glass blur 毛玻璃 透明',
       ctrl: swToggle(state.config?.desktopGlass, (v) => {
         state.config.desktopGlass = v; applyDesktopGlass(); persistSoon();
       }),

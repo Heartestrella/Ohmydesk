@@ -101,7 +101,7 @@ public partial class ControlPanelWindow : Window
         {
             const string css = """
                 html,body{overflow:hidden!important;background:var(--color-bg,#101214)!important}
-                .app,#pageBg,#pageBgVideo,#pageBgScene{display:none!important}
+                .app,#pageBg,#pageBgVideo{display:none!important}
                 .editor.settings-window,.editor.settings-window.open{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-height:none!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important;opacity:1!important;visibility:visible!important;background:var(--color-popover,#16181c)!important;animation:none!important;display:flex!important;flex-direction:column!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
                 .settings-window #editorClose,.settings-window .editor-scroll-tools{display:none!important}
                 .settings-window:not(.settings-shell) .editor-head{flex:0 0 auto!important;padding:14px 18px 10px!important;border-bottom:0!important}

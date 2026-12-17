@@ -5,7 +5,7 @@ export const manifest = {
   "id": "hackernews",
   "name": "Hacker News",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "HN 首页头条、分数和评论数 点标题跳原文",
   "tags": [
     "数据与行情",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "limit",

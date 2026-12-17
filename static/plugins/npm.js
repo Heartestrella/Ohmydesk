@@ -5,7 +5,7 @@ export const manifest = {
   "id": "npm",
   "name": "npm 包",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "读取 npm registry 的版本、许可证、依赖数和包体积 免密钥",
   "tags": [
     "工具与效率",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "package",

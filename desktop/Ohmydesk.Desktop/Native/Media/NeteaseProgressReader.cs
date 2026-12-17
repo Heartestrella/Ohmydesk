@@ -4,7 +4,7 @@ namespace Ohmydesk.Desktop.Native.Media;
 
 /// <summary>
 /// 网易云音乐当前版本不会通过 SMTC 提供可用的时间轴：duration 常年为 0，
-/// canSeek 也是 false。这里移植 companion 的只读内存探测逻辑，读取
+/// canSeek 也是 false。这里移植 nativeHost 的只读内存探测逻辑，读取
 /// cloudmusic.dll 里的播放器位置/时长，再覆盖到 SMTC 快照上。
 ///
 /// 只读、不注入、不修改目标进程；模式匹配失败时安静降级，不影响 SMTC 本身。

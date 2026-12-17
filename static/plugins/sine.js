@@ -5,7 +5,7 @@ export const manifest = {
   "id": "sine",
   "name": "正弦波",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "本地生成正弦 / 余弦曲线 演示 chart 视图",
   "tags": [
     "示例",
@@ -14,8 +14,7 @@ export const manifest = {
   "entry": "./plugins/sine.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

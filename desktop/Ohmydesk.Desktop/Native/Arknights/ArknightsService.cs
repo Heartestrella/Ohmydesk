@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace Ohmydesk.Desktop.Native.Arknights;
 
 /// <summary>
-/// 森空岛 / 明日方舟理智查询与签到，按 wallpaper_ohmydesk companion 的 arknights.go 移植。
+/// 森空岛 / 明日方舟理智查询与签到，移植自旧版 nativeHost 的 arknights.go。
 /// 只做本机代理：长期票换短票、签名请求、签到，不做任何持久化上传。
 /// </summary>
 public sealed class ArknightsService

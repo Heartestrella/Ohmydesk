@@ -11,7 +11,7 @@ export const manifest = {
   "id": "quote",
   "name": "每日一言",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "hitokoto 随机句子 适合放在首页当一句轻量提醒",
   "tags": [
     "桌面与组件",
@@ -24,8 +24,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "category",

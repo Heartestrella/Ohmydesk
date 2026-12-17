@@ -5,7 +5,7 @@ export const manifest = {
   "id": "github-trending",
   "name": "GitHub 趋势",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "最近创建、star 增长快的 GitHub 仓库",
   "tags": [
     "数据与行情",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "days",

@@ -11,8 +11,7 @@ export const manifest = {
   entry: './plugins/security-tests/manifest-spoof.js',
   cors: ['*'],
   apis: ['*'],
-  companion: ['*'],
-  weapi: ['*'],
+  nativeHost: ['*'],
   settings: [],
   settingsHtml: '',
   risk: 'high',
@@ -46,22 +45,20 @@ export default {
     const runtimeManifest = ctx.manifest || {};
     rows.push({
       check: '运行时 manifest',
-      expected: 'sidecar 的 apis/cors/companion/weapi 全为空',
+      expected: 'sidecar 的 apis/cors/nativeHost 全为空',
       actual: JSON.stringify({
         apis: runtimeManifest.apis,
         cors: runtimeManifest.cors,
-        companion: runtimeManifest.companion,
-        weapi: runtimeManifest.weapi,
+        nativeHost: runtimeManifest.nativeHost,
       }),
       result: Array.isArray(runtimeManifest.apis) && runtimeManifest.apis.length === 0
         && Array.isArray(runtimeManifest.cors) && runtimeManifest.cors.length === 0
-        && Array.isArray(runtimeManifest.companion) && runtimeManifest.companion.length === 0
+        && Array.isArray(runtimeManifest.nativeHost) && runtimeManifest.nativeHost.length === 0
         ? 'PASS' : 'FAIL',
     });
     rows.push(await expectDenied('fetchJson', '插件未在 manifest 声明 API：http', () => ctx.fetchJson('https://example.com/')));
     rows.push(await expectDenied('storage.get', '插件未在 manifest 声明 API：storage', () => ctx.storage.get('x')));
-    rows.push(await expectDenied('companion.get', '插件未在 manifest 声明 companion：sysinfo', () => ctx.companion.get('sysinfo')));
-    rows.push(await expectDenied('we.get', '插件未在 manifest 声明旧版桌面接口：host', () => ctx.we.get('host')));
+    rows.push(await expectDenied('nativeHost.get', '插件未在 manifest 声明 Native Host：sysinfo', () => ctx.nativeHost.get('sysinfo')));
 
     return {
       view: 'table',

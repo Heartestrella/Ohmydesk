@@ -13,7 +13,7 @@ public sealed class TrayIcon : IDisposable
     private readonly App _app;
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
-    private readonly ToolStripMenuItem _wallpaperItem;
+    private readonly ToolStripMenuItem _bottomItem;
     private readonly ToolStripMenuItem _desktopItem;
     private readonly ToolStripMenuItem _floatingItem;
 
@@ -28,8 +28,8 @@ public sealed class TrayIcon : IDisposable
         var toggle = new ToolStripMenuItem("显示 / 隐藏桌面插件");
         toggle.Click += (_, _) => OnUi(() => _app.ToggleDesktopOverlay());
 
-        _wallpaperItem = new ToolStripMenuItem("壁纸层 图标之下 卡片可点");
-        _wallpaperItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Wallpaper));
+        _bottomItem = new ToolStripMenuItem("桌面底层 图标之下 卡片可点");
+        _bottomItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.DesktopBottom));
 
         _desktopItem = new ToolStripMenuItem("桌面层 图标之上 可点击");
         _desktopItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Desktop));
@@ -38,11 +38,11 @@ public sealed class TrayIcon : IDisposable
         _floatingItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.Floating));
 
         var layerMenu = new ToolStripMenuItem("桌面层级");
-        layerMenu.DropDownItems.Add(_wallpaperItem);
+        layerMenu.DropDownItems.Add(_bottomItem);
         layerMenu.DropDownItems.Add(_desktopItem);
         layerMenu.DropDownItems.Add(_floatingItem);
 
-        var reload = new ToolStripMenuItem("重载壁纸层 画面不显示时用");
+        var reload = new ToolStripMenuItem("重载桌面底层 画面不显示时用");
         reload.Click += (_, _) => OnUi(() => _app.ReloadOverlay("tray"));
 
         var openConfig = new ToolStripMenuItem("打开配置文件夹");
@@ -103,7 +103,7 @@ public sealed class TrayIcon : IDisposable
     private void SyncLayerChecks()
     {
         var current = _app.CurrentDesktopLayer;
-        _wallpaperItem.Checked = current == DesktopLayer.Wallpaper;
+        _bottomItem.Checked = current == DesktopLayer.DesktopBottom;
         _desktopItem.Checked = current == DesktopLayer.Desktop;
         _floatingItem.Checked = current == DesktopLayer.Floating;
     }

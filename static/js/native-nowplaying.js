@@ -4,10 +4,7 @@
  * 数据源：宿主进程里的 SMTC 读取器（/media/status、/media/cover）。
  * 歌词：页面现有的 lyrics.js（window.OhmydeskLyricsLookup）。
  *
- * 这块 UI 对应的就是旧 Wallpaper Engine 版本里的 #we-nowplaying：
- * 封面 + 歌名 + 双行歌词 + 进度 + 上一首/播放暂停/下一首。
- * 独立宿主分支之前把 wallpaper-bridge.js 整块删掉，设置项还在，
- * 组件却不再出现；这里补回同一条链路。
+ * 卡片结构：封面 + 歌名 + 双行歌词 + 进度 + 上一首/播放暂停/下一首。
  */
 (function () {
   'use strict';
@@ -16,7 +13,9 @@
   if (!native.desktopOverlay) return;
 
   var body = document.body;
-  var CONFIG_KEY = 'wallpaper_ohmydesk-config-v1';
+  var CONFIG_KEY = 'ohmydesk-config-v1';
+  // 旧版存储 key，仅用于迁移。
+  var LEGACY_CONFIG_KEY = 'wallpaper_' + 'ohmydesk-config-v1';
 
   var state = {
     media: {
@@ -98,7 +97,7 @@
 
   function readLyricsConfig() {
     try {
-      var raw = localStorage.getItem(CONFIG_KEY);
+      var raw = localStorage.getItem(CONFIG_KEY) || localStorage.getItem(LEGACY_CONFIG_KEY);
       var cfg = raw ? JSON.parse(raw) : null;
       return normalizeLyricsConfig(cfg && cfg.lyrics);
     } catch (_) {
@@ -107,57 +106,57 @@
   }
 
   function buildUi() {
-    if (document.getElementById('we-nowplaying')) {
-      card = document.getElementById('we-nowplaying');
+    if (document.getElementById('ohmydesk-nowplaying')) {
+      card = document.getElementById('ohmydesk-nowplaying');
     } else {
       card = document.createElement('div');
-      card.id = 'we-nowplaying';
-      card.className = 'we-nowplaying';
+      card.id = 'ohmydesk-nowplaying';
+      card.className = 'ohmydesk-nowplaying';
       card.hidden = true;
       card.setAttribute('role', 'region');
       card.setAttribute('aria-label', '正在播放与歌词');
       card.innerHTML =
-        '<div class="we-np-art">' +
-          '<img class="we-np-cover" alt="" hidden>' +
-          '<span class="we-np-placeholder" aria-hidden="true">' + icon('music') + '</span>' +
+        '<div class="ohmydesk-np-art">' +
+          '<img class="ohmydesk-np-cover" alt="" hidden>' +
+          '<span class="ohmydesk-np-placeholder" aria-hidden="true">' + icon('music') + '</span>' +
         '</div>' +
-        '<div class="we-np-body">' +
-          '<div class="we-np-head">' +
-            '<span class="we-np-title"></span>' +
-            '<span class="we-np-artist"></span>' +
-            '<span class="we-np-clock"><span class="we-np-elapsed">0:00</span><span class="we-np-sep">/</span><span class="we-np-duration">--:--</span></span>' +
+        '<div class="ohmydesk-np-body">' +
+          '<div class="ohmydesk-np-head">' +
+            '<span class="ohmydesk-np-title"></span>' +
+            '<span class="ohmydesk-np-artist"></span>' +
+            '<span class="ohmydesk-np-clock"><span class="ohmydesk-np-elapsed">0:00</span><span class="ohmydesk-np-sep">/</span><span class="ohmydesk-np-duration">--:--</span></span>' +
           '</div>' +
-          '<div class="we-np-lyrics" aria-live="polite">' +
-            '<div class="we-np-roll">' +
-              '<div class="we-np-slot is-current"><div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div></div>' +
-              '<div class="we-np-slot is-next"><div class="we-np-line we-np-next"><span class="we-np-line-inner"></span></div></div>' +
-              '<div class="we-np-slot is-ghost" aria-hidden="true"><div class="we-np-line we-np-current"><span class="we-np-line-inner"></span></div></div>' +
+          '<div class="ohmydesk-np-lyrics" aria-live="polite">' +
+            '<div class="ohmydesk-np-roll">' +
+              '<div class="ohmydesk-np-slot is-current"><div class="ohmydesk-np-line ohmydesk-np-current"><span class="ohmydesk-np-line-inner"></span></div></div>' +
+              '<div class="ohmydesk-np-slot is-next"><div class="ohmydesk-np-line ohmydesk-np-next"><span class="ohmydesk-np-line-inner"></span></div></div>' +
+              '<div class="ohmydesk-np-slot is-ghost" aria-hidden="true"><div class="ohmydesk-np-line ohmydesk-np-current"><span class="ohmydesk-np-line-inner"></span></div></div>' +
             '</div>' +
-            '<div class="we-np-line we-np-trans" hidden><span class="we-np-line-inner"></span></div>' +
+            '<div class="ohmydesk-np-line ohmydesk-np-trans" hidden><span class="ohmydesk-np-line-inner"></span></div>' +
           '</div>' +
-          '<div class="we-np-progress" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>' +
+          '<div class="ohmydesk-np-progress" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>' +
         '</div>' +
-        '<div class="we-np-controls">' +
-          '<button type="button" class="we-np-btn" data-we-media="prev" title="上一首" aria-label="上一首">' + icon('prev') + '</button>' +
-          '<button type="button" class="we-np-btn" data-we-media="toggle" title="播放 / 暂停" aria-label="播放或暂停">' + icon('play') + '</button>' +
-          '<button type="button" class="we-np-btn" data-we-media="next" title="下一首" aria-label="下一首">' + icon('next') + '</button>' +
+        '<div class="ohmydesk-np-controls">' +
+          '<button type="button" class="ohmydesk-np-btn" data-ohmydesk-media="prev" title="上一首" aria-label="上一首">' + icon('prev') + '</button>' +
+          '<button type="button" class="ohmydesk-np-btn" data-ohmydesk-media="toggle" title="播放 / 暂停" aria-label="播放或暂停">' + icon('play') + '</button>' +
+          '<button type="button" class="ohmydesk-np-btn" data-ohmydesk-media="next" title="下一首" aria-label="下一首">' + icon('next') + '</button>' +
         '</div>';
       document.body.appendChild(card);
     }
 
-    titleEl = card.querySelector('.we-np-title');
-    artistEl = card.querySelector('.we-np-artist');
-    coverEl = card.querySelector('.we-np-cover');
-    placeholderEl = card.querySelector('.we-np-placeholder');
-    currentEl = card.querySelector('.we-np-slot.is-current .we-np-current');
-    transEl = card.querySelector('.we-np-trans');
-    nextEl = card.querySelector('.we-np-slot.is-next .we-np-next');
-    ghostEl = card.querySelector('.we-np-slot.is-ghost');
-    progressEl = card.querySelector('.we-np-progress');
+    titleEl = card.querySelector('.ohmydesk-np-title');
+    artistEl = card.querySelector('.ohmydesk-np-artist');
+    coverEl = card.querySelector('.ohmydesk-np-cover');
+    placeholderEl = card.querySelector('.ohmydesk-np-placeholder');
+    currentEl = card.querySelector('.ohmydesk-np-slot.is-current .ohmydesk-np-current');
+    transEl = card.querySelector('.ohmydesk-np-trans');
+    nextEl = card.querySelector('.ohmydesk-np-slot.is-next .ohmydesk-np-next');
+    ghostEl = card.querySelector('.ohmydesk-np-slot.is-ghost');
+    progressEl = card.querySelector('.ohmydesk-np-progress');
     progressFill = progressEl.querySelector('i');
-    elapsedEl = card.querySelector('.we-np-elapsed');
-    durationEl = card.querySelector('.we-np-duration');
-    toggleBtn = card.querySelector('[data-we-media="toggle"]');
+    elapsedEl = card.querySelector('.ohmydesk-np-elapsed');
+    durationEl = card.querySelector('.ohmydesk-np-duration');
+    toggleBtn = card.querySelector('[data-ohmydesk-media="toggle"]');
 
     coverEl.addEventListener('load', function () {
       coverEl.hidden = false;
@@ -233,31 +232,31 @@
   }
 
   function refreshMarquee(el) {
-    if (!el || !el.classList.contains('we-np-current')) return;
-    var inner = el.querySelector('.we-np-line-inner');
+    if (!el || !el.classList.contains('ohmydesk-np-current')) return;
+    var inner = el.querySelector('.ohmydesk-np-line-inner');
     if (!inner) return;
     el.classList.remove('is-marquee');
-    el.style.removeProperty('--we-np-shift');
-    el.style.removeProperty('--we-np-marquee-duration');
+    el.style.removeProperty('--ohmydesk-np-shift');
+    el.style.removeProperty('--ohmydesk-np-marquee-duration');
     var available = el.clientWidth;
     var content = inner.scrollWidth;
     if (content <= available + 8) return;
-    el.style.setProperty('--we-np-shift', '-' + (content - available) + 'px');
-    el.style.setProperty('--we-np-marquee-duration', Math.max(4, (content - available) / 26).toFixed(1) + 's');
+    el.style.setProperty('--ohmydesk-np-shift', '-' + (content - available) + 'px');
+    el.style.setProperty('--ohmydesk-np-marquee-duration', Math.max(4, (content - available) / 26).toFixed(1) + 's');
     void el.offsetWidth;
     el.classList.add('is-marquee');
   }
 
   function setInner(el, text) {
     if (!el) return;
-    var inner = el.querySelector('.we-np-line-inner');
+    var inner = el.querySelector('.ohmydesk-np-line-inner');
     if (!inner) return;
     var value = String(text == null ? '' : text);
     if (inner.textContent !== value) inner.textContent = value;
   }
 
   function lineText(el) {
-    var inner = el && el.querySelector('.we-np-line-inner');
+    var inner = el && el.querySelector('.ohmydesk-np-line-inner');
     return inner ? inner.textContent : '';
   }
 
@@ -561,12 +560,12 @@
     if (!card) return;
     if (!state.media.title) {
       card.hidden = true;
-      body.classList.remove('we-has-media');
+      body.classList.remove('ohmydesk-has-media');
       return;
     }
 
     card.hidden = false;
-    body.classList.add('we-has-media');
+    body.classList.add('ohmydesk-has-media');
 
     if (titleEl) titleEl.textContent = state.media.title;
     if (artistEl) {
@@ -823,7 +822,7 @@
     state.lyrics.retryAt = 0;
     state.lyrics.retryCount = 0;
     clearAmbient();
-    body.classList.remove('we-has-media');
+    body.classList.remove('ohmydesk-has-media');
     if (card) card.hidden = true;
   }
 
@@ -940,11 +939,11 @@
 
   function bindControls() {
     card.addEventListener('click', function (event) {
-      var btn = event.target && event.target.closest ? event.target.closest('[data-we-media]') : null;
+      var btn = event.target && event.target.closest ? event.target.closest('[data-ohmydesk-media]') : null;
       if (!btn) return;
       event.preventDefault();
       event.stopPropagation();
-      mediaControl(btn.getAttribute('data-we-media'));
+      mediaControl(btn.getAttribute('data-ohmydesk-media'));
     });
 
     progressEl.addEventListener('click', function (event) {

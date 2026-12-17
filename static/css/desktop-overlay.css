@@ -59,13 +59,6 @@ html.desktop-overlay .app {
   box-shadow: none !important;
 }
 
-/* 旧 WE 壁纸层如果仍在文档上，隐藏它的外壳即可；侧栏由桌面模式统一保留。 */
-html.we-wallpaper.desktop-overlay .statusbar,
-html.we-wallpaper.desktop-overlay .page-strip,
-html.we-wallpaper.desktop-overlay .hero {
-  display: none !important;
-}
-
 /* 桌面模式保留侧栏：旧版自由布局的坐标依赖它占位，
  * 收起时只留图标，展开时作为主区域左侧导航。 */
 html.desktop-overlay .workspace {

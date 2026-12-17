@@ -15,8 +15,7 @@
     "storage",
     "notify"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "sidecar": {
     "entry": "sidecar/main.py",
     "timeoutMs": 15000

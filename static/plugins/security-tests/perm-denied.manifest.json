@@ -9,8 +9,7 @@
   "entry": "./plugins/security-tests/perm-denied.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

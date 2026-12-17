@@ -96,7 +96,7 @@ export const manifest = {
   "id": "market",
   "name": "FX · 股票走势",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "外汇与股票日线归一化涨跌幅；Twelve Data 股票 + Frankfurter 外汇，可填 API key",
   "tags": [
     "数据与行情",
@@ -111,8 +111,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "mode",

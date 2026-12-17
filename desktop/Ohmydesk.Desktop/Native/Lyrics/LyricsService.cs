@@ -12,7 +12,7 @@ namespace Ohmydesk.Desktop.Native.Lyrics;
 
 /// <summary>
 /// 歌词检索代理：WebView2 直接访问 LRCLIB / 网易云会被 CORS 拦住，
-/// 由本机后端代取。移植自 main 分支 companion 的 lyrics.go / lyrics_match.go，
+/// 由本机后端代取。移植自 main 分支 nativeHost 的 lyrics.go / lyrics_match.go，
 /// 当前实现 LRCLIB、QQ 音乐和网易云三个来源；酷狗/汽水仍未接入。
 /// </summary>
 public static class LyricsService
@@ -529,7 +529,7 @@ public static class LyricsService
         return DecryptQrc(value);
     }
 
-    /// <summary>QQ QRC：三重 DES（ECB）+ zlib。密钥和 companion 保持一致。</summary>
+    /// <summary>QQ QRC：三重 DES（ECB）+ zlib。密钥和 nativeHost 保持一致。</summary>
     private static string DecryptQrc(string hexText)
     {
         hexText = hexText.Trim();

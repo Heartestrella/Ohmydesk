@@ -174,7 +174,7 @@ export const manifest = {
   "id": "music",
   "name": "网易云歌单",
   "version": "1.1.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "填歌单链接或 ID 就能播放 Meting 免登录；设置项由插件自己声明",
   "tags": [
     "媒体与播放",
@@ -188,8 +188,7 @@ export const manifest = {
     "http",
     "media"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "playlist",

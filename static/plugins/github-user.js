@@ -5,7 +5,7 @@ export const manifest = {
   "id": "github-user",
   "name": "GitHub 用户",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "仓库数、关注者、简介和加入时间 公共 API 免登录",
   "tags": [
     "数据与行情",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "user",

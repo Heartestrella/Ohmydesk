@@ -16,7 +16,7 @@ export const manifest = {
   "id": "password",
   "name": "随机密码",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "本地生成高强度随机密码 可调长度和符号 不会上传",
   "tags": [
     "工具与效率",
@@ -25,8 +25,7 @@ export const manifest = {
   "entry": "./plugins/password.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "length",

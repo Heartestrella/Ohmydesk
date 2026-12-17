@@ -86,9 +86,9 @@ function gitOutput(argv) {
 
 function riskOf(manifest) {
   if (manifest.sidecar) return 'high';
-  if (['cors', 'apis', 'companion', 'weapi'].some((key) => (manifest[key] || []).includes('*'))) return 'high';
+  if (['cors', 'apis', 'nativeHost'].some((key) => (manifest[key] || []).includes('*'))) return 'high';
   if ((manifest.apis || []).some((item) => ['openExternal', 'clipboard', 'notify'].includes(item))) return 'medium';
-  if ((manifest.companion || []).some((item) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(item))) return 'medium';
+  if ((manifest.nativeHost || []).some((item) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(item))) return 'medium';
   return 'low';
 }
 
@@ -145,11 +145,9 @@ if (manifest) {
   }
   if (!Array.isArray(manifest.tags) || !manifest.tags.length) fail('manifest.tags 至少一个');
   if ((manifest.tags || []).length > 8) fail('manifest.tags 最多 8 个');
-  for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+  if (Object.prototype.hasOwnProperty.call(manifest, 'weapi')) fail('manifest.weapi 已移除；请改用 nativeHost 权限');
+  for (const key of ['cors', 'apis', 'nativeHost']) {
     if (manifest[key] != null && !Array.isArray(manifest[key])) fail(`manifest.${key} 必须是数组`);
-  }
-  if ((manifest.weapi || []).length) {
-    fail('桌面独立分支不接受 weapi；请改用 C# Native Host 提供的 apis 能力');
   }
   const computedRisk = riskOf(manifest);
   if (manifest.risk && manifest.risk !== computedRisk) {
@@ -265,13 +263,12 @@ const perms = manifest
   ? {
       cors: manifest.cors || [],
       apis: manifest.apis || [],
-      companion: manifest.companion || [],
-      weapi: manifest.weapi || [],
+      nativeHost: manifest.nativeHost || [],
       risk: manifest.risk || 'low',
     }
-  : { cors: [], apis: [], companion: [], weapi: [], risk: 'unknown' };
+  : { cors: [], apis: [], nativeHost: [], risk: 'unknown' };
 const permLines = [];
-for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+for (const key of ['cors', 'apis', 'nativeHost']) {
   const list = perms[key] || [];
   permLines.push(`| ${key} | ${list.length ? list.map((x) => `\`${x}\``).join(', ') : '—'} |`);
 }

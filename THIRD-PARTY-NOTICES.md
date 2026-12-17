@@ -27,7 +27,6 @@ The implementation here is original; no code was copied.
 | File | Project | License |
 | --- | --- | --- |
 | `static/vendor/lyrica.min.js` | Lyrica | see the `*.LICENSE` file next to it |
-| `static/vendor/three.min.js` | three.js | see the `*.LICENSE` file next to it |
 | `static/js/pinyin-dict.js` | [pypinyin](https://github.com/mozillazg/python-pinyin) 生成的常用汉字拼音表 | MIT |
 
 ## Runtime dependencies (not bundled)

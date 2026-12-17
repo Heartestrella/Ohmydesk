@@ -5,7 +5,7 @@ export const manifest = {
   "id": "github",
   "name": "GitHub 仓库",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录",
   "tags": [
     "数据与行情",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "repo",

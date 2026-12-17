@@ -28,12 +28,11 @@
     '*',
   ]);
 
-  // companion 只暴露明确命名的读接口；动作类接口要单独在 manifest 里声明。
-  const COMPANION_OPS = new Set([
+  // Native Host 只暴露明确命名的接口；动作类接口要单独在 manifest 里声明。
+  const NATIVE_HOST_OPS = new Set([
     'health',
     'sysinfo',
     'shortcuts',
-    'wallpapers',
     'lyrics',
     'media',
     'clipboard',
@@ -43,34 +42,19 @@
     'convert-status',
     'convert-file',
     'media-file',
-    'wallpaper-cover',
-    'wallpaper-media',
-    'wallpaper-convert',
     'arknights',
     'http',
     '*',
   ]);
 
-  const WEAPI_KEYS = new Set([
-    'host',
-    'props',
-    'fps',
-    'paused',
-    'media',
-    'audio',
-    'isWallpaper',
-    '*',
-  ]);
-
   const SETTING_TYPES = new Set(['text', 'number', 'textarea', 'select', 'switch', 'list', 'shortcuts']);
   const RISKY_APIS = new Set(['openExternal', 'clipboard', 'notify']);
-  const RISKY_COMPANION = new Set([
+  const RISKY_NATIVE_HOST = new Set([
     'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http',
   ]);
-  const COMPANION_WARNING_TEXT = {
+  const NATIVE_HOST_WARNING_TEXT = {
     sysinfo: 'Native Host sysinfo：可读取系统与硬件信息。',
     shortcuts: 'Native Host shortcuts：可读取桌面快捷方式、开始菜单与本地路径。',
-    wallpapers: 'Native Host wallpapers：可访问本机壁纸库。',
     lyrics: 'Native Host lyrics：可读取当前媒体歌词。',
     media: 'Native Host media：可读取并控制本机媒体播放。',
     clipboard: 'Native Host clipboard：可读取并写入剪贴板内容。',
@@ -79,9 +63,6 @@
     convert: 'Native Host convert：可读取本地文件并提交到转换服务。',
     'convert-file': 'Native Host convert-file：可读取本地文件并提交到转换服务。',
     'media-file': 'Native Host media-file：可通过本机服务读取本地媒体文件。',
-    'wallpaper-cover': 'Native Host wallpaper-cover：可读取本机壁纸封面文件。',
-    'wallpaper-media': 'Native Host wallpaper-media：可读取本机壁纸媒体文件。',
-    'wallpaper-convert': 'Native Host wallpaper-convert：可转换本机壁纸文件。',
     arknights: 'Native Host arknights：可读取并操作森空岛 / 明日方舟账户数据。',
     http: 'Native Host http：可通过本机宿主发起网络请求，可能携带本机凭据。',
   };
@@ -140,18 +121,10 @@
     return out;
   }
 
-  function normalizeCompanion(value) {
-    const out = normalizeStringList(value, 'companion');
+  function normalizeNativeHost(value) {
+    const out = normalizeStringList(value, 'nativeHost');
     for (const item of out) {
-      if (!COMPANION_OPS.has(item)) throw new Error(`manifest.companion 含未知接口：${item}`);
-    }
-    return out;
-  }
-
-  function normalizeWeapi(value) {
-    const out = normalizeStringList(value, 'weapi');
-    for (const item of out) {
-      if (!WEAPI_KEYS.has(item)) throw new Error(`manifest.weapi 含未知字段：${item}`);
+      if (!NATIVE_HOST_OPS.has(item)) throw new Error(`manifest.nativeHost 含未知接口：${item}`);
     }
     return out;
   }
@@ -200,9 +173,9 @@
 
   function riskOf(manifest) {
     if (manifest.sidecar) return 'high';
-    if (['cors', 'apis', 'companion', 'weapi'].some((key) => list(manifest[key]).includes('*'))) return 'high';
+    if (['cors', 'apis', 'nativeHost'].some((key) => list(manifest[key]).includes('*'))) return 'high';
     if (list(manifest.apis).some((item) => RISKY_APIS.has(item))) return 'medium';
-    if (list(manifest.companion).some((item) => RISKY_COMPANION.has(item))) return 'medium';
+    if (list(manifest.nativeHost).some((item) => RISKY_NATIVE_HOST.has(item))) return 'medium';
     return 'low';
   }
 
@@ -233,8 +206,7 @@
       entry: String(raw.entry || '').trim(),
       cors: normalizeCors(raw.cors),
       apis: normalizeApis(raw.apis),
-      companion: normalizeCompanion(raw.companion),
-      weapi: normalizeWeapi(raw.weapi),
+      nativeHost: normalizeNativeHost(raw.nativeHost),
       settings: normalizeSettings(raw.settings),
       settingsHtml: typeof raw.settingsHtml === 'string' ? raw.settingsHtml.slice(0, MAX_SETTINGS_HTML) : '',
       allowLocalNetwork: raw.allowLocalNetwork === true,
@@ -257,13 +229,11 @@
     const bits = [];
     const cors = list(manifest.cors);
     const apis = list(manifest.apis);
-    const companion = list(manifest.companion);
-    const weapi = list(manifest.weapi);
+    const nativeHost = list(manifest.nativeHost);
     if (cors.length) bits.push(`CORS：${cors.includes('*') ? '任意域（*）' : cors.join('、')}`);
     else bits.push('CORS：不联网');
     if (apis.length) bits.push(`API：${apis.join('、')}`);
-    if (companion.length) bits.push(`Native Host：${companion.join('、')}`);
-    if (weapi.length) bits.push(`WE API：${weapi.join('、')}`);
+    if (nativeHost.length) bits.push(`Native Host：${nativeHost.join('、')}`);
     if (manifest.allowLocalNetwork) bits.push('局域网：允许访问 localhost / 局域网');
     if (manifest.sidecar) bits.push(`外部脚本：${manifest.sidecar.entry}（Python，用户权限）`);
     return bits.join('；');
@@ -273,18 +243,18 @@
     const warnings = [];
     const cors = list(manifest.cors);
     const apis = list(manifest.apis);
-    const companion = list(manifest.companion);
+    const nativeHost = list(manifest.nativeHost);
     if (cors.includes('*')) {
       warnings.push('CORS 声明为 *：插件可以把数据发往任意网站，存在数据外传风险。');
     }
     if (apis.includes('*')) {
       warnings.push('apis 声明为 *：插件可调用全部宿主 API，包括存储和外部打开能力。');
     }
-    if (companion.includes('*')) {
-      warnings.push('companion 声明为 *：插件可调用全部 Native Host 本机能力。');
+    if (nativeHost.includes('*')) {
+      warnings.push('Native Host 声明为 *：插件可调用全部本机能力。');
     } else {
-      for (const op of companion) {
-        const text = COMPANION_WARNING_TEXT[op];
+      for (const op of nativeHost) {
+        const text = NATIVE_HOST_WARNING_TEXT[op];
         if (text) warnings.push(text);
       }
     }
@@ -305,8 +275,7 @@
     return {
       cors: list(manifest?.cors).map(String),
       apis: list(manifest?.apis).map(String),
-      companion: list(manifest?.companion).map(String),
-      weapi: list(manifest?.weapi).map(String),
+      nativeHost: list(manifest?.nativeHost).map(String),
       allowLocalNetwork: manifest?.allowLocalNetwork === true,
       sidecar: sidecarEntry ? { entry: sidecarEntry } : null,
       risk: manifest?.risk || 'low',
@@ -319,8 +288,7 @@
     const groups = [
       ['cors', 'CORS'],
       ['apis', 'API'],
-      ['companion', 'Native Host'],
-      ['weapi', 'WE API'],
+      ['nativeHost', 'Native Host'],
     ];
     for (const [key, label] of groups) {
       const before = new Set(list(previous?.[key]).map(String));
@@ -511,8 +479,7 @@
   window.OhmydeskPluginSecurity = {
     MANIFEST_SCHEMA,
     APIS,
-    COMPANION_OPS,
-    WEAPI_KEYS,
+    NATIVE_HOST_OPS,
     normalizeManifest,
     manifestWarnings,
     permissionText,

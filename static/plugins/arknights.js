@@ -4,7 +4,7 @@ export const manifest = {
   "id": "arknights",
   "name": "明日方舟",
   "version": "1.3.1",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；宿主自动换票",
   "tags": [
     "游戏与娱乐",
@@ -17,10 +17,9 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [
+  "nativeHost": [
     "arknights"
   ],
-  "weapi": [],
   "settings": [
     {
       "key": "credential",
@@ -453,11 +452,11 @@ async function queryDirect(ctx, credential, roleHint, action = '') {
   };
 }
 
-async function queryCompanion(ctx, credential, roleHint, action = '') {
-  if (!ctx.companion || typeof ctx.companion.post !== 'function') {
+async function queryNativeHost(ctx, credential, roleHint, action = '') {
+  if (!ctx.nativeHost || typeof ctx.nativeHost.post !== 'function') {
     throw new Error('Native Host 不可用');
   }
-  let payload = await ctx.companion.post('arknights', {
+  let payload = await ctx.nativeHost.post('arknights', {
     body: { credential, role: roleHint, action },
   });
   if (payload && payload.ok && payload.data && payload.data.ap) payload = payload.data;
@@ -534,7 +533,7 @@ function fmtDay(stamp) {
   return `${date.getFullYear()}-${mm}-${dd}`;
 }
 
-// 与 companion 一致，按东八区切“天”，避免宿主机时区把签到日历算错。
+// 与 nativeHost 一致，按东八区切“天”，避免宿主机时区把签到日历算错。
 function dayIndex(stamp) {
   return Math.floor((stamp + 8 * 3600) / 86400);
 }
@@ -723,14 +722,14 @@ export default {
     }
 
     if (!result) {
-      let companionCredential = credential;
+      let nativeHostCredential = credential;
       try {
         const parsed = parseCredential(credential);
-        // 只传真正要用的那串，别把说明文案一起塞给 companion。
-        if (parsed.accountToken) companionCredential = JSON.stringify({ accountToken: parsed.accountToken });
+        // 只传真正要用的那串，别把说明文案一起塞给 nativeHost。
+        if (parsed.accountToken) nativeHostCredential = JSON.stringify({ accountToken: parsed.accountToken });
       } catch (_) { /* 解析失败就原样交给 Native Host 报错 */ }
       try {
-        result = await queryCompanion(ctx, companionCredential, roleHint, action);
+        result = await queryNativeHost(ctx, nativeHostCredential, roleHint, action);
       } catch (err) {
         const reason = cleanError(err);
         return emptyView(

@@ -21,8 +21,8 @@ C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 
 | 插件 | 验证点 |
 | --- | --- |
-| `perm-denied` | 不声明任何权限时，http/storage/clipboard/notify/openExternal/companion/weapi 全部在副作用前拒绝 |
-| `cors-boundary` | 未声明域、远程 HTTP、未声明本机端口、URL 账号密码、重定向、5MB 上限、超时、Cookie companion 要求、PUT 拒绝、Cookie 请求头剥离 |
+| `perm-denied` | 不声明任何权限时，http/storage/clipboard/notify/openExternal/nativeHost 全部在副作用前拒绝 |
+| `cors-boundary` | 未声明域、远程 HTTP、未声明本机端口、URL 账号密码、重定向、5MB 上限、超时、Cookie nativeHost 要求、PUT 拒绝、Cookie 请求头剥离 |
 | `storage-writer` / `storage-reader` | 同名键在不同 manifest.id 命名空间下不可互读 |
 | `html-sanitize` | script/iframe/SVG/img/onerror/onclick/javascript:/url() 被清洗，安全 strong/a 保留 |
 | `worker-lock` | fetch/XHR/WebSocket/Worker/存储等直连能力被封锁；枚举残余能力 |

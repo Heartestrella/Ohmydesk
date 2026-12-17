@@ -6,7 +6,7 @@ export const manifest = {
   "id": "holidays",
   "name": "公共假期",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "Nager.Date 公共假日 显示接下来的节日和倒计时",
   "tags": [
     "时间与日历",
@@ -19,8 +19,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "country",

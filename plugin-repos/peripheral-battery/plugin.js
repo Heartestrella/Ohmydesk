@@ -17,8 +17,7 @@ export const manifest = {
   entry: './plugin.js',
   cors: [],
   apis: ['storage', 'notify'],
-  companion: [],
-  weapi: [],
+  nativeHost: [],
   sidecar: { entry: 'sidecar/main.py', timeoutMs: 15000 },
   settings: [
     { key: 'threshold', label: '低电量阈值', type: 'number', default: 20, min: 1, max: 100, hint: '低于该百分比时提醒' },

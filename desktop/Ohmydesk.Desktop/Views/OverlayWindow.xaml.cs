@@ -250,7 +250,7 @@ public partial class OverlayWindow : Window, IDesktopOverlay
         if (msg != Win32.WM_NCHITTEST || !_webViewReady) return IntPtr.Zero;
 
         // 壁纸层在图标列表下面，本来就收不到鼠标；真收到了也应该让位给桌面。
-        if (_layer == DesktopLayer.Wallpaper)
+        if (_layer == DesktopLayer.DesktopBottom)
         {
             handled = true;
             return new IntPtr(Win32.HTTRANSPARENT);
@@ -424,7 +424,7 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     /// </summary>
     private void EnsureHotZone()
     {
-        if (_composition == null || _layer != DesktopLayer.Wallpaper) return;
+        if (_composition == null || _layer != DesktopLayer.DesktopBottom) return;
 
         _hotZone ??= new DesktopHotZone((msg, wParam, lParam) => TryForwardMouse(msg, wParam, lParam, _hotZone?.Handle ?? IntPtr.Zero));
         if (_hotZone.EnsureCreated()) SyncHotZone();

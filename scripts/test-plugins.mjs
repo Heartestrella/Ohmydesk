@@ -16,7 +16,7 @@
  * - 网络失败时是否有降级结果。
  *
  * 它不能覆盖：
- * - 真实 Wallpaper Engine CEF/GPU 驱动的原生崩溃（只能在 Windows 实机验证）；
+ * - 真实桌面宿主 WebView2/GPU 驱动的原生崩溃（只能在 Windows 实机验证）；
  * - 外部 API 的字段变化和网络策略；
  * - 数据内容是否符合你的预期（只能验证结构）。
  */
@@ -346,12 +346,12 @@ function validateResult(id, data) {
     if (typeof data.html !== 'string') { fail(id, 'html 视图的 html 必须是字符串'); return; }
     if (UNSAFE_HTML.some(([re]) => re.test(data.html))) fail(id, 'html 视图包含脚本/iframe/内联事件等高风险内容');
     if (NATIVE_FORM_CONTROL.test(data.html)) {
-      fail(id, 'html 视图含原生 input/select/textarea/form；卡片区域不在安全代理范围内，WE CEF 可能崩溃');
+      fail(id, 'html 视图含原生 input/select/textarea/form；卡片区域不在安全代理范围内，桌面宿主可能异常');
     }
   } else if (view === 'upload' || view === 'converter') {
     const upload = view === 'upload' ? data.upload : data;
     if (!isPlainObject(upload)) { fail(id, 'upload 视图缺少 upload 描述'); return; }
-    if (!upload.companion) fail(id, 'upload.companion 不能为空');
+    if (!upload.nativeHost) fail(id, 'upload.nativeHost 不能为空');
     for (const key of ['submitPath', 'statusPath', 'filePath']) {
       if (upload[key] != null && typeof upload[key] !== 'string') fail(id, `upload.${key} 必须是字符串`);
     }

@@ -59,12 +59,11 @@ const ID = /^[a-z0-9][a-z0-9-]*$/;
 const TAG = /^[A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5 ._+#-]{0,15}$/;
 const MAX_TAGS = 8;
 const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', 'notify', '*']);
-const COMPANION = new Set([
-  'health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'media', 'clipboard',
+const NATIVE_HOST = new Set([
+  'health', 'sysinfo', 'shortcuts', 'lyrics', 'media', 'clipboard',
   'open-url', 'launch', 'convert', 'convert-status', 'convert-file', 'media-file',
-  'wallpaper-cover', 'wallpaper-media', 'wallpaper-convert', 'arknights', 'http', '*',
+  'arknights', 'http', '*',
 ]);
-const WEAPI = new Set(['host', 'props', 'fps', 'paused', 'media', 'audio', 'isWallpaper', '*']);
 
 // 直接出现在插件源码里的危险 API。宁可误报，也不要放过。
 const BANNED_PATTERNS = [
@@ -162,7 +161,7 @@ function scanSource(source, label) {
     add('warning', 'html-view', '返回 html 视图；宿主会清洗，但仍需人工审查输出内容');
   }
   if (/\bview\s*:\s*['"](?:upload|converter)['"]/.test(source)) {
-    add('warning', 'upload-view', '返回 upload/converter 视图；确认 companion 权限与文件处理逻辑');
+    add('warning', 'upload-view', '返回 upload/converter 视图；确认 nativeHost 权限与文件处理逻辑');
   }
 }
 
@@ -203,17 +202,17 @@ function checkManifest(manifest, manifestFile) {
     if (!normalized || normalized !== origin) add('error', 'manifest-cors', `非法 CORS origin：${origin}`);
     if (String(origin).startsWith('http://')) add('warning', 'manifest-cors-http', `CORS 含明文 HTTP：${origin}`);
   }
-  for (const key of ['apis', 'companion', 'weapi']) {
+  for (const key of ['apis', 'nativeHost']) {
     if (manifest[key] != null && !Array.isArray(manifest[key])) add('error', `manifest-${key}`, `manifest.${key} 必须是数组`);
   }
   for (const api of manifest.apis || []) if (!APIS.has(api)) add('error', 'manifest-apis', `未知 API：${api}`);
-  for (const op of manifest.companion || []) if (!COMPANION.has(op)) add('error', 'manifest-companion', `未知 companion 操作：${op}`);
-  for (const key of manifest.weapi || []) if (!WEAPI.has(key)) add('error', 'manifest-weapi', `未知 WE API：${key}`);
+  for (const op of manifest.nativeHost || []) if (!NATIVE_HOST.has(op)) add('error', 'manifest-nativeHost', `未知 nativeHost 操作：${op}`);
+  if (manifest.weapi != null) add('error', 'manifest-weapi', 'manifest.weapi 已移除；请改用 nativeHost');
 
-  const wildcard = ['cors', 'apis', 'companion', 'weapi'].some((key) => (manifest[key] || []).includes('*'));
+  const wildcard = ['cors', 'apis', 'nativeHost'].some((key) => (manifest[key] || []).includes('*'));
   const riskyApi = (manifest.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x));
-  const riskyCompanion = (manifest.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'arknights', 'http'].includes(x));
-  const risk = manifest.sidecar ? 'high' : (wildcard ? 'high' : (riskyApi || riskyCompanion) ? 'medium' : 'low');
+  const riskyNativeHost = (manifest.nativeHost || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'arknights', 'http'].includes(x));
+  const risk = manifest.sidecar ? 'high' : (wildcard ? 'high' : (riskyApi || riskyNativeHost) ? 'medium' : 'low');
   if (manifest.risk !== risk) add('error', 'manifest-risk', `manifest.risk=${manifest.risk}，按权限应为 ${risk}`);
   if (manifest.sidecar != null) {
     const sidecar = manifest.sidecar;
@@ -277,11 +276,11 @@ function scanPermissions(source, manifest) {
   if (/\bctx\.clipboard\b/.test(source) && !api('clipboard')) {
     add('error', 'permission-clipboard', '调用 ctx.clipboard，但 manifest.apis 未声明 clipboard');
   }
-  if (/\bctx\.companion\b/.test(source) && !(manifest.companion || []).length) {
-    add('error', 'permission-companion', '调用 ctx.companion，但 manifest.companion 为空');
+  if (/\bctx\.nativeHost\b/.test(source) && !(manifest.nativeHost || []).length) {
+    add('error', 'permission-nativeHost', '调用 ctx.nativeHost，但 manifest.nativeHost 为空');
   }
-  if (/\bctx\.we\b/.test(source) && !(manifest.weapi || []).length) {
-    add('error', 'permission-weapi', '调用 ctx.we，但 manifest.weapi 为空');
+  if (/\bctx\.we\b/.test(source)) {
+    add('error', 'permission-weapi', 'ctx.we 已移除；请改用 ctx.nativeHost');
   }
   if (/\bctx\.sidecar\b/.test(source) && !manifest.sidecar) {
     add('error', 'permission-sidecar', '调用 ctx.sidecar，但 manifest.sidecar 未声明');
@@ -289,8 +288,8 @@ function scanPermissions(source, manifest) {
   if (/\bview\s*:\s*['"]audio['"]/.test(source) && !api('media')) {
     add('error', 'permission-media', '返回 audio 视图，但 manifest.apis 未声明 media');
   }
-  if (/\bview\s*:\s*['"](?:upload|converter)['"]/.test(source) && !(manifest.companion || []).length) {
-    add('error', 'permission-upload', '返回 upload/converter 视图，但 manifest.companion 为空');
+  if (/\bview\s*:\s*['"](?:upload|converter)['"]/.test(source) && !(manifest.nativeHost || []).length) {
+    add('error', 'permission-upload', '返回 upload/converter 视图，但 manifest.nativeHost 为空');
   }
 
   // 字面量 URL 必须落在 cors 白名单里；动态 URL 只能由宿主在运行时校验。
@@ -324,22 +323,16 @@ function scanPermissions(source, manifest) {
   }
 
   for (const kind of ['get', 'post']) {
-    const re = new RegExp(`\\bctx\\.companion\\.${kind}\\s*\\(\\s*(['"])([^'"]+)\\1`, 'g');
+    const re = new RegExp(`\\bctx\\.nativeHost\\.${kind}\\s*\\(\\s*(['"])([^'"]+)\\1`, 'g');
     let m;
     while ((m = re.exec(source)) !== null) {
-      if (!(manifest.companion || []).includes('*') && !(manifest.companion || []).includes(m[2])) {
-        add('error', 'companion-runtime', `companion 操作未声明：${m[2]}`, lineOf(source, m.index));
+      if (!(manifest.nativeHost || []).includes('*') && !(manifest.nativeHost || []).includes(m[2])) {
+        add('error', 'nativeHost-runtime', `nativeHost 操作未声明：${m[2]}`, lineOf(source, m.index));
       }
     }
   }
 
-  const weRe = /\bctx\.we\.get\s*\(\s*(['"])([^'"]+)\1/g;
-  let we;
-  while ((we = weRe.exec(source)) !== null) {
-    if (!(manifest.weapi || []).includes('*') && !(manifest.weapi || []).includes(we[2])) {
-      add('error', 'weapi-runtime', `WE API 未声明：${we[2]}`, lineOf(source, we.index));
-    }
-  }
+
 }
 
 function scanHtmlStrings(source) {

@@ -25,12 +25,11 @@ const TAG = /^[A-Za-z0-9\u4e00-\u9fa5][A-Za-z0-9\u4e00-\u9fa5 ._+#-]{0,15}$/;
 const MAX_TAGS = 8;
 const SIZES = new Set(['small', 'medium', 'large', 'full']);
 const APIS = new Set(['http', 'storage', 'media', 'openExternal', 'clipboard', 'notify', '*']);
-const COMPANION = new Set([
-  'health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'media', 'clipboard',
+const NATIVE_HOST = new Set([
+  'health', 'sysinfo', 'shortcuts', 'lyrics', 'media', 'clipboard',
   'open-url', 'launch', 'convert', 'convert-status', 'convert-file', 'media-file',
-  'wallpaper-cover', 'wallpaper-media', 'wallpaper-convert', 'arknights', 'http', '*',
+  'arknights', 'http', '*',
 ]);
-const WEAPI = new Set(['host', 'props', 'fps', 'paused', 'media', 'audio', 'isWallpaper', '*']);
 const UNSAFE_HTML = [
   [/<script\b/i, 'script 标签'],
   [/<iframe\b/i, 'iframe 标签'],
@@ -91,9 +90,9 @@ function normalizeOrigin(value) {
 
 function riskOf(m) {
   if (m.sidecar) return 'high';
-  if (['cors', 'apis', 'companion', 'weapi'].some((key) => (m[key] || []).includes('*'))) return 'high';
+  if (['cors', 'apis', 'nativeHost'].some((key) => (m[key] || []).includes('*'))) return 'high';
   if ((m.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x))) return 'medium';
-  if ((m.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(x))) return 'medium';
+  if ((m.nativeHost || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(x))) return 'medium';
   return 'low';
 }
 
@@ -119,8 +118,7 @@ function checkManifest(entry, manifestFile) {
     else if (normalized.startsWith('http://')) warn(`${where}.cors 含明文 HTTP：${origin}`);
   }
   const apis = stringList(manifest.apis, 'apis', APIS);
-  const companion = stringList(manifest.companion, 'companion', COMPANION);
-  const weapi = stringList(manifest.weapi, 'weapi', WEAPI);
+  const nativeHost = stringList(manifest.nativeHost, 'nativeHost', NATIVE_HOST);
   if (manifest.sidecar != null) {
     const sidecar = manifest.sidecar;
     if (typeof sidecar !== 'object' || Array.isArray(sidecar)) {
@@ -140,7 +138,7 @@ function checkManifest(entry, manifestFile) {
       }
     }
   }
-  const expectedRisk = riskOf({ cors, apis, companion, weapi, sidecar: manifest.sidecar });
+  const expectedRisk = riskOf({ cors, apis, nativeHost, sidecar: manifest.sidecar });
   if (manifest.risk !== expectedRisk) fail(`${where}.risk=${manifest.risk} 应为 ${expectedRisk}`);
   if (manifest.risk === 'high') warn(`${where} 是高危 manifest（通配权限或 Python sidecar）`);
   if (manifest.settings != null && !Array.isArray(manifest.settings)) fail(`${where}.settings 必须是数组`);
@@ -157,7 +155,7 @@ function checkManifest(entry, manifestFile) {
   }
   if (!entryTags.length) warn(`${where} 没有 tags；安装页会归入“未分类”`);
   if (entry.permissions) {
-    for (const key of ['cors', 'apis', 'companion', 'weapi']) {
+    for (const key of ['cors', 'apis', 'nativeHost']) {
       const a = JSON.stringify(entry.permissions[key] || []);
       const b = JSON.stringify(manifest[key] || []);
       if (a !== b) fail(`${where}.${key} 与 plugins.json permissions 不一致`);
@@ -166,7 +164,7 @@ function checkManifest(entry, manifestFile) {
   } else {
     fail(`plugins.json ${entry.id} 缺少 permissions 摘要`);
   }
-  return { manifest, tags, cors, apis, companion, weapi };
+  return { manifest, tags, cors, apis, nativeHost };
 }
 
 function checkSource(file, entry, manifestInfo) {
@@ -201,7 +199,7 @@ function checkSource(file, entry, manifestInfo) {
 
   const usesHttp = /\bctx\.fetchJson\s*\(/.test(source);
   const usesStorage = /\bctx\.storage(?:Estimate)?\b/.test(source);
-  const usesCompanion = /\bctx\.companion\b/.test(source);
+  const usesNativeHost = /\bctx\.nativeHost\b/.test(source);
   const usesWe = /\bctx\.we\b/.test(source);
   if (usesHttp && !manifestInfo.apis.includes('http') && !manifestInfo.apis.includes('*')) {
     fail(`${entry.id}.js 调用 ctx.fetchJson，但 manifest.apis 未声明 http`);
@@ -209,15 +207,13 @@ function checkSource(file, entry, manifestInfo) {
   if (usesStorage && !manifestInfo.apis.includes('storage') && !manifestInfo.apis.includes('*')) {
     fail(`${entry.id}.js 调用 ctx.storage，但 manifest.apis 未声明 storage`);
   }
-  if (usesCompanion && !manifestInfo.companion.length && !manifestInfo.companion.includes('*')) {
-    fail(`${entry.id}.js 调用 ctx.companion，但 manifest.companion 为空`);
+  if (usesNativeHost && !manifestInfo.nativeHost.length && !manifestInfo.nativeHost.includes('*')) {
+    fail(`${entry.id}.js 调用 ctx.nativeHost，但 manifest.nativeHost 为空`);
   }
-  if (usesWe && !manifestInfo.weapi.length && !manifestInfo.weapi.includes('*')) {
-    fail(`${entry.id}.js 调用 ctx.we，但 manifest.weapi 为空`);
-  }
+  if (usesWe) fail(`${entry.id}.js 调用了已移除的 ctx.we，请改用 ctx.nativeHost`);
   if (/\bview\s*:\s*['"]html['"]|\bhtml\s*:/.test(source)) warn(`${entry.id}.js 返回 html 视图；运行时已清洗，仍需人工审查`);
-  if (/view\s*:\s*['"](?:converter|upload)['"]/.test(source) && !manifestInfo.companion.length) {
-    fail(`${entry.id}.js 返回 converter/upload 视图，但 manifest.companion 为空`);
+  if (/view\s*:\s*['"](?:converter|upload)['"]/.test(source) && !manifestInfo.nativeHost.length) {
+    fail(`${entry.id}.js 返回 converter/upload 视图，但 manifest.nativeHost 为空`);
   }
 
   const secrets = [
@@ -262,7 +258,7 @@ const ids = new Set();
 const names = new Set();
 const urls = new Set();
 const listedLocal = new Set();
-const MAIN_REPO = 'heartstrella/wallpaper-ohmydesk';
+const MAIN_REPO = 'heartstrella/ohmydesk';
 
 function safeRelative(value) {
   const text = String(value || '').trim().replace(/^\.\//, '');

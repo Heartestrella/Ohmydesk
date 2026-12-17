@@ -364,7 +364,7 @@ build/validation/0.8.0-card-drag.png
 ### 8.4 桌面真机层
 
 - 发布目录来自干净构建，不是脏工作区。
-- 覆盖层在 `Wallpaper`、`Desktop`、`Floating` 三种层级下都能显示。
+- 覆盖层在 `DesktopBottom`、`Desktop`、`Floating` 三种层级下都能显示。
 - 桌面图标区域可点击，卡片区域可交互，切换层级后不白屏。
 - `Ohmydesk.Desktop.exe` 能启动设置窗口、逐页导航并保存。
 - MSI 安装后开始菜单和开机启动快捷方式正常，卸载不删除用户配置。

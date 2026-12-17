@@ -40,7 +40,7 @@ Heartestrella/Ohmydesk
       "author": "Ohmydesk",
       "official": true,
       "engine": "js",
-      "permissions": { "cors": [], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },
+      "permissions": { "cors": [], "apis": ["http"], "nativeHost": [], "risk": "low" },
       "tags": ["数据与行情"]
     },
     {
@@ -64,7 +64,7 @@ Heartestrella/Ohmydesk
 
 外部条目**不要写** `commit`、`sha256`、`version`、`permissions`。这些字段由注册表 CI 在 PR 阶段直接拒绝，避免和插件仓库的真实版本漂移。
 
-内置条目继续使用完整的 `id` / `name` / `version` / `entry` / `manifest` / `permissions`。`companion` / `weapi` 仍出现在权限对象里，是为了兼容旧 manifest；新第三方插件不应再声明 `weapi`。
+内置条目继续使用完整的 `id` / `name` / `version` / `entry` / `manifest` / `permissions`。权限对象只包含 `cors` / `apis` / `nativeHost` / `risk`。
 
 ## 3. 开发者发布流程
 
@@ -154,7 +154,7 @@ https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.manifest.json
    `%LOCALAPPDATA%\OhmydeskDesktop\plugin-cache\<id>/`；失败时中止安装/更新；
 6. 插件根目录存在 `README.md` 时，安装/更新确认框和插件设置页会自动渲染（原始 HTML 转义并清洗）；
 7. 已安装卡片继续使用旧 tag，直到用户点“更新”；
-8. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/allowLocalNetwork/sidecar/risk`，权限新增或变化时逐项提示。
+8. 更新确认框会对比新旧 manifest 的 `cors/apis/nativeHost/allowLocalNetwork/sidecar/risk`，权限新增或变化时逐项提示。
 
 `raw.githubusercontent.com` 返回 `text/plain`，浏览器会拒绝动态 import，不能用作插件地址。
 

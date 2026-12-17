@@ -21,8 +21,6 @@ internal static class WebViewHostSetup
         "/media/",
         "/media-file",
         "/icon/",
-        "/wallpaper-cover",
-        "/wallpaper-media",
         // /convert 必须是前缀：转换插件用 XHR + multipart 上传，无法走 host object 的文本桥。
         "/convert"
     };

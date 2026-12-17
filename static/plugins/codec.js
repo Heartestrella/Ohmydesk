@@ -30,7 +30,7 @@ export const manifest = {
   "id": "codec",
   "name": "编解码工具箱",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "Base64 / URL / HTML 实体编解码 纯本地处理",
   "tags": [
     "工具与效率",
@@ -39,8 +39,7 @@ export const manifest = {
   "entry": "./plugins/codec.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "mode",
@@ -78,7 +77,7 @@ export const manifest = {
       "key": "text",
       "label": "输入文本",
       "type": "textarea",
-      "default": "hello, wallpaper_ohmydesk",
+      "default": "hello, ohmydesk",
       "hint": "只在本机计算，不会上传"
     }
   ],
@@ -98,7 +97,7 @@ export default {
       { value: 'html-encode', label: 'HTML 实体编码' },
       { value: 'html-decode', label: 'HTML 实体解码' },
     ] },
-    { key: 'text', label: '输入文本', type: 'textarea', default: 'hello, wallpaper_ohmydesk', hint: '只在本机计算，不会上传' },
+    { key: 'text', label: '输入文本', type: 'textarea', default: 'hello, ohmydesk', hint: '只在本机计算，不会上传' },
   ],
   async run(ctx) {
     const started = performance.now();

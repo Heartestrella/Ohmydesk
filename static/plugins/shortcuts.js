@@ -5,7 +5,7 @@ export const manifest = {
   "id": "shortcuts",
   "name": "桌面应用",
   "version": "1.3.2",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
   "tags": [
     "桌面与组件",
@@ -14,11 +14,10 @@ export const manifest = {
   "entry": "./plugins/shortcuts.js",
   "cors": [],
   "apis": [],
-  "companion": [
+  "nativeHost": [
     "shortcuts",
     "launch"
   ],
-  "weapi": [],
   "settings": [
     {
       "key": "selection",
@@ -67,7 +66,7 @@ export default {
         launchError = '缺少快捷方式 ID';
       } else {
         try {
-          await ctx.companion.post('launch', { body: { id: target } });
+          await ctx.nativeHost.post('launch', { body: { id: target } });
           launched = true;
         } catch (err) {
           launchError = `启动失败：${err && err.message ? err.message : 'Native Host 没有响应'}`;
@@ -77,14 +76,14 @@ export default {
 
     let snapshot = null;
     try {
-      // 正常情况 companion 直接返回磁盘缓存；首次安装没有缓存时，
+      // 正常情况 nativeHost 直接返回磁盘缓存；首次安装没有缓存时，
       // 后台扫描会带 refreshing=true，这里短暂轮询，避免首次安装时卡片先空着。
-      snapshot = await ctx.companion.get('shortcuts');
+      snapshot = await ctx.nativeHost.get('shortcuts');
       for (let i = 0; i < 10; i += 1) {
         const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
         if (items.length || !snapshot?.refreshing) break;
         await ctx.sleep(400);
-        snapshot = await ctx.companion.get('shortcuts');
+        snapshot = await ctx.nativeHost.get('shortcuts');
       }
     } catch (err) {
       return {

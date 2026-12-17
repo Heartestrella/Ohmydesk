@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 
 namespace Ohmydesk.Desktop.Native.Media;
 
-/// <summary>一条 SMTC 会话（一个播放器）。字段名对齐 Go companion 的 JSON。</summary>
+/// <summary>一条 SMTC 会话（一个播放器）。字段名对齐 Go nativeHost 的 JSON。</summary>
 public sealed class MediaSessionInfo
 {
     public string App { get; set; } = "";
@@ -27,7 +27,7 @@ public sealed class MediaSessionInfo
     public string Cover { get; set; } = "";
 }
 
-/// <summary>SMTC 快照。字段名对齐 Go companion 的 /media/status。</summary>
+/// <summary>SMTC 快照。字段名对齐 Go nativeHost 的 /media/status。</summary>
 public sealed class MediaStatusInfo
 {
     public bool Ok { get; set; }
@@ -49,7 +49,7 @@ public sealed class MediaStatusInfo
 
 /// <summary>
 /// 用一个常驻的 PowerShell SMTC 读取器喂缓存：脚本每 250ms 打一行 JSON，
-/// 这里解析成快照供页面 500ms 轮询。和 Go companion 的做法保持一致，
+/// 这里解析成快照供页面 500ms 轮询。和 Go nativeHost 的做法保持一致，
 /// 免得每次轮询都重新起一个 PowerShell（几百毫秒起步）。
 /// </summary>
 public sealed class MediaStatusService : IDisposable

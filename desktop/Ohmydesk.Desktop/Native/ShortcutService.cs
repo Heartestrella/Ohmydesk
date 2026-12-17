@@ -6,9 +6,9 @@ using System.Text;
 namespace Ohmydesk.Desktop.Native;
 
 /// <summary>
-/// 对齐 companion 的 list-shortcuts.ps1：扫桌面目录第一层（用户/公共/OneDrive），
+/// 对齐 nativeHost 的 list-shortcuts.ps1：扫桌面目录第一层（用户/公共/OneDrive），
 /// .lnk/.url 用 IShellLink/IPersistFile 解析，文件夹与普通文件也作为条目。
-/// 图标用 SHGetFileInfo 取大图标再转成 data:image/png;base64（和 companion 输出一致）。
+/// 图标用 SHGetFileInfo 取大图标再转成 data:image/png;base64（和 nativeHost 输出一致）。
 /// </summary>
 public sealed class ShortcutService
 {
@@ -67,10 +67,10 @@ public sealed class ShortcutService
     }
 
     /// <summary>
-    /// 和 companion 一样先给磁盘缓存，再后台刷新：
-    /// 首屏请求永远不会等整轮图标扫描，否则页面 2.5s 后接 WE 桥会重跑插件、
+    /// 和 nativeHost 一样先给磁盘缓存，再后台刷新：
+    /// 首屏请求永远不会等整轮图标扫描，否则页面 2.5s 后会重跑插件、
     /// AbortController 把还在飞的请求打断，卡片上就永久留着
-    /// “companion 未连接：signal is aborted without reason”。
+    /// “nativeHost 未连接：signal is aborted without reason”。
     /// </summary>
     public ShortcutSnapshot GetSnapshot(bool refresh)
     {
@@ -236,9 +236,9 @@ public sealed class ShortcutService
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 和 companion/list-shortcuts.ps1 完全对齐：只扫桌面目录的“第一层”，
+        // 和 nativeHost/list-shortcuts.ps1 完全对齐：只扫桌面目录的“第一层”，
         // 既包含 .lnk/.url，也包含文件夹和普通文件；不递归（用户桌面可能有十几万文件的工程目录），
-        // 也不扫开始菜单（WE 版 companion 本来就不含开始菜单，之前多出来的 74 项是两边不一致的根源）。
+        // 也不扫开始菜单（旧版 nativeHost 本来就不含开始菜单，之前多出来的 74 项是两边不一致的根源）。
         var candidates = new List<(string Path, string Source)>
         {
             (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "用户桌面"),
@@ -348,7 +348,7 @@ public sealed class ShortcutService
 
         var metaMs = Environment.TickCount64 - startedAt;
 
-        // companion 的顺序：文件夹优先，其余按名称（小写）排。
+        // nativeHost 的顺序：文件夹优先，其余按名称（小写）排。
         _items = items
             .OrderBy(x => x.Kind == "folder" ? 0 : 1)
             .ThenBy(x => x.Name.ToLowerInvariant(), StringComparer.Ordinal)
@@ -501,8 +501,8 @@ public sealed class ShortcutService
 
     private static string IdFor(string path)
     {
-        // 必须和 companion 的 stableID 完全一致：sha1(小写路径) 前 12 位十六进制。
-        // 位数不同的话，WE 里保存的“显示与排序”勾选在原生宿主里全部对不上。
+        // 必须和 nativeHost 的 stableID 完全一致：sha1(小写路径) 前 12 位十六进制。
+        // 位数不同的话，旧版保存的“显示与排序”勾选在原生宿主里全部对不上。
         var hash = SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()));
         return Convert.ToHexString(hash)[..12].ToLowerInvariant();
     }

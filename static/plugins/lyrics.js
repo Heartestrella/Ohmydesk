@@ -1,9 +1,9 @@
 /*
  * 歌词 · 内置 JS 插件
  *
- * 取词顺序：本地 LRC → companion 多源聚合（/lyrics?resolve=1）→ 纯前端 LRCLIB。
- * 连接了 companion 时优先用它：QQ 音乐逐字 + 翻译优先，网易云/酷狗/LRCLIB
- * 并发兜底，统一 Jaro-Winkler 评分；没有 companion 或它没启动时，插件自己
+ * 取词顺序：本地 LRC → nativeHost 多源聚合（/lyrics?resolve=1）→ 纯前端 LRCLIB。
+ * 连接了 nativeHost 时优先用它：QQ 音乐逐字 + 翻译优先，网易云/酷狗/LRCLIB
+ * 并发兜底，统一 Jaro-Winkler 评分；没有 nativeHost 或它没启动时，插件自己
  * 直连 LRCLIB 用同一套评分挑一条。策略参考 AF Media Bar（MIT），实现独立完成。
  */
 
@@ -17,9 +17,9 @@ export const manifest = {
   "schema": 1,
   "id": "lyrics",
   "name": "歌词",
-  "version": "1.0.1",
-  "author": "wallpaper_ohmydesk",
-  "description": "本地 LRC / Native Host 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
+  "version": "1.0.0",
+  "author": "Ohmydesk",
+  "description": "本地 LRC / 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
   "tags": [
     "媒体与播放",
     "歌词"
@@ -32,10 +32,9 @@ export const manifest = {
     "http",
     "storage"
   ],
-  "companion": [
+  "nativeHost": [
     "lyrics"
   ],
-  "weapi": [],
   "settings": [
     {
       "key": "title",
@@ -169,9 +168,9 @@ export default {
 
     const wantTrans = await translationEnabled(ctx, o);
 
-    // 2. companion 聚合
+    // 2. nativeHost 聚合
     try {
-      const data = await ctx.companion.get('lyrics', {
+      const data = await ctx.nativeHost.get('lyrics', {
         query: {
           resolve: '1',
           title, artist, album,
@@ -180,18 +179,18 @@ export default {
           refresh: o.__action === 'refresh' ? '1' : '',
         },
       });
-      // 0.5.10 及更早的 companion 没有 resolve 参数，只返回候选数组；
+      // 0.5.10 及更早的 nativeHost 没有 resolve 参数，只返回候选数组；
       // 这时用同一套评分在前端裁决，不让老版本直接掉到“没有歌词”。
       if (Array.isArray(data)) {
         const hit = pickFromHits(data, title, artist, duration);
         if (hit) {
           result.lines = parseLRC(hit.syncedLyrics, '', '');
           result.lrc = hit.syncedLyrics;
-          result.source = hit.source || 'companion';
+          result.source = hit.source || 'nativeHost';
           result.score = hit.score;
           result.status = result.lines.length ? 'ready' : 'none';
           result.duration = Number(hit.duration) || 0;
-          result.tried.push({ source: 'companion-legacy', score: hit.score, state: result.status === 'ready' ? 'hit' : 'miss' });
+          result.tried.push({ source: 'nativeHost-legacy', score: hit.score, state: result.status === 'ready' ? 'hit' : 'miss' });
         } else {
           result.status = 'none';
           result.hint = 'Native Host 没有找到歌词';
@@ -202,7 +201,7 @@ export default {
       if (data && typeof data === 'object') {
         if (Array.isArray(data.lines)) result.lines = normalizeLines(data.lines);
         result.lrc = str(data.lrc) || toLRC(result.lines);
-        result.source = str(data.source) || 'companion';
+        result.source = str(data.source) || 'nativeHost';
         result.score = Number(data.score) || 0;
         result.wordLevel = Boolean(data.wordLevel);
         result.tried = Array.isArray(data.tried) ? data.tried : [];
@@ -215,7 +214,7 @@ export default {
         return finish(result, o, started);
       }
     } catch (err) {
-      result.tried.push({ source: 'companion', score: 0, state: 'error' });
+      result.tried.push({ source: 'nativeHost', score: 0, state: 'error' });
       result.warning = `Native Host 不可用，回退 LRCLIB：${messageOf(err)}`;
     }
 
@@ -314,7 +313,7 @@ async function translationEnabled(ctx, o) {
   return Boolean(await ctx.storage.get('showTranslation', true));
 }
 
-// pickFromHits 给旧版 companion 的候选数组打分，取最高分的一条。
+// pickFromHits 给旧版 nativeHost 的候选数组打分，取最高分的一条。
 function pickFromHits(items, title, artist, duration) {
   let best = null;
   for (const it of items) {
@@ -325,14 +324,14 @@ function pickFromHits(items, title, artist, duration) {
       duration: it.duration || 0,
     });
     if (!best || score > best.score) {
-      best = { score, syncedLyrics: it.syncedLyrics, source: it.source || 'companion', duration: it.duration || 0 };
+      best = { score, syncedLyrics: it.syncedLyrics, source: it.source || 'nativeHost', duration: it.duration || 0 };
     }
   }
   return best && best.score >= 55 ? best : null;
 }
 
 // toLRC 把结构化行还原成 LRC 文本：播放器用 Lyrica 渲染需要原始文本，
-// 译文按同一时间戳追加第二行，和 companion 合并译文的约定一致。
+// 译文按同一时间戳追加第二行，和 nativeHost 合并译文的约定一致。
 function toLRC(lines) {
   const rows = [];
   for (const l of lines) {
@@ -345,7 +344,7 @@ function toLRC(lines) {
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
-// ---------- companion 载荷归一化 ----------
+// ---------- nativeHost 载荷归一化 ----------
 
 function normalizeLines(rows) {
   return rows.map((l) => ({
@@ -417,7 +416,7 @@ function queryVariants(title, artist) {
   return out;
 }
 
-// 与 companion 同口径：标题 0.40 歌手 0.40 专辑 0.10 时长 0.10。
+// 与 nativeHost 同口径：标题 0.40 歌手 0.40 专辑 0.10 时长 0.10。
 function metadataScore(title, artist, duration, it) {
   let t = similarity(title, it.title);
   // 候选没有标题视为“未知”而不是“不匹配”，给中性分交给歌手+时长判定。

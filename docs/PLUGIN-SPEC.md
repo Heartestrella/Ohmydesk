@@ -30,8 +30,8 @@ Ohmydesk 的插件是**同源 ES module**，默认在 `static/js/plugin-worker.j
 - `tags`：插件标签，字符串数组，最多 8 个；第一个标签决定安装页的主分区，其余标签用于筛选和展示。每个标签 1–16 个字符，允许中文、字母、数字、空格和 `._+#-`。
 - `cors`：允许 `ctx.fetchJson()` 访问的 **origin**，例如 `https://api.github.com`。可以写 `"*"`，但会被标记为高危并在安装时弹窗。
 - `apis`：宿主能力，当前支持 `http`、`storage`、`media`、`openExternal`、`clipboard`、`notify`、`*`。其中 `media` 只控制 `view: 'audio'` 是否允许加载外部音视频，不是播放器控制 API；播放/暂停/切歌请用 Native Host 媒体接口。
-- `companion`：**历史字段名**，现在表示 Native Host 能力声明，不是外部伴生进程。需要 `sysinfo`、`shortcuts`、`launch`、`lyrics`、`media`、`convert` 等宿主操作时，在数组里声明实际用到的 op。
-- `weapi`：旧桌面属性快照的兼容字段，新插件不应再声明。需要媒体信息时优先使用 Native Host 的 `/media/status` 或 `ctx.companion.get('media')`。
+- `nativeHost`：**历史字段名**，现在表示 Native Host 能力声明，不是外部伴生进程。需要 `sysinfo`、`shortcuts`、`launch`、`lyrics`、`media`、`convert` 等宿主操作时，在数组里声明实际用到的 op。
+- 旧版桌面属性快照字段已移除，需要媒体信息时使用 `ctx.nativeHost.get('media')`。
 - `settings` / `settingsHtml`：插件设置面板的声明。首页不再为了读设置而 import 插件代码。
 - `risk`：构建时由权限计算，安装器也会重新计算；不要手写 `low` 规避检查。
 
@@ -40,8 +40,8 @@ Ohmydesk 的插件是**同源 ES module**，默认在 `static/js/plugin-worker.j
 ```text
 CORS 拒绝：manifest.cors 未声明 https://example.com
 插件未在 manifest 声明 API：storage
-插件未在 manifest 声明宿主接口：sysinfo
-插件未在 manifest 声明旧版接口：fps
+插件未在 manifest 声明 Native Host：sysinfo
+插件未在 manifest 声明 Native Host：media
 ```
 
 ## 统一宿主 API
@@ -55,14 +55,14 @@ await ctx.ui.openExternal('https://example.com');      // openExternal
 await ctx.ui.notify('任务完成', 'ok');                  // notify
 await ctx.clipboard.readText();                         // clipboard，只读
 await ctx.storage.get('key', fallback);                 // storage
-await ctx.companion.get('sysinfo');                     // Native Host：系统信息
-await ctx.companion.post('convert', { body: {...} });   // Native Host：转码
-await ctx.api.call('companion.call', { op: 'media' });  // 等价底层调用
+await ctx.nativeHost.get('sysinfo');                     // Native Host：系统信息
+await ctx.nativeHost.post('convert', { body: {...} });   // Native Host：转码
+await ctx.api.call('nativeHost.call', { op: 'media' });  // 等价底层调用
 ```
 
 宿主侧 `PluginHostApi.dispatch(manifest, method, params)` 统一做权限检查、CORS 校验、响应大小限制、重定向后再次校验和凭据清理。插件拿不到 Native Host 的原始 token。
 
-`ctx.companion` 是历史命名，但仍然是当前 Native Host 的调用入口；它不会启动任何外部进程，也不会访问 localhost 端口。
+`ctx.nativeHost` 是历史命名，但仍然是当前 Native Host 的调用入口；它不会启动任何外部进程，也不会访问 localhost 端口。
 
 ### 可用 Native Host op
 
@@ -72,7 +72,6 @@ await ctx.api.call('companion.call', { op: 'media' });  // 等价底层调用
 | `sysinfo` | `/sysinfo` | CPU、内存、磁盘、开机时长 |
 | `shortcuts` | `/shortcuts` | 桌面快捷方式、文件夹和文件 |
 | `launch` | `/launch` | 启动已登记条目 |
-| `wallpapers` | `/wallpapers` | 本地壁纸库 |
 | `lyrics` | `/lyrics` | 歌词匹配 |
 | `media` | `/media` | 播放、暂停、切歌 |
 | `clipboard` | `/clipboard` | 读取剪贴板 |
@@ -81,8 +80,6 @@ await ctx.api.call('companion.call', { op: 'media' });  // 等价底层调用
 | `convert-status` | `/convert/status` | 转码进度 |
 | `convert-file` | `/convert/file` | 转码结果下载 |
 | `media-file` | `/media-file` | 本地媒体流式读取 |
-| `wallpaper-cover` | `/wallpaper-cover` | 壁纸封面 |
-| `wallpaper-media` | `/wallpaper-media` | 壁纸预览媒体 |
 
 新增强的边界：
 
@@ -141,7 +138,7 @@ serve({"battery.scan": scan})
 
 ### 带 Cookie 的请求
 
-浏览器直连仍然不允许插件携带 Cookie。需要登录态时，插件在 manifest 声明 `companion: ["http"]`，并通过标准 `fetchJson` / `fetchText` 传 `cookie`：
+浏览器直连仍然不允许插件携带 Cookie。需要登录态时，插件在 manifest 声明 `nativeHost: ["http"]`，并通过标准 `fetchJson` / `fetchText` 传 `cookie`：
 
 ```js
 const data = await ctx.fetchJson('https://api.example.com/me', {
@@ -155,7 +152,7 @@ const data = await ctx.fetchJson('https://api.example.com/me', {
 - Native Host 只代理 GET/POST，不跟随重定向，响应上限 5MB，请求超时上限 30 秒；
 - 目标为 localhost / 局域网地址时必须显式设置 `allowLocalNetwork: true`；
 - Cookie 不会写入浏览器 Cookie 罐，也不会放进 URL query 或日志；插件需要持久化时自行用 `ctx.storage` 保存；
-- 未声明 `companion: ["http"]` 会直接报 `插件未在 manifest 声明 companion：http`。
+- 未声明 `nativeHost: ["http"]` 会直接报 `插件未在 manifest 声明 nativeHost：http`。
 
 ## 标准视图
 
@@ -167,7 +164,7 @@ const data = await ctx.fetchJson('https://api.example.com/me', {
 return {
   view: 'upload',
   upload: {
-    companion: 'convert',
+    nativeHost: 'convert',
     submitPath: '/convert',
     statusPath: '/convert/status',
     filePath: '/convert/file',
@@ -213,13 +210,13 @@ return {
 `static/plugins/lyrics.js` 是“先调 Native Host，再自行降级”的最小样例：
 
 ```js
-const data = await ctx.companion.get('lyrics', {
+const data = await ctx.nativeHost.get('lyrics', {
   query: { resolve: '1', title, artist, duration: String(duration), providers },
 });
 ```
 
-- manifest 只声明 `companion: ["lyrics"]` 与 `cors: ["https://lrclib.net"]`，没有 `*`；
-- Native Host 不可用时 `ctx.companion.get` 会抛错，插件捕获后回退到 `ctx.fetchJson` 直连 LRCLIB，页面无需知道当前是哪种模式；
+- manifest 只声明 `nativeHost: ["lyrics"]` 与 `cors: ["https://lrclib.net"]`，没有 `*`；
+- Native Host 不可用时 `ctx.nativeHost.get` 会抛错，插件捕获后回退到 `ctx.fetchJson` 直连 LRCLIB，页面无需知道当前是哪种模式；
 - 返回 `view: "html"` 用于卡片展示，同时保留结构化 `lines` / `lrc` / `source` 供媒体条和歌词卡消费。
 
 ## 运行时不变量
@@ -227,12 +224,12 @@ const data = await ctx.companion.get('lyrics', {
 - 插件只在 Worker 执行；**主线程回退已关闭**。
 - Worker 在 import 插件前禁用 `fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、嵌套 `Worker`、`caches` 等直连网络能力；同时禁用 `WebAssembly`、`eval`、`Function`，以及 `navigator.usb` / `hid` / `serial` / `bluetooth` / `gpu` 等设备命名空间。需要外设能力时必须走宿主声明，而不是直接访问浏览器设备 API。
 - 插件存储按 `manifest.id` 隔离，不能读取其他插件的键。
-- `weapi` 的 `host` / `props` 会移除 token、cookie、密码和内部地址等宿主凭据；插件拿不到 Native Host token。
+- 插件拿不到 Native Host token、内部地址等宿主凭据。
 - `view: 'audio'` 需要 `apis: ['media']`，否则宿主拒绝加载外部音视频。
 - `view: 'html'` 输出会经过标签/属性清洗；`settingsHtml` 也会清洗，禁止脚本、iframe、内联事件和 `url()` 样式。
 - 远程插件必须 HTTPS；远程 manifest 必须与插件同源。
-- 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `companion: ["http"]`，由 Native Host 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
-- `cors: ["*"]`、`apis: ["*"]`、`companion: ["*"]`、`weapi: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
+- 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `nativeHost: ["http"]`，由 Native Host 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
+- `cors: ["*"]`、`apis: ["*"]`、`nativeHost: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
 - `sidecar` 声明的脚本不在 Worker 里，也不受上面的断网限制；它和宿主同权限，只能靠 manifest 审查和用户确认兜底。
 
 ## 安装器行为
@@ -242,7 +239,7 @@ const data = await ctx.companion.get('lyrics', {
 安装/更新时：
 
 1. 读取并校验 manifest；
-2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；声明 `sidecar` 时按高危处理并校验入口路径；
+2. 校验 `id`、`version`、`cors`、`apis`、`nativeHost`；声明 `sidecar` 时按高危处理并校验入口路径；
 3. 有 `*`、`sidecar` 或高危权限时弹窗列出具体风险；
 4. 自动探测插件目录的 `README.md`（内置单文件插件为 `static/plugins/<id>/README.md`）；
    存在时在确认框内安全渲染 Markdown（原始 HTML 转义并清洗），不存在则不显示说明区；

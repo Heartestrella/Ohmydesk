@@ -47,7 +47,6 @@
     '/plugins/catalog',
     '/plugins/install',
     '/plugins/sidecar',
-    '/wallpaper-convert/status',
     '/convert/status'
   ];
 

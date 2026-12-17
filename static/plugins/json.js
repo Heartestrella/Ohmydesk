@@ -5,7 +5,7 @@ export const manifest = {
   "id": "json",
   "name": "JSON 格式化",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "本地美化 / 压缩 JSON 适合调试接口返回",
   "tags": [
     "工具与效率",
@@ -14,8 +14,7 @@ export const manifest = {
   "entry": "./plugins/json.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "text",

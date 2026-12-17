@@ -9,8 +9,7 @@
   "entry": "./plugins/security-tests/manifest-spoof.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

@@ -71,7 +71,7 @@ export const manifest = {
   "id": "lunar",
   "name": "农历 · 节气 · 倒计时",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "农历、二十四节气、自定义倒计时 纯前端计算",
   "tags": [
     "时间与日历",
@@ -80,8 +80,7 @@ export const manifest = {
   "entry": "./plugins/lunar.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "countdowns",

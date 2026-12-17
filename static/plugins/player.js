@@ -96,7 +96,7 @@ export const manifest = {
   "id": "player",
   "name": "播放器",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "通用音频播放器：填直链即可播放 支持 LRC 歌词、双语歌词和底部播放条",
   "tags": [
     "媒体与播放",
@@ -107,8 +107,7 @@ export const manifest = {
   "apis": [
     "media"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "url",

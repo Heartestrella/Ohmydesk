@@ -83,7 +83,7 @@ const plugin = mod.default;
 check('导出 run 且 manifest 与磁盘文件一致', () => {
   assert.equal(typeof plugin.run, 'function');
   const disk = JSON.parse(fs.readFileSync(path.join(root, 'plugin-repos/peripheral-battery/plugin.manifest.json'), 'utf8'));
-  for (const key of ['schema', 'id', 'name', 'version', 'entry', 'cors', 'apis', 'companion', 'weapi', 'risk']) {
+  for (const key of ['schema', 'id', 'name', 'version', 'entry', 'cors', 'apis', 'nativeHost', 'risk']) {
     assert.deepEqual(mod.manifest[key], disk[key], `字段 ${key} 不一致`);
   }
   assert.deepEqual(mod.manifest.sidecar, disk.sidecar, 'sidecar 不一致');

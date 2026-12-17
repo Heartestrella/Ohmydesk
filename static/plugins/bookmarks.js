@@ -5,7 +5,7 @@ export const manifest = {
   "id": "bookmarks",
   "name": "快捷链接",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达",
   "tags": [
     "桌面与组件",
@@ -14,8 +14,7 @@ export const manifest = {
   "entry": "./plugins/bookmarks.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "links",

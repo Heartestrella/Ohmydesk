@@ -3,7 +3,7 @@
  * 安全边界：
  * - Worker 里禁用 fetch / XHR / WebSocket / Worker 等直连网络能力；
  * - 插件所有数据访问只能通过 ctx.api.call -> 宿主 PluginHostApi；
- * - 宿主按 manifest 逐项检查 CORS / API / companion / WE API；
+ * - 宿主按 manifest 逐项检查 CORS / API / Native Host；
  * - 主线程回退已被移除，插件不能靠 window/document 绕过 manifest。
  */
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -98,12 +98,9 @@ function createCtx(payload) {
     sidecar: payload.manifest && payload.manifest.sidecar
       ? { call: (method, params = {}) => call('sidecar.call', { method, params }) }
       : undefined,
-    companion: {
-      get: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'GET' } }),
-      post: (op, params = {}) => call('companion.call', { op, params: { ...params, method: 'POST' } }),
-    },
-    we: {
-      get: (key) => call('we.get', { key }),
+    nativeHost: {
+      get: (op, params = {}) => call('nativeHost.call', { op, params: { ...params, method: 'GET' } }),
+      post: (op, params = {}) => call('nativeHost.call', { op, params: { ...params, method: 'POST' } }),
     },
     storage: {
       get: (key, fallback = null) => call('storage.get', { key, fallback }),

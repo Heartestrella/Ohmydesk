@@ -1,6 +1,6 @@
 # Ohmydesk Desktop（C# 桌面宿主）
 
-主分支 `ohmydesk` 的桌面工程。它把原来的「Wallpaper Engine Web 壁纸 + Go companion」整体替换为 Windows 进程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI，设置窗口由同一个宿主进程里的第二个 WebView2 承载。
+`ohmydesk` 主分支的 Windows 桌面工程：C# 负责桌面层和本机能力，WebView2 负责渲染现有 `static/` UI，设置窗口由同一个宿主进程里的第二个 WebView2 承载。
 
 ## 运行
 
@@ -36,9 +36,9 @@ dotnet build -c Release
 页面和主进程不再走 `127.0.0.1` HTTP：
 
 - 普通 API：`static/js/native-bridge.js` 覆写 `window.fetch`，通过 `chrome.webview.hostObjects.ohmydeskBridge.Request(method, path, body, headers)` 直接调用 `NativeHostBridge`，C# 再用 `TestServer` 的 `HttpClient` 在进程内完成请求；设置窗口用的是同一个 host object，没有第二套桥；
-- 二进制资源：`/media/`、`/media-file`、`/icon/`、`/wallpaper-cover`、`/wallpaper-media`、`/convert/file` 由 `WebResourceRequested` 在进程内取字节返回；
+- 二进制资源：`/media/`、`/media-file`、`/icon/`、`/convert/file` 由 `WebResourceRequested` 在进程内取字节返回；
 - 静态文件：`SetVirtualHostNameToFolderMapping("ohmydesk.local", staticRoot, Allow)`，没有本地静态服务器；
-- `window.__OHMYDESK_NATIVE__` 包含 `embedded/native/standalone/desktopOverlay/settingsWindow/hitTest/transparent/version`，不再暴露 companion 地址、token 或 WE 属性。
+- `window.__OHMYDESK_NATIVE__` 包含 `embedded/native/standalone/desktopOverlay/settingsWindow/hitTest/transparent/version`，不再暴露 nativeHost 地址、token 或旧桌面宿主属性。
 
 ## 桌面层与鼠标
 
@@ -54,9 +54,9 @@ dotnet build -c Release
 
 内层控制窗口和桌面层都不再渲染壁纸：
 
-- `applyBackground()` 在 native 下直接隐藏 `#pageBg`、`#pageBgMedia`、`#pageBgVideo`、`#pageBgScene`，清空 `bgVideoUrl`，不加载任何页面背景；
+- `applyBackground()` 在 native 下直接隐藏 `#pageBg`、`#pageBgMedia`、`#pageBgVideo`，清空 `bgVideoUrl`，不加载任何页面背景；
 - `normalizeConfig()` 强制 `background.mode='none'`；
-- 设置页没有「背景 / 壁纸库」标签，也不显示 companion 连接状态；
+- 设置页没有「背景 / 壁纸库」标签，也不显示 nativeHost 连接状态；
 - 桌面层透明，直接透出 Windows 自己的壁纸。
 
 ## 数据与日志
@@ -100,7 +100,7 @@ Ohmydesk.Desktop.exe            桌面宿主 + 设置窗口，开机启动
 │  ├─ /health /sysinfo /shortcuts /clipboard
 │  ├─ /api /settings /plugins
 │  ├─ /media /lyrics /arknights
-│  └─ /convert /wallpaper-convert
+│  └─ /convert
 └─ Win32/COM
    ├─ WorkerW / Progman 挂载、WM_NCHITTEST
    ├─ IShellLink / IPersistFile
@@ -113,8 +113,8 @@ Ohmydesk.Desktop.exe            桌面宿主 + 设置窗口，开机启动
 
 ## 已知限制
 
-1. `desktop` 层仍会吞掉整块桌面鼠标；默认用 `wallpaper`（图标之下）或原生宿主的热区方案。
+1. `desktop` 层仍会吞掉整块桌面鼠标；默认用 `bottom`（图标之下）或原生宿主的热区方案。
 2. 换层必须销毁旧窗口重建，`SetParent(NULL)` 再挂回去 WebView2 不出画面。
 3. 无 GPU 的机器上 WPF 回退路径 CPU 偏高；原生宿主开销更低。
-4. 旧 `WallpaperLibrary`、`WallpaperSettings` 仍作为归档代码保留，不参与 UI 和启动流程；后续可物理删除。
+4. 壁纸库已移除，宿主设置保存在配置目录的 `settings.json`。
 5. 托盘图标仍是系统默认图标。

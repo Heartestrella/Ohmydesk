@@ -11,8 +11,7 @@ namespace Ohmydesk.Desktop.Views;
 /// <summary>
 /// 原生桌面宿主：窗口用 CreateWindowEx 直接建，父窗口 / WS_EX_NOREDIRECTIONBITMAP 都在
 /// 创建期决定（NRB 只能在创建期给，WPF/WinForms 的 Form 都没法补）。
-/// 渲染不走 WPF WebView2 控件，而是 CoreWebView2Controller 直接挂在自建 HWND 上，
-/// 和 Wallpaper Engine 的 CEF 宿主是同一层做法。
+/// 渲染不走 WPF WebView2 控件，而是 CoreWebView2Controller 直接挂在自建 HWND 上。
 /// </summary>
 internal sealed class NativeDesktopShell : IDesktopOverlay
 {
@@ -144,7 +143,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
         var (style, exStyle, parent) = placement.Mode switch
         {
-            // 对齐 Wallpaper Engine 的宿主窗口：NOACTIVATE|NOREDIRECTIONBITMAP|LAYERED。
+            // 宿主窗口：NOACTIVATE|NOREDIRECTIONBITMAP|LAYERED。
             // NRB 提供独立交换链，LAYERED 让 DWM 按 alpha 合成 WebView 的透明像素。
             DesktopHost.NativeMode.ProgmanChild => (
                 WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
@@ -249,16 +248,15 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 }
             };
 
-            // 默认加载完整 UI（侧边栏 / 标题栏 / 时间 / 组件网格），和 Wallpaper Engine
-            // 播这个项目时的画面一致；desktop-overlay.css 会把 rail/titlebar 全隐藏，
+            // 默认加载完整 UI（侧边栏 / 标题栏 / 时间 / 组件网格）；desktop-overlay.css 会把 rail/titlebar 全隐藏，
             // 只有明确要"纯组件网格"时才加 desktop=1。
             var widgetsOnly = string.Equals(
                 Environment.GetEnvironmentVariable("OHMYDESK_DESKTOP_WIDGETS")?.Trim(), "1", StringComparison.Ordinal);
 
-            // 壁纸层（ProgmanChild / WorkerWChild）都在图标层之下，点击会先被
+            // 桌面底层（ProgmanChild / WorkerWChild）都在图标层之下，点击会先被
             // DefView 接走；页面必须持续上报交互区域，由热区窗口转发。
-            // WorkerWChild 是 Server 2022 等经典拓扑下唯一能正常合成的壁纸层。
-            var hitTest = _layer == DesktopLayer.Wallpaper &&
+            // WorkerWChild 是 Server 2022 等经典拓扑下唯一能正常合成的底层。
+            var hitTest = _layer == DesktopLayer.DesktopBottom &&
                 (_mode == DesktopHost.NativeMode.ProgmanChild ||
                  _mode == DesktopHost.NativeMode.WorkerWChild);
             // 真注入（Progman 子窗口）时背景交给真正的 Windows 壁纸，

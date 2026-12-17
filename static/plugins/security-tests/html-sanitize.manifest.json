@@ -9,8 +9,7 @@
   "entry": "./plugins/security-tests/html-sanitize.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

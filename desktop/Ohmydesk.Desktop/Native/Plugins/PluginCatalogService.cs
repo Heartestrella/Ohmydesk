@@ -55,7 +55,7 @@ public sealed class PluginCatalogService
         if (!File.Exists(path))
         {
             catalog.Ok = false;
-            catalog.Error = "没有找到 static/plugins/plugins.json；请确认壁纸工程完整";
+            catalog.Error = "没有找到 static/plugins/plugins.json；请确认应用静态资源完整";
             return catalog;
         }
 
@@ -135,7 +135,7 @@ public sealed class PluginCatalogService
         if (!entry.Installable)
         {
             if (source != "bundled")
-                entry.Note = "外部仓库插件请到壁纸页安装；companion 只负责内置插件";
+                entry.Note = "外部仓库插件请到插件页安装；nativeHost 只负责内置插件";
             else if (entry.Entry!.Length == 0 || entry.ManifestUrl!.Length == 0)
                 entry.Note = "插件注册表缺少 entry / manifest 地址";
             else if (entry.Version!.Length == 0)

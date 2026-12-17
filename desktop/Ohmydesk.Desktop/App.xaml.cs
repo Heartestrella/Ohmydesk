@@ -253,7 +253,7 @@ public partial class App : System.Windows.Application
         var shell = Environment.GetEnvironmentVariable("OHMYDESK_DESKTOP_SHELL")?.Trim().ToLowerInvariant();
         var build = Environment.OSVersion.Version.Build;
 
-        // 默认走原生宿主：自建 HWND + CoreWebView2Controller，和 Wallpaper Engine 同一层做法。
+        // 默认走原生宿主：自建 HWND + CoreWebView2Controller。
         // Floating 层（独立悬浮窗）和显式 OHMYDESK_DESKTOP_SHELL=wpf 时回退到 WPF 覆盖层。
         var useNative = _desiredLayer != DesktopLayer.Floating && shell != "wpf";
 

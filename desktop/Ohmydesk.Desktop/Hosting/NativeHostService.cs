@@ -41,13 +41,12 @@ public sealed class NativeHostService : IDisposable
 
     private readonly ShortcutService _shortcuts = new();
     private readonly MediaStatusService _media = new();
-    private WallpaperLibrary _wallpapers = new();
     private ConvertService _convert = new();
     private ArknightsService _arknights = new();
     private PluginRegistry? _plugins;
     private PluginCatalogService? _catalog;
     private PluginSidecarService? _sidecar;
-    private WallpaperSettingsService? _settings;
+    private OhmydeskSettingsService? _settings;
     private OhmydeskConfigStore? _configStore;
     private MediaSourcePolicy _mediaPolicy = MediaSourcePolicy.Default;
     private PausePolicy _autoPause = PausePolicy.Default;
@@ -91,7 +90,7 @@ public sealed class NativeHostService : IDisposable
         _plugins ??= new PluginRegistry(Path.Combine(dataDir, "plugins.json"));
         _catalog ??= new PluginCatalogService(staticRoot);
         _sidecar ??= new PluginSidecarService(staticRoot, DesktopLog.Write);
-        _settings ??= new WallpaperSettingsService(dataDir);
+        _settings ??= new OhmydeskSettingsService(dataDir);
         _configStore ??= new OhmydeskConfigStore();
         var initialConfig = _configStore.Load();
         _mediaPolicy = MediaSourcePolicy.FromConfig(initialConfig);
@@ -166,7 +165,7 @@ public sealed class NativeHostService : IDisposable
 
         app.MapGet("/health", () => Results.Json(HealthPayload(), Json));
 
-        // 调试用：看/切桌面注入层级。壁纸层=图标下，桌面层=图标上可点击，悬浮窗=旧的置顶覆盖。
+        // 调试用：看/切桌面注入层级。底层=图标下，桌面层=图标上可点击，悬浮窗=旧的置顶覆盖。
         app.MapGet("/desktop/status", () =>
         {
             var layer = ReadDesktopLayer?.Invoke() ?? DesktopLayer.Floating;
@@ -182,14 +181,14 @@ public sealed class NativeHostService : IDisposable
             var raw = request?.Layer?.Trim().ToLowerInvariant() ?? "";
             var layer = raw switch
             {
-                "wallpaper" => DesktopLayer.Wallpaper,
+                "bottom" => DesktopLayer.DesktopBottom,
                 "desktop" => DesktopLayer.Desktop,
                 "floating" => DesktopLayer.Floating,
                 _ => (DesktopLayer?)null
             };
 
             if (layer is null)
-                return Results.Json(new { error = "layer 只能是 wallpaper / desktop / floating" }, Json, statusCode: 400);
+                return Results.Json(new { error = "layer 只能是 bottom / desktop / floating" }, Json, statusCode: 400);
 
             try
             {
@@ -202,7 +201,7 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        // 壁纸层的 DWM 表面偶发失效（窗口还在、画面没了），重建窗口是唯一可靠的恢复手段。
+        // 桌面底层的 DWM 表面偶发失效（窗口还在、画面没了），重建窗口是唯一可靠的恢复手段。
         app.MapPost("/desktop/reload", () =>
         {
             if (RequestOverlayReload is null)
@@ -257,7 +256,6 @@ public sealed class NativeHostService : IDisposable
         MapConfigEndpoints(app);
         MapPluginEndpoints(app);
         MapSettingsEndpoints(app);
-        MapWallpaperEndpoints(app);
         MapArknightsEndpoints(app);
         MapLyricsEndpoints(app);
         MapConvertEndpoints(app);
@@ -351,7 +349,7 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        // WebView2 没有“关闭 companion 小窗”这个概念，这里保留兼容空实现。
+        // WebView2 没有“关闭 nativeHost 小窗”这个概念，这里保留兼容空实现。
         app.MapPost("/ui", () => Results.Json(new { ok = true }, Json));
 
         app.MapGet("/api", async (HttpContext context) =>
@@ -389,8 +387,6 @@ public sealed class NativeHostService : IDisposable
                     using var document = JsonDocument.Parse(json);
                     return ApiOk(op, document.RootElement.Clone());
                 }
-                case "wallpapers":
-                    return ApiOk(op, BuildWallpaperSnapshot(context.Request.Query["refresh"].ToString() == "1"));
                 default:
                     return ApiError(op, "unsupported op", StatusCodes.Status400BadRequest);
             }
@@ -499,7 +495,7 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        // 页面把本地壁纸/封面文件绝对路径交给这里代理，避免 WebView2 直接读 file://。
+        // 页面把本地媒体/封面文件绝对路径交给这里代理，避免 WebView2 直接读 file://。
         string[] allowedExt = { ".webm", ".ogv", ".ogg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".svg" };
         var contentTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -796,7 +792,7 @@ public sealed class NativeHostService : IDisposable
                 foreach (var (key, value) in body)
                     currentNode[key] = value?.DeepClone();
 
-                var merged = currentNode.Deserialize<WallpaperSettings>(Json) ?? current;
+                var merged = currentNode.Deserialize<OhmydeskSettings>(Json) ?? current;
                 var saved = _settings.Save(merged);
                 return Results.Json(new { ok = true, settings = saved, applied = true, message = "已保存" }, Json);
             }
@@ -826,20 +822,6 @@ public sealed class NativeHostService : IDisposable
         });
     }
 
-    private WallpaperSnapshot BuildWallpaperSnapshot(bool refresh)
-    {
-        var snapshot = _wallpapers.Get(refresh);
-        foreach (var item in snapshot.Items)
-        {
-            if (item.PreviewPath.Length > 0)
-                item.CoverUrl = $"{BaseUrl}wallpaper-cover?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(item.Id)}";
-            if (item.MediaPath.Length > 0)
-                item.MediaUrl = $"{BaseUrl}wallpaper-media?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(item.Id)}";
-        }
-
-        return snapshot;
-    }
-
     private MediaStatusInfo BuildMediaStatus()
     {
         var status = _mediaPolicy.Apply(_media.Snapshot());
@@ -856,121 +838,6 @@ public sealed class NativeHostService : IDisposable
         }
 
         return status;
-    }
-
-    private void MapWallpaperEndpoints(WebApplication app)
-    {
-        app.MapGet("/wallpapers", (HttpContext context) =>
-        {
-            var refresh = context.Request.Query["refresh"].ToString() == "1";
-            return Results.Json(BuildWallpaperSnapshot(refresh), Json);
-        });
-
-        IResult ServeAsset(HttpContext context, bool media)
-        {
-            var item = _wallpapers.Find(context.Request.Query["id"].ToString());
-            if (item is null) return Results.NotFound();
-
-            var path = media ? item.MediaPath : item.PreviewPath;
-            if (path.Length == 0 || !File.Exists(path)) return Results.NotFound();
-            if (!media && !IsWithin(item.ProjectDir, path)) return Results.NotFound();
-
-            var ext = Path.GetExtension(path).ToLowerInvariant();
-            var contentType = ext switch
-            {
-                ".webm" => "video/webm",
-                ".ogv" or ".ogg" => "video/ogg",
-                ".mp4" or ".m4v" => "video/mp4",
-                ".png" => "image/png",
-                ".jpg" or ".jpeg" => "image/jpeg",
-                ".gif" => "image/gif",
-                ".webp" => "image/webp",
-                ".avif" => "image/avif",
-                ".bmp" => "image/bmp",
-                _ => "application/octet-stream"
-            };
-
-            context.Response.Headers.CacheControl = "private, max-age=600";
-            return Results.File(path, contentType, enableRangeProcessing: true);
-        }
-
-        app.MapGet("/wallpaper-cover", (HttpContext context) => ServeAsset(context, false));
-        app.MapGet("/wallpaper-media", (HttpContext context) => ServeAsset(context, true));
-
-        // Scene 壁纸没法嵌进 Web 页，只能交给已安装的 Wallpaper Engine 打开。
-        app.MapPost("/wallpaper-open", (HttpContext context) =>
-        {
-            var id = context.Request.Query["id"].ToString().Trim();
-            var item = _wallpapers.Find(id);
-            if (item is null)
-                return Results.Json(new { error = "壁纸不存在或列表已刷新" }, Json, statusCode: 404);
-            if (!string.Equals(item.Type, "scene", StringComparison.OrdinalIgnoreCase))
-                return Results.Json(new { error = "只有 Scene 壁纸需要交给 Wallpaper Engine 打开" }, Json, statusCode: 400);
-
-            var project = Path.Combine(item.ProjectDir, "project.json");
-            if (!File.Exists(project))
-                return Results.Json(new { error = "Scene 项目的 project.json 不存在" }, Json, statusCode: 404);
-
-            var exe = FindWallpaperEngineExe(item.ProjectDir);
-            if (exe is null)
-                return Results.Json(new { error = "没有找到 wallpaper64.exe，请确认 Wallpaper Engine 已安装" }, Json, statusCode: 404);
-
-            try
-            {
-                var psi = new System.Diagnostics.ProcessStartInfo(exe)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                foreach (var arg in new[] { "-control", "openWallpaper", "-file", project }) psi.ArgumentList.Add(arg);
-                System.Diagnostics.Process.Start(psi);
-                return Results.Json(new { ok = true, id, engine = exe }, Json);
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { error = "启动 Wallpaper Engine 失败：" + ex.Message }, Json, statusCode: 500);
-            }
-        });
-    }
-
-    private static bool IsWithin(string baseDir, string target)
-    {
-        var rel = Path.GetRelativePath(baseDir, target);
-        return rel != ".." && !rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-    }
-
-    private static string? FindWallpaperEngineExe(string projectDir)
-    {
-        string[] names = { "wallpaper64.exe", "wallpaper32.exe" };
-
-        static string? Check(string dir, string[] names)
-        {
-            foreach (var name in names)
-            {
-                var path = Path.Combine(dir, name);
-                if (File.Exists(path)) return path;
-            }
-            return null;
-        }
-
-        var current = Path.GetFullPath(projectDir);
-        while (true)
-        {
-            var exe = Check(current, names);
-            if (exe != null) return exe;
-
-            if (string.Equals(Path.GetFileName(current), "steamapps", StringComparison.OrdinalIgnoreCase))
-            {
-                exe = Check(Path.Combine(current, "common", "wallpaper_engine"), names);
-                if (exe != null) return exe;
-            }
-
-            var parent = Path.GetDirectoryName(current);
-            if (parent is null || parent == current) break;
-            current = parent;
-        }
-
-        return null;
     }
 
     private object HealthPayload() => new
@@ -995,7 +862,7 @@ public sealed class NativeHostService : IDisposable
 
     private void MapArknightsEndpoints(WebApplication app)
     {
-        // 插件专用代理：长期票换短票 + 签名查询 + 签到。语义对齐 Go companion 的 /arknights。
+        // 插件专用代理：长期票换短票 + 签名查询 + 签到。语义对齐 Go nativeHost 的 /arknights。
         app.MapMethods("/arknights", new[] { "GET", "POST" }, async (HttpContext context) =>
         {
             string credential;
@@ -1083,7 +950,7 @@ public sealed class NativeHostService : IDisposable
 
     private void MapConvertEndpoints(WebApplication app)
     {
-        // 浏览器上传 → ffmpeg 任务，语义对齐 companion 的 /convert 系列。
+        // 浏览器上传 → ffmpeg 任务，语义对齐 nativeHost 的 /convert 系列。
         app.MapPost("/convert", async (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -1141,45 +1008,7 @@ public sealed class NativeHostService : IDisposable
             };
             return Results.File(output, contentType, name, enableRangeProcessing: true);
         });
-
-        // 壁纸库自动转码：把视频源转成 ohmydesk_output.webm，供 /wallpaper-media 播放。
-        app.MapPost("/wallpaper-convert", (HttpContext context) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            var id = context.Request.Query["id"].ToString();
-            var item = _wallpapers.Find(id);
-            if (item is null) return Results.Json(new { error = "壁纸不存在" }, Json, statusCode: 404);
-
-            var output = Path.Combine(item.ProjectDir, "ohmydesk_output.webm");
-            if (item.Converted && File.Exists(output))
-                return Results.Json(new { id = "", state = "done", mediaUrl = WallpaperMediaUrl(item.Id) }, Json);
-
-            var source = item.MediaPath.Length > 0 ? item.MediaPath : item.SourcePath;
-            if (source.Length == 0 || !File.Exists(source))
-                return Results.Json(new { error = "这个壁纸没有可转码的视频源" }, Json, statusCode: 400);
-
-            var job = _convert.CreateWallpaperJob(id, Path.GetFileName(source), output);
-            _ = Task.Run(() => _convert.RunAsync(job, source, 32, false));
-            return Results.Json(new { id = job.Id, state = "running", job = "/wallpaper-convert/status?id=" + job.Id }, Json, statusCode: 202);
-        });
-
-        app.MapGet("/wallpaper-convert/status", (HttpContext context) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            var job = _convert.Get(context.Request.Query["id"].ToString());
-            if (job is null) return Results.Json(new { error = "转换任务不存在或已过期" }, Json, statusCode: 404);
-            var snapshot = job.Snapshot();
-            if (snapshot["state"] as string == "done" && job.WallpaperId is { Length: > 0 } wallpaperId)
-            {
-                BuildWallpaperSnapshot(true); // 刷新缓存，让 /wallpaper-media 立刻能拿到新文件
-                snapshot["mediaUrl"] = WallpaperMediaUrl(wallpaperId);
-            }
-            return Results.Json(snapshot, Json);
-        });
     }
-
-    private string WallpaperMediaUrl(string id) =>
-        $"{BaseUrl}wallpaper-media?token={Uri.EscapeDataString(Token)}&id={Uri.EscapeDataString(id)}";
 
     private static bool IsProtectedPath(PathString path)
     {
@@ -1191,7 +1020,6 @@ public sealed class NativeHostService : IDisposable
                path.StartsWithSegments("/plugins") ||
                path.StartsWithSegments("/settings") ||
                path.StartsWithSegments("/config") ||
-               path.StartsWithSegments("/wallpaper") ||
                path.StartsWithSegments("/arknights") ||
                path.StartsWithSegments("/lyrics") ||
                path.StartsWithSegments("/convert") ||

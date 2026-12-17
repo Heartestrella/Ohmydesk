@@ -49,14 +49,14 @@ const PERMISSIONS = {
     cors: ['https://www.alphavantage.co', 'https://api.twelvedata.com', 'https://api.frankfurter.dev'],
     apis: ['http'],
   },
-  lyrics: { cors: ['https://lrclib.net'], apis: ['http', 'storage'], companion: ['lyrics'] },
-  converter: { companion: ['convert'] },
-  shortcuts: { companion: ['shortcuts', 'launch'] },
-  arknights: { cors: ['https://zonai.skland.com'], apis: ['http'], companion: ['arknights'] },
+  lyrics: { cors: ['https://lrclib.net'], apis: ['http', 'storage'], nativeHost: ['lyrics'] },
+  converter: { nativeHost: ['convert'] },
+  shortcuts: { nativeHost: ['shortcuts', 'launch'] },
+  arknights: { cors: ['https://zonai.skland.com'], apis: ['http'], nativeHost: ['arknights'] },
 };
 
 const RISKY_APIS = new Set(['openExternal', 'clipboard', 'notify']);
-const RISKY_COMPANION = new Set([
+const RISKY_NATIVE_HOST = new Set([
   'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http',
 ]);
 
@@ -65,9 +65,9 @@ function anyWildcard(list) {
 }
 
 function riskOf(manifest) {
-  if (['cors', 'apis', 'companion', 'weapi'].some((key) => anyWildcard(manifest[key]))) return 'high';
+  if (['cors', 'apis', 'nativeHost'].some((key) => anyWildcard(manifest[key]))) return 'high';
   if (manifest.apis.some((x) => RISKY_APIS.has(x))) return 'medium';
-  if (manifest.companion.some((x) => RISKY_COMPANION.has(x))) return 'medium';
+  if (manifest.nativeHost.some((x) => RISKY_NATIVE_HOST.has(x))) return 'medium';
   return 'low';
 }
 
@@ -154,14 +154,13 @@ for (const file of files) {
     id,
     name: entry.name || plugin.name || id,
     version: String(entry.version || '1.0.0'),
-    author: entry.author || 'wallpaper_ohmydesk',
+    author: entry.author || 'Ohmydesk',
     description: entry.description || '',
     tags: normalizeStringList(entry.tags),
     entry: `./plugins/${file}`,
     cors: normalizeStringList(perms.cors),
     apis: normalizeStringList(perms.apis),
-    companion: normalizeStringList(perms.companion),
-    weapi: normalizeStringList(perms.weapi),
+    nativeHost: normalizeStringList(perms.nativeHost),
     settings: Array.isArray(plugin.settings) ? plugin.settings : [],
     settingsHtml: typeof plugin.settingsHtml === 'string' ? plugin.settingsHtml : '',
   };
@@ -179,8 +178,7 @@ for (const file of files) {
   entry.permissions = {
     cors: manifest.cors,
     apis: manifest.apis,
-    companion: manifest.companion,
-    weapi: manifest.weapi,
+    nativeHost: manifest.nativeHost,
     risk: manifest.risk,
   };
   generated += 1;

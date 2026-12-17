@@ -4,10 +4,9 @@ using System.Text.Json;
 namespace Ohmydesk.Desktop.Native;
 
 /// <summary>
-/// 壁纸属性（与 Wallpaper Engine project.json 的 general.properties 同名）。
-/// 桌面版不需要把这些写回 WE，只是持久化一份给页面/设置面板用。
+/// 宿主外观设置（主题、组件、背景、歌词等），持久化一份给页面/设置面板用。
 /// </summary>
-public sealed class WallpaperSettings
+public sealed class OhmydeskSettings
 {
     public string Theme { get; set; } = "dark";
     public bool Showclock { get; set; } = true;
@@ -30,17 +29,17 @@ public sealed class WallpaperSettings
     public string? UpdatedAt { get; set; }
 }
 
-public sealed class WallpaperSettingsService
+public sealed class OhmydeskSettingsService
 {
     private readonly object _gate = new();
     private readonly string _path;
 
-    public WallpaperSettingsService(string dir)
+    public OhmydeskSettingsService(string dir)
     {
-        _path = Path.Combine(dir, "wallpaper-settings.json");
+        _path = Path.Combine(dir, "settings.json");
     }
 
-    public WallpaperSettings Read()
+    public OhmydeskSettings Read()
     {
         lock (_gate)
         {
@@ -48,21 +47,21 @@ public sealed class WallpaperSettingsService
             {
                 if (File.Exists(_path))
                 {
-                    var settings = JsonSerializer.Deserialize<WallpaperSettings>(
+                    var settings = JsonSerializer.Deserialize<OhmydeskSettings>(
                         File.ReadAllText(_path), Plugins.Json.Options);
                     if (settings is not null) return Normalize(settings);
                 }
             }
             catch (Exception ex)
             {
-                DesktopLog.Write($"读取壁纸设置失败: {ex.Message}");
+                DesktopLog.Write($"读取宿主设置失败: {ex.Message}");
             }
 
-            return new WallpaperSettings();
+            return new OhmydeskSettings();
         }
     }
 
-    public WallpaperSettings Save(WallpaperSettings settings)
+    public OhmydeskSettings Save(OhmydeskSettings settings)
     {
         lock (_gate)
         {
@@ -75,14 +74,14 @@ public sealed class WallpaperSettingsService
             }
             catch (Exception ex)
             {
-                DesktopLog.Write($"写入壁纸设置失败: {ex.Message}");
+                DesktopLog.Write($"写入宿主设置失败: {ex.Message}");
                 throw;
             }
             return normalized;
         }
     }
 
-    private static WallpaperSettings Normalize(WallpaperSettings s)
+    private static OhmydeskSettings Normalize(OhmydeskSettings s)
     {
         var theme = (s.Theme ?? "").Trim().ToLowerInvariant();
         s.Theme = theme is "light" or "dark" or "auto" ? theme : "dark";
@@ -109,7 +108,7 @@ public sealed class WallpaperSettingsService
         var raw = (value ?? "").Trim();
         if (raw.Length == 0) return "0.96 0.96 0.96";
 
-        // 允许 "#RRGGBB" 或 "r g b"（0..1），统一存成 WE 的 "r g b"。
+        // 允许 "#RRGGBB" 或 "r g b"（0..1），统一存成 "r g b" 格式。
         if (raw.StartsWith('#'))
         {
             var hex = raw[1..];

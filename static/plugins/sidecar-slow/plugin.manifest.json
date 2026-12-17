@@ -9,8 +9,7 @@
   "entry": "./plugins/sidecar-slow/plugin.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "sidecar": { "entry": "sidecar/main.py", "timeoutMs": 1000 },
   "risk": "high"
 }

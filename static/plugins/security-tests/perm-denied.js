@@ -10,8 +10,7 @@ export const manifest = {
   entry: './plugins/security-tests/perm-denied.js',
   cors: [],
   apis: [],
-  companion: [],
-  weapi: [],
+  nativeHost: [],
   settings: [],
   settingsHtml: '',
   risk: 'low',
@@ -59,8 +58,7 @@ export default {
     rows.push(await expectDenied('clipboard.readText', '插件未在 manifest 声明 API：clipboard', () => ctx.clipboard.readText()));
     rows.push(await expectDenied('ui.notify', '插件未在 manifest 声明 API：notify', () => ctx.ui.notify('should not show')));
     rows.push(await expectDenied('ui.openExternal', '插件未在 manifest 声明 API：openExternal', () => ctx.ui.openExternal('https://example.com/')));
-    rows.push(await expectDenied('companion.get(sysinfo)', '插件未在 manifest 声明 companion：sysinfo', () => ctx.companion.get('sysinfo')));
-    rows.push(await expectDenied('we.get(host)', '插件未在 manifest 声明旧版桌面接口：host', () => ctx.we.get('host')));
+    rows.push(await expectDenied('nativeHost.get(sysinfo)', '插件未在 manifest 声明 Native Host：sysinfo', () => ctx.nativeHost.get('sysinfo')));
     rows.push(await expectDenied('api.call(http.fetch)', '插件未在 manifest 声明 API：http', () => ctx.api.call('http.fetch', { url: 'https://example.invalid/' })));
     rows.push(await expectDenied('api.call(storage.get)', '插件未在 manifest 声明 API：storage', () => ctx.api.call('storage.get', { key: 'x' })));
     rows.push(await expectDenied('api.call(unknown)', '未知插件 API：does.not.exist', () => ctx.api.call('does.not.exist')));

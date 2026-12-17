@@ -11,7 +11,7 @@ Blocking issues:
   `ctx.fetchJson` / `ctx.fetchText` and be listed in `manifest.cors`.
 - Direct DOM access (`document`, `window`, `innerHTML`), `localStorage`, cookies, or
   any attempt to escape the Worker.
-- Undeclared permissions: any change to `cors`, `apis`, `companion`, `sidecar`, or
+- Undeclared permissions: any change to `cors`, `apis`, `nativeHost`, `sidecar`, or
   `allowLocalNetwork` must be justified by a visible feature and called out in the
   install confirmation risk summary.
 - Python sidecar changes must keep `sidecar.entry` inside the repository as a relative

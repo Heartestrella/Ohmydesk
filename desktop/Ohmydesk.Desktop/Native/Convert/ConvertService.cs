@@ -9,13 +9,12 @@ using Ohmydesk.Desktop.Native;
 
 namespace Ohmydesk.Desktop.Native.Transcode;
 
-/// <summary>目标格式表，与 main 分支 companion 的 convert.go 保持一致。</summary>
+/// <summary>目标格式表，与 main 分支 nativeHost 的 convert.go 保持一致。</summary>
 public sealed record TargetFormat(string Ext, string Label, string Kind, string? VideoCodec, string? AudioCodec);
 
 public sealed class ConvertJob
 {
     public string Id { get; init; } = "";
-    public string? WallpaperId { get; init; }
     public string State { get; set; } = "running";
     public string Stage { get; set; } = "准备转换";
     public double Progress { get; set; }
@@ -86,7 +85,7 @@ public sealed class ConvertJob
 }
 
 /// <summary>
-/// 浏览器上传 → ffmpeg 转码的任务队列，语义对齐 companion 的 convert_api.go。
+/// 浏览器上传 → ffmpeg 转码的任务队列，语义对齐 nativeHost 的 convert_api.go。
 /// 浏览器只拿到 job id，不接触本机路径；任务两小时后回收。
 /// </summary>
 public sealed class ConvertService
@@ -122,14 +121,14 @@ public sealed class ConvertService
     private static string? _ffmpeg;
 
     private readonly ConcurrentDictionary<string, ConvertJob> _jobs = new();
-    private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "Wallpaper-ohmydesk-convert");
+    private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), "Ohmydesk-convert");
 
     public string TempRoot => _tempRoot;
 
     public ConvertJob? Get(string? id) =>
         !string.IsNullOrWhiteSpace(id) && _jobs.TryGetValue(id!, out var job) ? job : null;
 
-    public ConvertJob CreateUpload(string inputName, string format, string? wallpaperId = null)
+    public ConvertJob CreateUpload(string inputName, string format)
     {
         Cleanup();
         var id = Guid.NewGuid().ToString("N")[..16];
@@ -139,28 +138,11 @@ public sealed class ConvertService
         var job = new ConvertJob
         {
             Id = id,
-            WallpaperId = wallpaperId,
             InputName = Path.GetFileName(inputName),
             Format = target.Ext,
             Output = Path.Combine(dir, "output." + target.Ext),
         };
         _jobs[id] = job;
-        return job;
-    }
-
-    /// <summary>壁纸库自动转码：输出固定写到项目目录下的 ohmydesk_output.webm。</summary>
-    public ConvertJob CreateWallpaperJob(string id, string inputName, string outputPath)
-    {
-        Cleanup();
-        var job = new ConvertJob
-        {
-            Id = id,
-            WallpaperId = id,
-            InputName = Path.GetFileName(inputName),
-            Format = "webm",
-            Output = outputPath,
-        };
-        _jobs[job.Id] = job;
         return job;
     }
 

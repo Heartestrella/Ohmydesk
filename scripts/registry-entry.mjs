@@ -74,7 +74,7 @@ if (manifest) {
     console.error(`registry:entry: manifest 缺少字段：${problems.join(', ')}`);
   }
   if (manifest.weapi?.length) {
-    console.error('registry:entry: 当前桌面分支已移除 Wallpaper Engine WE API 能力，发布前请从 manifest 删除 weapi。');
+    console.error('registry:entry: manifest.weapi 已移除，发布前请删除该字段并改用 nativeHost。');
   }
 }
 

@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Routing;
 namespace Ohmydesk.Desktop.Hosting;
 
 /// <summary>
-/// 移植自 Go companion 的 <c>http_proxy.go</c>：插件基座的通用 HTTP 代理。
+/// 移植自 Go nativeHost 的 <c>http_proxy.go</c>：插件基座的通用 HTTP 代理。
 /// 浏览器直接 fetch 会被 CORS 和 Cookie 拦住，插件把请求丢给本机进程代发，
 /// 只允许 http/https、默认拒绝内网地址、不跟随重定向（避免绕过 origin 白名单）。
 /// </summary>

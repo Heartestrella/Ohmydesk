@@ -4,7 +4,7 @@ export const manifest = {
   "id": "converter",
   "name": "格式转换",
   "version": "1.1.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "标准 upload 插件：拖入视频 / 音频 / 图片，本机 ffmpeg 转 MP4 / WebM / MP3 / GIF 等 15 种格式，带进度与下载",
   "tags": [
     "工具与效率",
@@ -13,10 +13,9 @@ export const manifest = {
   "entry": "./plugins/converter.js",
   "cors": [],
   "apis": [],
-  "companion": [
+  "nativeHost": [
     "convert"
   ],
-  "weapi": [],
   "settings": [
     {
       "key": "format",
@@ -164,7 +163,7 @@ export default {
     return {
       view: 'upload',
       upload: {
-        companion: 'convert',
+        nativeHost: 'convert',
         submitPath: '/convert',
         statusPath: '/convert/status',
         filePath: '/convert/file',

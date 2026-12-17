@@ -10,8 +10,7 @@ export const manifest = {
   entry: './plugins/security-tests/cors-boundary.js',
   cors: ['http://127.0.0.1:17891'],
   apis: ['http'],
-  companion: [],
-  weapi: [],
+  nativeHost: [],
   settings: [],
   settingsHtml: '',
   allowLocalNetwork: true,
@@ -76,7 +75,7 @@ export default {
     rows.push(await expectDenied('重定向到未声明域', '重定向到未声明域', () => ctx.fetchJson(`${BASE}/redirect`)));
     rows.push(await expectDenied('超大响应', '接口响应超过 5MB', () => ctx.fetchJson(`${BASE}/big`)));
     rows.push(await expectDenied('请求超时', '请求超时', () => ctx.fetchJson(`${BASE}/slow`, { timeout: 1000 })));
-    rows.push(await expectDenied('Cookie 需要 companion', '插件未在 manifest 声明 companion：http', () => ctx.fetchJson(`${BASE}/ok`, { cookie: 'a=1' })));
+    rows.push(await expectDenied('Cookie 需要 nativeHost', '插件未在 manifest 声明 Native Host：http', () => ctx.fetchJson(`${BASE}/ok`, { cookie: 'a=1' })));
     rows.push(await expectDenied('PUT 方法', '插件 HTTP 只允许 GET / POST', () => ctx.fetchJson(`${BASE}/ok`, { method: 'PUT' })));
 
     try {

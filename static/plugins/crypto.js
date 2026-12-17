@@ -14,7 +14,7 @@ export const manifest = {
   "id": "crypto",
   "name": "加密货币",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "BTC / ETH / SOL / LINK 价格、24h 涨跌和市值 Coinlore 免密钥",
   "tags": [
     "数据与行情",
@@ -27,8 +27,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "ids",

@@ -374,7 +374,7 @@ function monthResult({ options, events, state, today, hm, weekStart, hideDone })
 
   const order = weekStart === 'sun' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
   const head = order
-    .map((index) => `<span class="sc-w${index === 0 || index === 6 ? ' is-we' : ''}">${WEEK_CN[index]}</span>`)
+    .map((index) => `<span class="sc-w${index === 0 || index === 6 ? ' is-weekend' : ''}">${WEEK_CN[index]}</span>`)
     .join('');
   const todayCount = (byDay.get(today) || []).filter((occ) => !occ.done).length;
   const sub = isCurrent
@@ -487,7 +487,7 @@ export const manifest = {
   "id": "schedule",
   "name": "日程表",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "列表与月历双视图，支持每天 / 每周 / 每月重复，完成与顺延状态写入插件存储。",
   "tags": [
     "时间与日历",
@@ -498,8 +498,7 @@ export const manifest = {
   "apis": [
     "storage"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "events",

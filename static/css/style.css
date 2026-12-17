@@ -1,5 +1,5 @@
 /* =========================================================
-   wallpaper_ohmydesk · ZCode 设计系统主题
+   Ohmydesk · ZCode 设计系统主题
    Token 取自 zai-org/ZCode `packages/ui/src/styles.css`
    （.theme-zai-dark / .theme-zai-light），规则依据 DESIGN.md。
    所有颜色/圆角走变量，可在「设置 → 外观 → 自定义 CSS」覆盖。
@@ -191,17 +191,6 @@ a { color: inherit; text-decoration: none; }
 *::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 8px; border: 3px solid var(--color-background); }
 *::-webkit-scrollbar-thumb:hover { background: var(--color-border-hover); }
 *::-webkit-scrollbar-track { background: transparent; }
-
-/* WE 内自绘滚动条出现时，仅把对应滚动容器的原生拇指变透明；
-   保留原生滚动条槽位，避免内容宽度跳动，也不影响 textarea 等原生滚动区。 */
-html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden {
-  scrollbar-color: transparent transparent;
-}
-html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit-scrollbar-thumb,
-html.we-wallpaper:not(.we-browser-preview) .scroll-assist-native-hidden::-webkit-scrollbar-thumb:hover {
-  background: transparent;
-  border-color: transparent;
-}
 
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
@@ -1811,7 +1800,6 @@ button.plugin-list-item {
 .gh-confirm.gh-confirm-has-lead .modal-card { width: min(520px, 100%); }
 .gh-confirm.gh-confirm-wide .modal-card { width: min(680px, 100%); }
 .gh-confirm-extra[hidden] { display: none; }
-html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
 
 /* 插件 / manifest 描述：给简介一个第一眼能看到的层级 */
 .plugin-desc-card {
@@ -2684,8 +2672,6 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   opacity: 0;
   pointer-events: none;
 }
-/* 壁纸页会给原生控件套一层代理按钮；图标卡片不需要，避免多出一个圆点开关 */
-.shortcut-picker-tile .wp-safe-check { display: none !important; }
 .shortcut-picker-order {
   position: absolute;
   top: 6px;
@@ -3641,23 +3627,6 @@ body.editing .player-dock { left: 380px; }
 }
 .page-bg-video { display: block; }
 .page-bg-video[hidden] { display: none; }
-.page-bg-scene {
-  position: absolute;
-  inset: -2%;
-  width: 104%;
-  height: 104%;
-  display: block;
-  overflow: hidden;
-  opacity: var(--bg-opacity);
-  filter: blur(var(--bg-blur));
-  transform: scale(1.01);
-}
-.page-bg-scene[hidden] { display: none; }
-.page-bg-scene canvas.scene-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
 .page-bg-scrim {
   position: absolute;
   inset: 0;
@@ -4075,118 +4044,13 @@ body.editing .player-dock { left: 224px; }
   background-color: color-mix(in srgb, var(--color-card) var(--ui-card-pct, 100%), transparent);
 }
 
-/* 壁纸库选择器 */
-.modal-card.library-modal { width: min(920px, 100%); }
-.library-picker { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.library-tools { display: flex; align-items: center; gap: 8px; }
-.library-search {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-foreground);
-  font-size: var(--text-ui-sm);
-}
-.library-search:focus { outline: none; border-color: var(--color-border-hover); }
-.library-status { color: var(--color-foreground-subtle); font-size: var(--text-ui-xs); }
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: 10px;
-  max-height: min(58dvh, 520px);
-  overflow-y: auto;
-  padding: 2px;
-}
-.library-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-card);
-  color: var(--color-foreground);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 140ms ease, transform 140ms var(--motion-ease), box-shadow 140ms ease;
-}
-.library-card:hover {
-  border-color: var(--color-border-hover);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
-  transform: translateY(-2px);
-}
-.library-cover {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  background: var(--color-surface);
-  color: var(--color-foreground-subtlest);
-  font-size: 10px;
-}
-/* Scene 无法初始化时的明确错误层，绝不回退到 preview 图 */
-.scene-error {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  min-height: 160px;
-  padding: 24px;
-  background: var(--color-destructive-surface);
-  color: var(--color-destructive);
-  font-size: 14px;
-  line-height: 1.6;
-  text-align: center;
-}
-.library-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.library-cover-scene {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  height: 100%;
-  padding: 10px;
-  text-align: center;
-}
-.library-cover-scene strong { color: var(--color-foreground-subtle); font-size: 11px; font-weight: 600; }
-.library-cover-scene small { color: var(--color-foreground-subtlest); font-size: 9px; }
-.library-cover-scene.is-error { background: var(--color-destructive-surface); }
-.library-cover-scene.is-error strong { color: var(--color-destructive); }
-.library-cover-scene.is-error small { color: var(--color-destructive-surface-foreground); }
-.library-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 9px 9px; }
-.library-info strong { overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.library-info em { color: var(--color-foreground-subtle); font-size: 9px; font-style: normal; }
-[data-motion="off"] .library-card { transition: none; }
-.library-note { line-height: 1.35; }
-.library-note.is-error { color: var(--color-destructive); }
-.library-scene-open {
-  align-self: flex-start;
-  margin-top: 2px;
-  padding: 3px 8px;
-  border: 1px solid var(--color-warning);
-  border-radius: 999px;
-  background: var(--color-warning-surface);
-  color: var(--color-foreground);
-  font-size: 9px;
-  line-height: 1.5;
-  cursor: pointer;
-}
-.library-scene-open:hover { border-color: var(--color-foreground-subtle); }
-
 /* 待机时只保留背景层，单击任意位置恢复 */
 .app,
 .toast-wrap,
-.we-status,
-.we-dock,
-.we-nowplaying,
-.we-audio {
+.ohmydesk-status,
+.ohmydesk-dock,
+.ohmydesk-nowplaying,
+.ohmydesk-audio {
   transition: opacity .7s cubic-bezier(.4, 0, .2, 1);
 }
 body.idle-hidden {
@@ -4199,10 +4063,10 @@ body.idle-hidden .app input,
 body.idle-hidden .app select,
 body.idle-hidden .app a { pointer-events: none !important; }
 body.idle-hidden .toast-wrap,
-body.idle-hidden .we-status,
-body.idle-hidden .we-dock,
-body.idle-hidden .we-nowplaying,
-body.idle-hidden .we-audio {
+body.idle-hidden .ohmydesk-status,
+body.idle-hidden .ohmydesk-dock,
+body.idle-hidden .ohmydesk-nowplaying,
+body.idle-hidden .ohmydesk-audio {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -4326,14 +4190,6 @@ html[data-rail="collapsed"] .rail-collapse {
   html[data-rail="collapsed"] .rail-item .rail-ico { transition: none; }
 }
 
-/* 插件页在壁纸 CEF 里降级：减少合成层和重特效，分页降低一次性 DOM 压力 */
-html.we-wallpaper #pluginCatalog .plugin-card,
-html.we-wallpaper .editor .modal-card,
-html.we-wallpaper .settings-window {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-html.we-wallpaper #pluginCatalog { overscroll-behavior: contain; }
 .plugin-catalog-more {
   display: flex;
   justify-content: center;
@@ -4381,51 +4237,6 @@ html[data-rail="collapsed"] .rail-pages-section {
   transition: gap 260ms cubic-bezier(.2, .85, .2, 1);
 }
 
-/* 0.4.3：设置页在 WE CEF 里进一步降级合成层。旧版曾因 tab 常驻布局 +
-   动画/backdrop 触发 Crashpad_NotConnectedToHandler；这里只保留静态布局。 */
-html.we-wallpaper .settings-window,
-html.we-wallpaper .settings-window * {
-  animation: none !important;
-  transition: none !important;
-}
-html.we-wallpaper .settings-window .tab-pane {
-  will-change: auto;
-  transform: none;
-}
-
-/* 0.4.6：组件编辑弹窗也按设置窗的标准静态化。
-   0.4.3 只处理了 .settings-window，FX 插件设置走的是 .modal，
-   仍会带着 pop 动画/阴影生成合成层，CEF 会直接 Crashpad。 */
-html.we-wallpaper .modal,
-html.we-wallpaper .modal * {
-  animation: none !important;
-  transition: none !important;
-  will-change: auto !important;
-}
-html.we-wallpaper .modal-card,
-html.we-wallpaper .modal-mask {
-  transform: none !important;
-  animation: none !important;
-  transition: none !important;
-  will-change: auto !important;
-  box-shadow: none !important;
-}
-/* 全屏半透明遮罩本身就是一个大合成层；壁纸模式直接让它透明，
-   只用卡片边框区分层级，避免 CEF 在模态层重绘时崩溃。 */
-html.we-wallpaper .modal-mask {
-  background: transparent !important;
-}
-html.we-wallpaper .modal-body {
-  overflow-y: auto !important;
-  overscroll-behavior: contain;
-}
-/* 与 wallpaper.css 保持同一份兜底：单独打开 static 页时也隐藏原生控件。 */
-html.we-wallpaper #editor .wp-native-control,
-html.we-wallpaper .modal:not(.gh-confirm) .wp-native-control,
-html.we-wallpaper #searchForm .wp-native-control {
-  display: none !important;
-}
-
 /* 插件权限 / manifest 风险 */
 .plugin-card-perms {
   display: flex;
@@ -4464,65 +4275,6 @@ html.we-wallpaper #searchForm .wp-native-control {
   line-height: 1.45;
 }
 .plugin-permission-note b { flex: none; padding: 0 4px; border-radius: 4px; font-weight: 600; }
-
-/* Wallpaper Engine 滚轮替代：WE 只转发鼠标移动/左键，不转发 wheel。
-   旧版边缘自动滚动和上下按钮暂时停用，改为可拖动的自绘滚动条 thumb。 */
-.scroll-assist {
-  position: fixed;
-  z-index: 98;
-  width: 18px;
-  height: 160px;
-  pointer-events: auto;
-  user-select: none;
-  touch-action: none;
-  transition: opacity 140ms ease;
-}
-.scroll-assist[hidden] { display: none !important; }
-.scroll-assist-track {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: transparent;
-}
-.scroll-assist-thumb {
-  position: absolute;
-  top: 0;
-  right: 2px;
-  left: auto;
-  width: 4px;
-  min-height: 24px;
-  border-radius: 999px;
-  background: var(--color-foreground);
-  opacity: .38;
-  cursor: grab;
-  transition: width 120ms ease, background 120ms ease, opacity 120ms ease;
-}
-.scroll-assist-thumb:hover,
-.scroll-assist.is-dragging .scroll-assist-thumb {
-  width: 6px;
-  background: var(--color-foreground);
-  opacity: .92;
-  cursor: grabbing;
-}
-.scroll-assist.is-horizontal {
-  width: 160px;
-  height: 18px;
-}
-.scroll-assist.is-horizontal .scroll-assist-thumb {
-  top: auto;
-  bottom: 2px;
-  left: 0;
-  right: auto;
-  width: 48px;
-  height: 4px;
-  min-width: 24px;
-  min-height: 0;
-}
-.scroll-assist.is-horizontal .scroll-assist-thumb:hover,
-.scroll-assist.is-horizontal.is-dragging .scroll-assist-thumb {
-  height: 6px;
-}
-html.we-browser-preview .scroll-assist { display: none !important; }
 
 /* 歌词插件：view: html 的行式歌词卡 */
 .lx-card {
@@ -4586,7 +4338,7 @@ html.we-browser-preview .scroll-assist { display: none !important; }
 /* 月历 */
 .sc-wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: 7px; border-bottom: 1px solid var(--color-border); }
 .sc-w { text-align: center; font-size: 9.5px; letter-spacing: 0.1em; color: var(--color-foreground-subtlest); }
-.sc-w.is-we { opacity: 0.6; }
+.sc-w.is-weekend { opacity: 0.6; }
 
 .sc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-top: 6px; }
 .sc-d {
@@ -4596,7 +4348,7 @@ html.we-browser-preview .scroll-assist { display: none !important; }
 }
 .sc-d:hover { background: var(--color-surface); }
 .sc-n { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; font-size: 12.5px; font-weight: 500; line-height: 1; }
-.sc-d.is-we:not(.is-today) .sc-n { opacity: 0.6; }
+.sc-d.is-weekend:not(.is-today) .sc-n { opacity: 0.6; }
 .sc-d.is-out { opacity: 0.22; }
 .sc-d.is-today .sc-n { background: var(--color-foreground); color: var(--color-card); font-weight: 600; }
 .sc-dm { display: flex; align-items: center; gap: 2.5px; height: 4px; margin-top: 2px; }
@@ -4671,7 +4423,7 @@ html.we-browser-preview .scroll-assist { display: none !important; }
    这是页面层的视觉效果开关，不改变原桌面图标的可点击区域。 */
 html.desktop-glass .rail,
 html.desktop-glass .grid .card,
-html.desktop-glass .we-nowplaying,
+html.desktop-glass .ohmydesk-nowplaying,
 html.desktop-glass .pd-bar {
   background-color: color-mix(in srgb, var(--color-card) 30%, transparent) !important;
   background-image:

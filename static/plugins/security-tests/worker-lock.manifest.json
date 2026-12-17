@@ -9,8 +9,7 @@
   "entry": "./plugins/security-tests/worker-lock.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

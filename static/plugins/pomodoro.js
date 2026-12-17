@@ -7,7 +7,7 @@ export const manifest = {
   "id": "pomodoro",
   "name": "番茄钟",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "专注 / 休息计时 状态写入插件存储 刷新页面可继续",
   "tags": [
     "时间与日历",
@@ -18,8 +18,7 @@ export const manifest = {
   "apis": [
     "storage"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "focus",

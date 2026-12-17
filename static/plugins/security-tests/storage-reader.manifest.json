@@ -9,8 +9,7 @@
   "entry": "./plugins/security-tests/storage-reader.js",
   "cors": [],
   "apis": ["storage"],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

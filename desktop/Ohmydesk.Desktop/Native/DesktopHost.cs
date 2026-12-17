@@ -5,8 +5,8 @@ namespace Ohmydesk.Desktop.Native;
 /// </summary>
 public enum DesktopLayer
 {
-    /// <summary>壁纸层：作为 WorkerW 的子窗口，排在桌面图标之下，等同系统壁纸。</summary>
-    Wallpaper = 0,
+    /// <summary>桌面底层：作为 WorkerW 的子窗口，排在桌面图标之下，等同系统壁纸。</summary>
+    DesktopBottom = 0,
 
     /// <summary>桌面层：作为 Progman/WorkerW 的子窗口，排在桌面图标之上，可点击，但仍被普通窗口遮挡。</summary>
     Desktop = 1,
@@ -37,7 +37,7 @@ internal static class DesktopHost
     private const long WS_CLIPCHILDREN = 0x02000000L;
 
     /// <summary>
-    /// 桌面可用区域（排除任务栏）。壁纸层/热区都只铺到这里，
+    /// 桌面可用区域（排除任务栏）。桌面底层/热区都只铺到这里，
     /// 否则窗口会伸进 Shell_TrayWnd 下面，任务栏点击和歌词卡都会被顶到。
     /// </summary>
     public static System.Drawing.Rectangle GetWorkArea()
@@ -71,9 +71,9 @@ internal static class DesktopHost
         {
             "floating" or "overlay" or "topmost" => DesktopLayer.Floating,
             "desktop" or "progman" or "icons" => DesktopLayer.Desktop,
-            // 默认壁纸层：渲染在图标之下（图标永远压在上面，最像壁纸），
+            // 默认桌面底层：渲染在图标之下（图标永远压在上面，最像壁纸），
             // 交互由 DesktopHotZone 那个透明热区窗口补上。
-            _ => DesktopLayer.Wallpaper
+            _ => DesktopLayer.DesktopBottom
         };
     }
 
@@ -147,31 +147,31 @@ internal static class DesktopHost
             // 上整层不合成（WebView2 的 DComp 表面画不进桌面带），但挂到
             // **壁纸 WorkerW** 下可以正常合成：壁纸 WorkerW 在图标 WorkerW 之下，
             // 所以画面在壁纸之上、图标之下，正好是想要的那一层。
-            var wallpaperHost = FindWallpaperHost(progman);
-            if (wallpaperHost != IntPtr.Zero && wallpaperHost != iconHost)
+            var desktopWorkerHost = FindDesktopViewHost(progman);
+            if (desktopWorkerHost != IntPtr.Zero && desktopWorkerHost != iconHost)
             {
-                return new NativePlacement(NativeMode.WorkerWChild, wallpaperHost, false,
-                    $"workerw-child build={build} iconHost=0x{iconHost.ToInt64():X} wallpaper=0x{wallpaperHost.ToInt64():X}");
+                return new NativePlacement(NativeMode.WorkerWChild, desktopWorkerHost, false,
+                    $"workerw-child build={build} iconHost=0x{iconHost.ToInt64():X} host=0x{desktopWorkerHost.ToInt64():X}");
             }
             // 极端兜底：找不到独立壁纸 WorkerW 时，只能压在图标宿主下面一层。
             return new NativePlacement(NativeMode.BehindIcons, iconHost, false,
                 $"behind-icons build={build} iconHost=0x{iconHost.ToInt64():X}");
         }
 
-        var wallpaper = FindWallpaperHost(progman);
-        if (wallpaper != IntPtr.Zero)
+        var desktopViewHost = FindDesktopViewHost(progman);
+        if (desktopViewHost != IntPtr.Zero)
         {
             // 分层窗口（WS_EX_LAYERED）不绘制子窗口：挂上去只会得到一块永远不显示的区域。
             // 这种版本退回 Progman 直接做父窗口。
-            var ex = Win32.GetWindowLongPtr(wallpaper, Win32.GWL_EXSTYLE).ToInt64();
-            if ((ex & Win32.WS_EX_LAYERED) != 0 || wallpaper == progman)
+            var ex = Win32.GetWindowLongPtr(desktopViewHost, Win32.GWL_EXSTYLE).ToInt64();
+            if ((ex & Win32.WS_EX_LAYERED) != 0 || desktopViewHost == progman)
             {
                 return new NativePlacement(NativeMode.ProgmanChild, progman, build >= 22000,
-                    $"layered-wallpaper-host fallback build={build}");
+                    $"layered-desktop-host fallback build={build}");
             }
         }
 
-        return new NativePlacement(NativeMode.WorkerWChild, wallpaper != IntPtr.Zero ? wallpaper : progman, false,
+        return new NativePlacement(NativeMode.WorkerWChild, desktopViewHost != IntPtr.Zero ? desktopViewHost : progman, false,
             $"workerw-child build={build} defview-under-progman={defViewUnderProgman}");
     }
 
@@ -198,7 +198,7 @@ internal static class DesktopHost
             if (iconHost == IntPtr.Zero) return;
             insertAfter = iconHost;
         }
-        else if (mode == NativeMode.ProgmanChild && layer == DesktopLayer.Wallpaper)
+        else if (mode == NativeMode.ProgmanChild && layer == DesktopLayer.DesktopBottom)
         {
             var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
             insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_TOP;
@@ -208,7 +208,7 @@ internal static class DesktopHost
             var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
             insertAfter = defView != IntPtr.Zero ? defView : Win32.HWND_TOP;
         }
-        else if (layer == DesktopLayer.Wallpaper)
+        else if (layer == DesktopLayer.DesktopBottom)
         {
             insertAfter = Win32.HWND_BOTTOM;
         }
@@ -247,7 +247,7 @@ internal static class DesktopHost
         var height = Math.Max(1, work.Height);
 
         IntPtr insertAfter;
-        if (layer == DesktopLayer.Wallpaper)
+        if (layer == DesktopLayer.DesktopBottom)
         {
             // Progman 布局下必须压在 SHELLDLL_DefView 正下方：放 HWND_BOTTOM 会沉到壁纸 WorkerW 底下。
             var defView = Win32.FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
@@ -281,8 +281,8 @@ internal static class DesktopHost
         }
         else
         {
-            var wallpaper = FindWallpaperHost(progman);
-            parent = wallpaper != IntPtr.Zero ? wallpaper : container;
+            var desktopViewHost = FindDesktopViewHost(progman);
+            parent = desktopViewHost != IntPtr.Zero ? desktopViewHost : container;
         }
 
         // WPF 建出来的是 WS_POPUP 顶层窗口，必须先改成 WS_CHILD，否则 SetParent 之后
@@ -422,7 +422,7 @@ internal static class DesktopHost
         if (current.Width == width && current.Height == height) return;
 
         // 壁纸层压在图标列表下面，桌面层压在图标列表上面（否则收不到鼠标）。
-        var insertAfter = layer == DesktopLayer.Wallpaper ? Win32.HWND_BOTTOM : Win32.HWND_TOP;
+        var insertAfter = layer == DesktopLayer.DesktopBottom ? Win32.HWND_BOTTOM : Win32.HWND_TOP;
         Win32.SetWindowPos(hwnd, insertAfter, work.X, work.Y, width, height,
             Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
     }
@@ -465,7 +465,7 @@ internal static class DesktopHost
     /// 经典 WorkerW 套路：先让 Progman 派生 WorkerW（0x052C），
     /// 再取「排在挂 SHELLDLL_DefView 的窗口之后」的那个 WorkerW —— 它才是真正画壁纸的一层。
     /// </summary>
-    private static IntPtr FindWallpaperHost(IntPtr progman)
+    private static IntPtr FindDesktopViewHost(IntPtr progman)
     {
         SpawnWorkerW(progman);
 

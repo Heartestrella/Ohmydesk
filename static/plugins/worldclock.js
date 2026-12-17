@@ -5,7 +5,7 @@ export const manifest = {
   "id": "worldclock",
   "name": "世界时钟",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "按 IANA 时区显示当地时间 支持自定义时区列表",
   "tags": [
     "时间与日历",
@@ -14,8 +14,7 @@ export const manifest = {
   "entry": "./plugins/worldclock.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "zones",

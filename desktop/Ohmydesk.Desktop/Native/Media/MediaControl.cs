@@ -5,7 +5,7 @@ using Ohmydesk.Desktop.Native;
 namespace Ohmydesk.Desktop.Native.Media;
 
 /// <summary>
-/// 媒体控制。没有 app 时直接打系统媒体键（和 Wallpaper Engine 一样，
+/// 媒体控制。没有 app 时直接打系统媒体键，
 /// 谁持有 SMTC 就控制谁）；钉了某个应用时走 WinRT，只对该会话生效。
 /// </summary>
 public static class MediaControl

@@ -14,7 +14,7 @@ export const manifest = {
   "id": "exchange",
   "name": "汇率",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "USD / CNY / EUR 等主要货币换算 currency-api 免密钥",
   "tags": [
     "数据与行情",
@@ -27,8 +27,7 @@ export const manifest = {
   "apis": [
     "http"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "base",

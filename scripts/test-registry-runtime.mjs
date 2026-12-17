@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * 无头浏览器冒烟：验证 plugins.json 能被应用读取，且 repo 条目被解析成
- * jsDelivr 的 @latest / 固定 tag 地址。不访问外网、不依赖 companion。
+ * jsDelivr 的 @latest / 固定 tag 地址。不访问外网、不依赖 nativeHost。
  *
  * 用法：node scripts/test-registry-runtime.mjs
  */

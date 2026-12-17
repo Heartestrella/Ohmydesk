@@ -7,7 +7,7 @@
 ```text
 Windows 桌面
 ├─ 桌面宿主
-│  ├─ 桌面覆盖层（Wallpaper / Desktop / Floating）
+│  ├─ 桌面覆盖层（DesktopBottom / Desktop / Floating）
 │  │  └─ WebView2 页面（static/）
 │  │     ├─ 页面壳、卡片、布局
 │  │     ├─ 插件 Worker
@@ -71,7 +71,7 @@ ControlPanelWindow
 
 `DesktopLayer` 有三种：
 
-- `Wallpaper`：在桌面图标下方，适合纯展示。
+- `DesktopBottom`：在桌面图标下方，适合纯展示。
 - `Desktop`：在桌面图标上方，卡片可点击，图标命中时让路。
 - `Floating`：独立悬浮窗，置顶显示，适合调试和临时使用。
 

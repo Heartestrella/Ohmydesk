@@ -5,7 +5,7 @@ export const manifest = {
   "id": "storage",
   "name": "浏览器存储",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "navigator.storage.estimate() 的配额占用",
   "tags": [
     "工具与效率",
@@ -16,8 +16,7 @@ export const manifest = {
   "apis": [
     "storage"
   ],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

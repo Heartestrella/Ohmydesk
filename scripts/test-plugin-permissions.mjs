@@ -33,14 +33,14 @@ ok(shortcutsWarnings.some((line) => line.includes('Native Host launch')), 'warni
 
 const wildcardManifest = security.normalizeManifest({
   schema: 1, id: 'wildcard-test', name: '通配测试', version: '1.0.0', entry: 'plugin.js',
-  cors: [], apis: [], companion: ['*'], settings: [],
+  cors: [], apis: [], nativeHost: ['*'], settings: [],
 });
 ok(security.permissionText(wildcardManifest).includes('Native Host：*'), 'permissionText 展示通配 Native Host');
-ok(security.manifestWarnings(wildcardManifest).some((line) => line.includes('companion 声明为 *')), 'warnings 提示通配 companion');
+ok(security.manifestWarnings(wildcardManifest).some((line) => line.includes('Native Host 声明为 *')), 'warnings 提示通配 nativeHost');
 
 const sidecarManifest = security.normalizeManifest({
   schema: 1, id: 'sidecar-test', name: '脚本测试', version: '1.0.0', entry: 'plugin.js',
-  cors: ['https://example.com'], apis: ['http'], companion: ['sysinfo'], allowLocalNetwork: true,
+  cors: ['https://example.com'], apis: ['http'], nativeHost: ['sysinfo'], allowLocalNetwork: true,
   sidecar: { entry: 'sidecar/main.py' }, settings: [],
 });
 const sidecarText = security.permissionText(sidecarManifest);
@@ -50,13 +50,12 @@ ok(sidecarText.includes('外部脚本：sidecar/main.py'), 'permissionText 保�
 
 console.log('权限快照与更新 diff');
 const before = security.permissionsOf({
-  cors: ['https://a.example'], apis: ['storage'], companion: ['health'], weapi: [], risk: 'low',
+  cors: ['https://a.example'], apis: ['storage'], nativeHost: ['health'], risk: 'low',
 });
 const after = security.permissionsOf({
   cors: ['https://a.example', 'https://b.example'],
   apis: ['storage', 'http'],
-  companion: ['health', 'shortcuts', 'launch'],
-  weapi: [],
+  nativeHost: ['health', 'shortcuts', 'launch'],
   allowLocalNetwork: true,
   sidecar: { entry: 'sidecar/main.py' },
   risk: 'medium',
@@ -70,8 +69,8 @@ ok(delta.some((line) => line.includes('新增外部脚本 sidecar：sidecar/main
 ok(delta.some((line) => line === '风险等级 low → medium'), 'diff 记录风险等级上升');
 
 const removedDelta = security.permissionDelta(
-  security.permissionsOf({ cors: [], apis: [], companion: ['launch', 'sysinfo'], allowLocalNetwork: true, sidecar: { entry: 'a.py' }, risk: 'medium' }),
-  security.permissionsOf({ cors: [], apis: [], companion: ['sysinfo'], allowLocalNetwork: false, sidecar: { entry: 'b.py' }, risk: 'low' }),
+  security.permissionsOf({ cors: [], apis: [], nativeHost: ['launch', 'sysinfo'], allowLocalNetwork: true, sidecar: { entry: 'a.py' }, risk: 'medium' }),
+  security.permissionsOf({ cors: [], apis: [], nativeHost: ['sysinfo'], allowLocalNetwork: false, sidecar: { entry: 'b.py' }, risk: 'low' }),
 );
 ok(removedDelta.includes('Native Host 移除 launch'), 'diff 记录移除 Native Host 能力');
 ok(removedDelta.some((line) => line.startsWith('移除局域网访问')), 'diff 记录移除局域网访问');
@@ -79,7 +78,7 @@ ok(removedDelta.some((line) => line.includes('入口变更：a.py → b.py')), '
 
 ok(security.permissionDelta(null, after).length === 0, '首次安装不显示权限变化');
 ok(security.permissionDelta(before, security.permissionsOf({
-  cors: ['https://a.example'], apis: ['storage'], companion: ['health'], risk: 'low',
+  cors: ['https://a.example'], apis: ['storage'], nativeHost: ['health'], risk: 'low',
 })).length === 0, '权限未变化时 diff 为空');
 
 console.log(`通过 ${passed} 项`);

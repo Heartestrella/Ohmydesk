@@ -5,7 +5,7 @@ export const manifest = {
   "id": "hello",
   "name": "Hello 插件",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "最小插件示例 返回键值数据 用来验证 Worker 和插件协议",
   "tags": [
     "示例",
@@ -14,8 +14,7 @@ export const manifest = {
   "entry": "./plugins/hello.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [],
   "settingsHtml": "",
   "risk": "low"

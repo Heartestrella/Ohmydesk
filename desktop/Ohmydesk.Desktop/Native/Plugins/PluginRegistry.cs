@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Ohmydesk.Desktop.Native.Plugins;
 
-/// <summary>companion 侧保存的已安装插件镜像（页面 localStorage 的副本）。</summary>
+/// <summary>nativeHost 侧保存的已安装插件镜像（页面 localStorage 的副本）。</summary>
 public sealed class InstalledPlugin
 {
     public string Id { get; set; } = "";
@@ -50,7 +50,7 @@ public sealed class PluginState
 }
 
 /// <summary>
-/// 插件安装状态库，语义照搬 Go companion 的 pluginRegistry：
+/// 插件安装状态库，语义照搬 Go nativeHost 的 pluginRegistry：
 /// 页面每 15 秒同步一次，元数据没变就不写盘、不涨 revision；
 /// 删除用 tombstone 传到页面，等页面下一次 authoritative 同步再清掉。
 /// </summary>

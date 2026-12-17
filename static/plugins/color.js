@@ -59,7 +59,7 @@ export const manifest = {
   "id": "color",
   "name": "颜色转换",
   "version": "1.0.0",
-  "author": "wallpaper_ohmydesk",
+  "author": "Ohmydesk",
   "description": "HEX / RGB / HSL 互转 附同色系与对比度",
   "tags": [
     "工具与效率",
@@ -68,8 +68,7 @@ export const manifest = {
   "entry": "./plugins/color.js",
   "cors": [],
   "apis": [],
-  "companion": [],
-  "weapi": [],
+  "nativeHost": [],
   "settings": [
     {
       "key": "color",
