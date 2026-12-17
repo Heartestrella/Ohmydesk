@@ -16,6 +16,10 @@ if (Test-Path $runtimeScript) {
     if ($LASTEXITCODE -ne 0) { throw "准备 Python 运行时失败" }
 }
 
+if (Test-Path -LiteralPath $output) {
+    Remove-Item -LiteralPath $output -Recurse -Force
+}
+
 Write-Host "Publishing Ohmydesk.Desktop (win-x64, self-contained=$selfContained) ..."
 dotnet publish $project `
     -c Release `
