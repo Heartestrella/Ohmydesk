@@ -8948,8 +8948,19 @@
     return allPluginWidgets().find((w) => w.id === id) || null;
   }
 
-  // 已安装行：拖动手柄 + 启用开关 + 设置 + 卸载
-  function swInstalledRow(w, page) {
+  // 已安装卡片所属插件目录里的下标：目录里没有对应条目时返回 -1
+  function swPluginIndexForWidget(w, all) {
+    const id = w?.options?.pluginId;
+    const key = pluginKey(w?.options?.pluginUrl);
+    return (all || []).findIndex((entry) => {
+      if (id && entry.id && String(entry.id) === String(id)) return true;
+      if (!id && entry.url && key) return pluginKey(entry.url) === key;
+      return false;
+    });
+  }
+
+  // 已安装行：拖动手柄 + 启用开关 + 再添加 + 设置 + 卸载
+  function swInstalledRow(w, page, all) {
     const opts = w.options || {};
     const enabled = opts.pluginEnabled !== false;
     const meta = `${page?.name || '页面'} · ${opts.pluginVersion ? `v${opts.pluginVersion}` : '未标版本'} · ${opts.pluginUrl || ''}`;
@@ -8982,6 +8993,15 @@
     });
     toggle.title = '启用 / 停用';
     toggle.setAttribute('aria-label', `启用或停用 ${title}`);
+    // 右侧「未安装」栏只列当前页面未装的条目，这里保留旧版“再添加”能力
+    const addBtn = swButton('再添加', () => {
+      const index = swPluginIndexForWidget(w, all);
+      if (index < 0) { swNotify('插件目录中没有找到对应条目'); return; }
+      void installPlugin(index);
+    });
+    addBtn.classList.add('sw-installed-btn', 'sw-installed-add');
+    addBtn.title = '再添加一个相同插件到当前页面';
+    addBtn.setAttribute('aria-label', `再添加一个 ${title} 到当前页面`);
     const editBtn = swButton('设置', () => {
       const home = swPluginPageOf(w);
       if (home && state.config?.activePage !== home.id) switchPage(home.id);
@@ -8990,7 +9010,7 @@
     editBtn.classList.add('sw-installed-btn');
     const delBtn = swButton('卸载', () => { void swUninstallPlugin(w); });
     delBtn.classList.add('sw-installed-btn', 'sw-installed-del');
-    ctrl.append(toggle, editBtn, delBtn);
+    ctrl.append(toggle, addBtn, editBtn, delBtn);
     row.appendChild(ctrl);
     return row;
   }
@@ -9067,44 +9087,111 @@
       void renderPluginCatalog();
     }, 160);
     wrap.appendChild(swRow({
-      icon: 'grid', title: '安装到页面', desc: '新插件添加到的目标页面',
+      icon: 'grid', title: '安装到页面', desc: '右侧未安装插件安装到的目标页面',
       keywords: 'target page install 页面 目标', ctrl: pageBox,
     }));
 
-    wrap.appendChild(swHeader('已安装'));
+    const entries = swPluginInstalledEntries();
+    // 右侧只列当前目标页面未安装的插件；旧版已安装但仍可升级的条目单独置顶
+    const fresh = [];
+    const updates = [];
+    all.forEach((entry, index) => {
+      const installed = installedPluginWidgets(entry);
+      const version = pluginVersionOf(entry);
+      const available = !entry.unavailable;
+      const stale = available && Boolean(version)
+        && installed.some((w) => w.options?.pluginVersion && w.options.pluginVersion !== version);
+      if (stale) updates.push({ entry, index });
+      else if (!installed.length) fresh.push({ entry, index });
+    });
+    const matchEntry = ({ entry }) => pluginMatchesSearch(entry, query);
+    const visibleFresh = fresh.filter(matchEntry);
+    const visibleUpdates = updates.filter(matchEntry);
+    const shown = visibleFresh.length + visibleUpdates.length;
+
+    const layout = document.createElement('div');
+    layout.className = 'sw-plugins-layout';
+
+    // ---------- 左栏：已安装 ----------
+    const leftCol = document.createElement('section');
+    leftCol.className = 'sw-plugins-col sw-plugins-col-installed';
+    const leftHead = document.createElement('div');
+    leftHead.className = 'sw-plugins-col-head';
+    leftHead.innerHTML = `<span class="sw-plugins-col-title">已安装<em class="sw-plugins-count">${entries.length}</em></span>`
+      + '<span class="sw-plugins-col-hint">拖动排序 · 拖到底部卸载</span>';
+    leftHead.title = `所有页面已安装的插件共 ${entries.length} 个`;
+    leftCol.appendChild(leftHead);
     const installedBox = document.createElement('div');
     installedBox.id = 'swPluginInstalled';
-    installedBox.className = 'sw-plugin-dropzone';
-    const entries = swPluginInstalledEntries();
-    if (!entries.length) installedBox.appendChild(swMuted('还没有安装插件 从下方目录拖到这里或点安装'));
-    for (const { w, page } of entries) installedBox.appendChild(swInstalledRow(w, page));
-    wrap.appendChild(installedBox);
+    installedBox.className = 'sw-plugin-dropzone sw-plugin-list sw-plugin-installed-list';
+    if (!entries.length) {
+      const empty = document.createElement('div');
+      empty.className = 'sw-plugin-empty';
+      empty.innerHTML = `${icon('code')}<span>还没有安装插件<br>从右侧拖动或点「安装」添加</span>`;
+      installedBox.appendChild(empty);
+    }
+    for (const { w, page } of entries) installedBox.appendChild(swInstalledRow(w, page, all));
+    leftCol.appendChild(installedBox);
     const trash = document.createElement('div');
     trash.className = 'sw-plugin-trash';
     trash.id = 'swPluginTrash';
     trash.innerHTML = `${icon('trash')}<span>拖到这里卸载</span>`;
-    wrap.appendChild(trash);
+    leftCol.appendChild(trash);
+    layout.appendChild(leftCol);
 
-    wrap.appendChild(swHeader('插件目录'));
+    // ---------- 右栏：未安装 ----------
+    const rightCol = document.createElement('section');
+    rightCol.className = 'sw-plugins-col sw-plugins-col-available';
+    const rightHead = document.createElement('div');
+    rightHead.className = 'sw-plugins-col-head';
+    const rightTitle = document.createElement('span');
+    rightTitle.className = 'sw-plugins-col-title';
+    rightTitle.innerHTML = `未安装<em class="sw-plugins-count">${fresh.length}</em>`
+      + (updates.length ? `<em class="sw-plugins-count warn">可更新 ${updates.length}</em>` : '');
+    rightTitle.title = '未安装到上方所选页面的插件';
+    rightHead.appendChild(rightTitle);
     const filter = document.createElement('input');
     filter.type = 'search';
     filter.id = 'pluginSearch';
     filter.dataset.pluginSearch = '';
-    filter.className = 'sw-input sw-plugin-filter';
-    filter.placeholder = '筛选目录… 支持拼音';
+    filter.className = 'sw-input sw-plugin-filter sw-plugins-search';
+    filter.placeholder = '筛选未安装… 支持拼音';
     filter.value = state.pluginQuery || '';
     filter.autocomplete = 'off';
     filter.spellcheck = false;
-    wrap.appendChild(filter);
+    rightHead.appendChild(filter);
+    rightCol.appendChild(rightHead);
+
     const catalogBox = document.createElement('div');
     catalogBox.id = 'swPluginCatalog';
-    const matched = all.map((entry, index) => ({ entry, index }))
-      .filter(({ entry }) => pluginMatchesSearch(entry, query));
-    if (!all.length) catalogBox.appendChild(swMuted('插件目录为空'));
-    else if (!matched.length) catalogBox.appendChild(swMuted(`没有匹配「${query}」的插件`));
-    for (const { entry, index } of matched) catalogBox.appendChild(swPluginCatalogRow(entry, index));
-    wrap.appendChild(catalogBox);
+    catalogBox.className = 'sw-plugin-list sw-plugin-available-list';
+    if (!all.length) {
+      catalogBox.appendChild(swMuted('插件目录为空'));
+    } else if (!shown) {
+      const empty = document.createElement('div');
+      empty.className = 'sw-plugin-empty';
+      const msg = query
+        ? `没有匹配「${query}」的未安装插件`
+        : (fresh.length === 0 && updates.length === 0 ? '所有插件都已安装' : '没有可安装的插件');
+      empty.innerHTML = `${icon('check')}<span>${esc(msg)}</span>`;
+      catalogBox.appendChild(empty);
+    } else {
+      if (visibleUpdates.length) {
+        const group = document.createElement('div');
+        group.className = 'sw-plugin-group';
+        const gh = document.createElement('div');
+        gh.className = 'sw-plugin-group-head';
+        gh.innerHTML = `可更新<em>${visibleUpdates.length}</em>`;
+        group.appendChild(gh);
+        for (const { entry, index } of visibleUpdates) group.appendChild(swPluginCatalogRow(entry, index));
+        catalogBox.appendChild(group);
+      }
+      for (const { entry, index } of visibleFresh) catalogBox.appendChild(swPluginCatalogRow(entry, index));
+    }
+    rightCol.appendChild(catalogBox);
 
+    const foot = document.createElement('div');
+    foot.className = 'sw-plugins-col-foot';
     const custom = swButton('添加自定义插件…', () => {
       const preset = presetOf('jsplugin');
       if (!preset) return;
@@ -9113,14 +9200,17 @@
       showModal();
     });
     custom.classList.add('sw-plugin-custom');
-    wrap.appendChild(custom);
     const links = document.createElement('div');
     links.className = 'sw-plugin-links';
-    links.innerHTML = `<span>共 ${all.length} 个 · 显示 ${matched.length} 个</span>`
+    links.innerHTML = `<span>共 ${all.length} 个 · 未安装 ${fresh.length}${updates.length ? ` · 可更新 ${updates.length}` : ''}${query ? ` · 匹配 ${shown}` : ''}</span>`
       + '<button type="button" class="sw-link" data-plugin-publish>发布插件</button>'
       + '<a class="sw-link" href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>';
-    wrap.appendChild(links);
-    wrap.appendChild(swMuted('拖目录行到「已安装」直接安装 · 拖已安装行可排序或拖到下方卸载 · 插件在 Web Worker 中按声明权限运行'));
+    foot.append(custom, links);
+    rightCol.appendChild(foot);
+    layout.appendChild(rightCol);
+
+    wrap.appendChild(layout);
+    wrap.appendChild(swMuted('拖右侧插件到左侧「已安装」区域即可安装 · 拖已安装行可排序 拖到最底部垃圾桶卸载 · 插件在 Web Worker 中按声明权限运行'));
   }
 
   // 单个插件的安装、移除、更新只动它自己的卡片。之前这里统一走
@@ -11272,15 +11362,16 @@
         const drag = state.swPluginDrag;
         if (!drag) return;
         if (drag.kind === 'catalog') {
-          const zone = e.target.closest?.('#swPluginInstalled');
-          $$('.sw-plugin-drop-over', pluginCatalog).forEach((el) => { if (el !== zone) el.classList.remove('sw-plugin-drop-over'); });
-          if (zone) { e.preventDefault(); zone.classList.add('sw-plugin-drop-over'); }
+          const over = e.target.closest?.('#swPluginInstalled, .sw-plugins-col-installed');
+          const zone = $('#swPluginInstalled', pluginCatalog);
+          $$('.sw-plugin-drop-over', pluginCatalog).forEach((el) => { if (!over || el !== zone) el.classList.remove('sw-plugin-drop-over'); });
+          if (over && zone) { e.preventDefault(); zone.classList.add('sw-plugin-drop-over'); }
           return;
         }
         const trash = e.target.closest?.('#swPluginTrash');
         $$('#swPluginTrash.over', pluginCatalog).forEach((el) => { if (el !== trash) el.classList.remove('over'); });
         if (trash) { e.preventDefault(); trash.classList.add('over'); return; }
-        if (e.target.closest?.('#swPluginInstalled')) e.preventDefault();
+        if (e.target.closest?.('#swPluginInstalled, .sw-plugins-col-installed')) e.preventDefault();
         const overRow = e.target.closest?.('.sw-installed-row');
         if (!overRow || overRow.dataset.swPluginId === drag.id) return;
         if (overRow.dataset.swPluginPage !== drag.pageId) return;
@@ -11295,7 +11386,7 @@
         const drag = state.swPluginDrag;
         if (!drag) return;
         if (drag.kind === 'catalog') {
-          if (!e.target.closest?.('#swPluginInstalled')) return;
+          if (!e.target.closest?.('#swPluginInstalled, .sw-plugins-col-installed')) return;
           e.preventDefault();
           const index = drag.index;
           swEndPluginDrag();

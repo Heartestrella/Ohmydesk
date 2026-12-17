@@ -733,20 +733,152 @@
   outline-offset: 2px;
 }
 
-/* ---- 插件页：WinUI3 分区行式布局 ---- */
-.settings-shell .sw-plugins { display: block; }
-.settings-shell .sw-plugin-filter { width: 260px; margin: 2px 0 6px; }
+/* ---- 插件页：左右两栏（左已安装 / 右未安装） ---- */
+.settings-shell .tab-pane[data-pane="plugins"] { max-width: 1080px; }
+.settings-shell .tab-pane[data-pane="plugins"].active {
+  height: calc(100dvh - 124px);
+  min-height: 420px;
+}
+.settings-shell .sw-plugins {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.settings-shell .sw-plugins > .sw-header { margin-top: 10px; }
+.settings-shell .sw-plugins > .sw-muted { flex: none; margin: 6px 2px 0; }
+.settings-shell .sw-plugins-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 8px;
+}
+.settings-shell .sw-plugins-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-foreground) 2%, transparent);
+  overflow: hidden;
+  transition: border-color 120ms ease;
+}
+.settings-shell .sw-dragging-catalog .sw-plugins-col-installed {
+  border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-border));
+}
+.sw-plugins-col-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+.sw-plugins-col-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-foreground);
+  white-space: nowrap;
+}
+.sw-plugins-count {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  color: var(--color-foreground-subtle);
+}
+.sw-plugins-count.warn {
+  color: color-mix(in srgb, #d29922 85%, var(--color-foreground));
+  background: color-mix(in srgb, #d29922 16%, transparent);
+}
+.sw-plugins-col-hint {
+  font-size: 11px;
+  color: var(--color-foreground-subtlest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-shell .sw-plugins-search {
+  width: 200px;
+  flex: 0 1 200px;
+  min-width: 110px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.settings-shell .sw-plugin-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 6px;
+}
+.settings-shell .sw-plugin-list .sw-row { padding-left: 4px; padding-right: 4px; }
+.settings-shell .sw-plugin-list::-webkit-scrollbar { width: 10px; }
+.settings-shell .sw-plugin-list::-webkit-scrollbar-thumb {
+  border-radius: 5px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--color-foreground) 26%, transparent);
+}
 .settings-shell .sw-plugin-row .sw-desc,
 .settings-shell #swPluginInstalled .sw-desc {
-  max-width: 560px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.settings-shell .sw-plugin-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-foreground-subtlest);
+}
+.sw-plugin-empty .ui-icon { width: 22px; height: 22px; opacity: .45; }
+.sw-plugin-group { margin-bottom: 4px; }
+.sw-plugin-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, #d29922 85%, var(--color-foreground));
+}
+.sw-plugin-group-head em { font-style: normal; font-weight: 500; opacity: .8; }
+.settings-shell .sw-plugins-col-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+.settings-shell .sw-plugins-col-foot .sw-plugin-custom { padding: 4px 10px; }
+.settings-shell .sw-plugins-col-foot .sw-plugin-links {
+  margin: 0 0 0 auto;
+  gap: 2px 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .settings-shell .sw-plugin-install { min-width: 64px; }
-/* #pluginCatalog 基础样式是 flex column（ID 优先级更高），子项默认拉伸；
-   自定义插件按钮按旧 WinUI3 左对齐自适应宽 */
-.settings-shell .sw-plugin-custom { margin-top: 10px; align-self: flex-start; }
 .settings-shell .sw-plugin-links {
   display: flex;
   gap: 14px;
@@ -801,7 +933,9 @@
 .settings-shell .sw-installed-row.is-disabled .sw-title,
 .settings-shell .sw-installed-row.is-disabled .sw-desc { opacity: .5; }
 .settings-shell .sw-installed-row.is-disabled .sw-ico { opacity: .4; }
-.settings-shell .sw-installed-btn { padding: 4px 10px; }
+.settings-shell .sw-installed-row .sw-ctrl { gap: 5px; }
+.settings-shell .sw-installed-btn { padding: 4px 9px; }
+.settings-shell .sw-installed-add { padding-left: 8px; padding-right: 8px; }
 .settings-shell .sw-installed-del:hover {
   color: #f85149;
   border-color: color-mix(in srgb, #f85149 45%, transparent);
@@ -823,7 +957,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 8px 2px 2px;
+  margin: 6px 10px 10px;
   padding: 10px;
   border: 1px dashed color-mix(in srgb, #f85149 55%, transparent);
   border-radius: 6px;
