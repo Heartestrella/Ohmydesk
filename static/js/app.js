@@ -566,7 +566,8 @@
       description: 'CPU 内存 磁盘 运行时长与渲染帧率',
       defaultTitle: '性能监控',
       defaultSize: 'medium',
-      defaultTtl: 5,
+      defaultTtl: 2,
+      minTtl: 1,
       fields: [
         { key: 'display', label: '显示模式', type: 'select', default: 'bars', options: [
           { value: 'bars', label: '数值条' },
@@ -578,10 +579,10 @@
         { key: 'showDisk', label: '显示系统盘占用', type: 'switch', default: true },
         { key: 'showUptime', label: '显示运行时长', type: 'switch', default: true },
         { key: 'showFps', label: '显示渲染帧率', type: 'switch', default: true },
-        { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 5 },
+        { key: 'refresh', label: '探测间隔（秒）', type: 'number', default: 2, hint: 'CPU 内存 磁盘与帧率的采样周期 最小 1 秒' },
       ],
       defaultOptions: {
-        refresh: 5,
+        refresh: 2,
         display: 'bars',
         showCpu: true,
         showMemory: true,
@@ -750,7 +751,7 @@
           if (!next.title || next.title === '运行状态') next.title = '性能监控';
           const preset = STATIC_PRESETS.find((p) => p.type === 'runtime');
           next.options = Object.assign({}, preset?.defaultOptions, next.options || {});
-          if (!next.options.refresh || Number(next.options.refresh) === 60) next.options.refresh = 5;
+          if (!next.options.refresh || Number(next.options.refresh) === 60) next.options.refresh = preset?.defaultOptions?.refresh ?? 2;
         }
         return next;
       });
@@ -1235,23 +1236,44 @@
     });
   }
 
-  async function fetchRuntime() {
+  const RUNTIME_MIN_REFRESH = 1;
+  const RUNTIME_MAX_REFRESH = 3600;
+  const RUNTIME_DEFAULT_REFRESH = 2;
+
+  function runtimeRefreshSec(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return RUNTIME_DEFAULT_REFRESH;
+    return clamp(n, RUNTIME_MIN_REFRESH, RUNTIME_MAX_REFRESH);
+  }
+
+  function runtimeFpsWindow(refreshSec) {
+    // 探测间隔越短 帧率采样窗口越短 避免一次探测占用大半个周期
+    return Math.round(clamp(refreshSec * 300, 250, 450));
+  }
+
+  async function fetchRuntime(opts = {}) {
     const host = state.wallpaperHost;
-    let info = null;
-    const url = companionEndpoint('/sysinfo');
-    if (url) {
+    const refreshSec = runtimeRefreshSec(opts.refresh);
+    const wantFps = opts.showFps !== false;
+    const hostFps = Number(host?.fps) || 0;
+    const useHostFps = Boolean(wantFps && host?.isWallpaper && hostFps > 0);
+    const readInfo = async () => {
+      const url = companionEndpoint('/sysinfo');
+      if (!url) return null;
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : 0;
       try {
         const res = await fetch(url, { cache: 'no-store', signal: ctrl?.signal });
-        if (res.ok) info = await res.json();
+        return res.ok ? await res.json() : null;
       } catch (_) { /* companion 未运行或超时 */ }
       finally { if (timer) clearTimeout(timer); }
-    }
-
-    const hostFps = Number(host?.fps) || 0;
-    let fps = host?.isWallpaper ? hostFps : await measureFps();
-    if (!fps) fps = await measureFps();
+    };
+    const fpsTask = useHostFps
+      ? Promise.resolve(hostFps)
+      : (wantFps ? measureFps(runtimeFpsWindow(refreshSec)) : Promise.resolve(null));
+    // 系统指标与帧率并行探测 不再先后串行叠加等待
+    const [info, measuredFps] = await Promise.all([readInfo(), fpsTask]);
+    const fps = Number.isFinite(measuredFps) && measuredFps > 0 ? measuredFps : null;
     const supported = Boolean(info && info.supported);
     return {
       supported,
@@ -1263,12 +1285,12 @@
       diskFree: supported ? Number(info.diskFree) || 0 : 0,
       diskTotal: supported ? Number(info.diskTotal) || 0 : 0,
       uptimeSeconds: supported ? Number(info.uptimeSeconds) || 0 : 0,
-      fps: Number.isFinite(fps) && fps > 0 ? fps : null,
-      fpsFromHost: hostFps > 0,
+      fps,
+      fpsFromHost: useHostFps,
       source: supported ? 'companion' : '',
       note: supported
         ? 'CPU 内存 磁盘来自 Native Host 系统 API'
-        : 'Native Host 未响应，只保留帧率采样',
+        : (wantFps ? 'Native Host 未响应，只保留帧率采样' : 'Native Host 未响应'),
     };
   }
 
@@ -1991,7 +2013,7 @@
       case 'custom': return fetchCustom(opts);
       case 'chart': return fetchChart(opts);
       case 'browser': return fetchBrowser(opts);
-      case 'runtime': return fetchRuntime();
+      case 'runtime': return fetchRuntime(opts);
       case 'jsplugin': return fetchJsPlugin(opts);
       default: throw new Error(`静态版不支持 ${w.type} 请改用天气 / 自定义 API / 图表 / 书签 / JS 插件`);
     }
@@ -5470,6 +5492,7 @@
     if (w.type === 'jsplugin') syncWidgetPluginVersion(w);
     const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
     if (!card) return;
+    const startedAt = Date.now();
     const body = $('[data-body]', card);
     const dot = $('[data-dot]', card);
     const preset = presetOf(w.type);
@@ -5503,16 +5526,20 @@
     }
     state.updatedAt = Date.now();
     refreshStatus(false);
-    schedule(w);
+    schedule(w, Date.now() - startedAt);
   }
 
-  function schedule(w) {
+  function schedule(w, elapsedMs = 0) {
     clearTimeout(state.timers.get(w.id));
     const preset = presetOf(w.type);
     let sec = Number(w.options?.refresh) || preset?.defaultTtl || 300;
-    if (!Number.isFinite(sec) || sec < 5) sec = 5;
+    const minSec = Number(preset?.minTtl) > 0 ? Number(preset.minTtl) : 5;
+    if (!Number.isFinite(sec) || sec < minSec) sec = minSec;
     if (sec > 3600) sec = 3600;
-    const delay = sec * 1000 + Math.random() * 1200;
+    const period = sec * 1000;
+    // 从本次探测开始计时 短间隔组件的探测耗时不会把周期整体拖长
+    const jitter = Math.min(1200, period * 0.1);
+    const delay = Math.max(0, period - Math.max(0, Number(elapsedMs) || 0)) + Math.random() * jitter;
     const timer = setTimeout(() => {
       if (document.hidden) {
         state.timers.set(w.id, setTimeout(() => loadWidget(w), 60000));
@@ -6943,9 +6970,13 @@
     return foot;
   }
 
+  function fmtRefreshSec(sec) {
+    return String(Math.round(Number(sec) * 10) / 10);
+  }
+
   function runtimeFootHtml(foot, refresh) {
     if (!foot.length) return '';
-    const tail = foot.slice(1).join(' · ') || `每 ${refresh}s 刷新`;
+    const tail = foot.slice(1).join(' · ') || `每 ${fmtRefreshSec(refresh)}s 刷新`;
     return `<div class="perf-curve-foot"><span>${esc(foot[0])}</span><span>${esc(tail)}</span></div>`;
   }
 
@@ -7011,7 +7042,7 @@
     const has = Boolean(d && d.supported);
     const pct = (v) => clamp(Number(v) || 0, 0, 100);
     const show = (key) => o[key] !== false;
-    const refresh = clamp(Number(o.refresh) || 5, 5, 3600);
+    const refresh = runtimeRefreshSec(o.refresh);
     const hist = recordRuntimeSample(w, d, has);
 
     if (o.display === 'curves') {
@@ -7069,7 +7100,7 @@
     if (!items.length) return '<div class="empty">在组件设置里开启至少一项性能指标</div>';
     return `
       <div class="perf-grid">${items.join('')}</div>
-      <div class="data-foot"><span>${esc(d?.note || '')}</span><span>每 ${refresh}s 刷新</span></div>`;
+      <div class="data-foot"><span>${esc(d?.note || '')}</span><span>每 ${fmtRefreshSec(refresh)}s 刷新</span></div>`;
   }
 
   // =========================================================
@@ -9902,7 +9933,7 @@
     bookmarks: ['links'],
     alarm: ['time', 'label', 'days'],
     browser: [],
-    runtime: ['display', 'showCpu', 'showMemory', 'showDisk', 'showUptime', 'showFps'],
+    runtime: ['display', 'showCpu', 'showMemory', 'showDisk', 'showUptime', 'showFps', 'refresh'],
   };
   const SW_WIDGET_ADVANCED = new Set([
     'refresh', 'timeout', 'fixture', 'headers', 'body', 'labelsPath', 'max',
