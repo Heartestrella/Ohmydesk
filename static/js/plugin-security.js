@@ -67,6 +67,24 @@
   const RISKY_COMPANION = new Set([
     'open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http',
   ]);
+  const COMPANION_WARNING_TEXT = {
+    sysinfo: 'Native Host sysinfo：可读取系统与硬件信息。',
+    shortcuts: 'Native Host shortcuts：可读取桌面快捷方式、开始菜单与本地路径。',
+    wallpapers: 'Native Host wallpapers：可访问本机壁纸库。',
+    lyrics: 'Native Host lyrics：可读取当前媒体歌词。',
+    media: 'Native Host media：可读取并控制本机媒体播放。',
+    clipboard: 'Native Host clipboard：可读取并写入剪贴板内容。',
+    'open-url': 'Native Host open-url：可调用系统默认浏览器打开链接。',
+    launch: 'Native Host launch：可启动本机应用或打开指定路径。',
+    convert: 'Native Host convert：可读取本地文件并提交到转换服务。',
+    'convert-file': 'Native Host convert-file：可读取本地文件并提交到转换服务。',
+    'media-file': 'Native Host media-file：可通过本机服务读取本地媒体文件。',
+    'wallpaper-cover': 'Native Host wallpaper-cover：可读取本机壁纸封面文件。',
+    'wallpaper-media': 'Native Host wallpaper-media：可读取本机壁纸媒体文件。',
+    'wallpaper-convert': 'Native Host wallpaper-convert：可转换本机壁纸文件。',
+    arknights: 'Native Host arknights：可读取并操作森空岛 / 明日方舟账户数据。',
+    http: 'Native Host http：可通过本机宿主发起网络请求，可能携带本机凭据。',
+  };
 
   function list(value) {
     return Array.isArray(value) ? value : [];
@@ -237,31 +255,100 @@
   function permissionText(manifest) {
     if (!manifest) return '未声明权限';
     const bits = [];
-    if (manifest.cors.length) bits.push(`CORS：${manifest.cors.includes('*') ? '任意域（*）' : manifest.cors.join('、')}`);
+    const cors = list(manifest.cors);
+    const apis = list(manifest.apis);
+    const companion = list(manifest.companion);
+    const weapi = list(manifest.weapi);
+    if (cors.length) bits.push(`CORS：${cors.includes('*') ? '任意域（*）' : cors.join('、')}`);
     else bits.push('CORS：不联网');
-    if (manifest.apis.length) bits.push(`API：${manifest.apis.join('、')}`);
+    if (apis.length) bits.push(`API：${apis.join('、')}`);
+    if (companion.length) bits.push(`Native Host：${companion.join('、')}`);
+    if (weapi.length) bits.push(`WE API：${weapi.join('、')}`);
+    if (manifest.allowLocalNetwork) bits.push('局域网：允许访问 localhost / 局域网');
     if (manifest.sidecar) bits.push(`外部脚本：${manifest.sidecar.entry}（Python，用户权限）`);
     return bits.join('；');
   }
 
   function manifestWarnings(manifest) {
     const warnings = [];
-    if (manifest.cors.includes('*')) {
+    const cors = list(manifest.cors);
+    const apis = list(manifest.apis);
+    const companion = list(manifest.companion);
+    if (cors.includes('*')) {
       warnings.push('CORS 声明为 *：插件可以把数据发往任意网站，存在数据外传风险。');
     }
-    if (manifest.apis.includes('*')) {
+    if (apis.includes('*')) {
       warnings.push('apis 声明为 *：插件可调用全部宿主 API，包括存储和外部打开能力。');
+    }
+    if (companion.includes('*')) {
+      warnings.push('companion 声明为 *：插件可调用全部 Native Host 本机能力。');
+    } else {
+      for (const op of companion) {
+        const text = COMPANION_WARNING_TEXT[op];
+        if (text) warnings.push(text);
+      }
     }
     if (manifest.allowLocalNetwork) {
       warnings.push('允许访问 localhost / 局域网：插件可能探测本机服务。');
     }
-    if (manifest.cors.includes('http://') || manifest.cors.some((origin) => origin.startsWith('http://'))) {
+    if (cors.includes('http://') || cors.some((origin) => origin.startsWith('http://'))) {
       warnings.push('CORS 含明文 http:// 域：数据可能被中间人读取。');
     }
     if (manifest.sidecar) {
       warnings.push('声明了 Python sidecar：脚本以你的用户权限运行，可以读写文件、调用系统接口，不受插件 Worker 沙箱限制。');
     }
     return warnings;
+  }
+
+  function permissionsOf(manifest) {
+    const sidecarEntry = manifest?.sidecar?.entry ? String(manifest.sidecar.entry) : '';
+    return {
+      cors: list(manifest?.cors).map(String),
+      apis: list(manifest?.apis).map(String),
+      companion: list(manifest?.companion).map(String),
+      weapi: list(manifest?.weapi).map(String),
+      allowLocalNetwork: manifest?.allowLocalNetwork === true,
+      sidecar: sidecarEntry ? { entry: sidecarEntry } : null,
+      risk: manifest?.risk || 'low',
+    };
+  }
+
+  function permissionDelta(previous, next) {
+    if (!previous) return [];
+    const changes = [];
+    const groups = [
+      ['cors', 'CORS'],
+      ['apis', 'API'],
+      ['companion', 'Native Host'],
+      ['weapi', 'WE API'],
+    ];
+    for (const [key, label] of groups) {
+      const before = new Set(list(previous?.[key]).map(String));
+      const after = new Set(list(next?.[key]).map(String));
+      const added = [...after].filter((item) => !before.has(item));
+      const removed = [...before].filter((item) => !after.has(item));
+      if (added.length) changes.push(`${label} 新增 ${added.join('、')}`);
+      if (removed.length) changes.push(`${label} 移除 ${removed.join('、')}`);
+    }
+    if (Boolean(previous?.allowLocalNetwork) !== Boolean(next?.allowLocalNetwork)) {
+      changes.push(next?.allowLocalNetwork
+        ? '新增局域网访问：允许访问 localhost / 局域网'
+        : '移除局域网访问：不再允许 localhost / 局域网');
+    }
+    const beforeSidecar = String(previous?.sidecar?.entry || previous?.sidecar || '').trim();
+    const afterSidecar = String(next?.sidecar?.entry || next?.sidecar || '').trim();
+    if (afterSidecar && !beforeSidecar) {
+      changes.push(`新增外部脚本 sidecar：${afterSidecar}（Python，用户权限）`);
+    } else if (!afterSidecar && beforeSidecar) {
+      changes.push(`移除外部脚本 sidecar：${beforeSidecar}`);
+    } else if (afterSidecar && beforeSidecar && afterSidecar !== beforeSidecar) {
+      changes.push(`外部脚本 sidecar 入口变更：${beforeSidecar} → ${afterSidecar}`);
+    }
+    const rank = { low: 0, medium: 1, high: 2 };
+    if ((rank[next?.risk] || 0) > (rank[previous?.risk] || 0)) {
+      changes.push(`风险等级 ${previous?.risk || 'low'} → ${next?.risk || 'low'}`);
+    }
+    return changes;
   }
 
   function isPrivateHost(hostname) {
@@ -429,6 +516,8 @@
     normalizeManifest,
     manifestWarnings,
     permissionText,
+    permissionsOf,
+    permissionDelta,
     riskLabel,
     riskOf,
     originAllowed,

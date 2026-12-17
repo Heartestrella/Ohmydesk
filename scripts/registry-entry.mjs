@@ -73,8 +73,8 @@ if (manifest) {
   if (problems.length) {
     console.error(`registry:entry: manifest 缺少字段：${problems.join(', ')}`);
   }
-  if (manifest.companion?.length || manifest.weapi?.length) {
-    console.error('registry:entry: 当前桌面分支已移除 Wallpaper Engine/companion 能力，发布前请从 manifest 删除 companion / weapi。');
+  if (manifest.weapi?.length) {
+    console.error('registry:entry: 当前桌面分支已移除 Wallpaper Engine WE API 能力，发布前请从 manifest 删除 weapi。');
   }
 }
 

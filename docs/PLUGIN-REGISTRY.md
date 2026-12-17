@@ -132,7 +132,9 @@ repo-only 条目没有版本字段，注册表 PR **不允许更新已有条目*
 
 ## 5. 客户端如何解析
 
-1. 读取 `./plugins/plugins.json`；
+1. 优先读取在线注册表（主仓库 `main` 分支的 `static/plugins/plugins.json`）：
+   `raw.githubusercontent.com` 优先，`cdn.jsdelivr.net/...@main` 兜底；两者都失败时回退到随包内置的 `./plugins/plugins.json`；
+   插件页底部会显示当前来源（在线列表 / 本地回退 / 本地内置），也可以点“刷新列表”重新拉取；
 2. 对 `source: repo` 的条目，先请求：
 
 ```text
@@ -152,7 +154,7 @@ https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.manifest.json
    `%LOCALAPPDATA%\OhmydeskDesktop\plugin-cache\<id>/`；失败时中止安装/更新；
 6. 插件根目录存在 `README.md` 时，安装/更新确认框和插件设置页会自动渲染（原始 HTML 转义并清洗）；
 7. 已安装卡片继续使用旧 tag，直到用户点“更新”；
-8. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/risk`，权限扩大时高亮提示。
+8. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/allowLocalNetwork/sidecar/risk`，权限新增或变化时逐项提示。
 
 `raw.githubusercontent.com` 返回 `text/plain`，浏览器会拒绝动态 import，不能用作插件地址。
 

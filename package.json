@@ -16,6 +16,7 @@
     "test:plugin-contract": "node scripts/plugin-contract-test.mjs",
     "test:security": "node scripts/test-plugin-security-boundaries.mjs",
     "test:plugin-readme": "node scripts/test-plugin-readme.mjs",
+    "test:plugin-permissions": "node scripts/test-plugin-permissions.mjs",
     "registry:entry": "node scripts/registry-entry.mjs"
   },
   "devDependencies": {

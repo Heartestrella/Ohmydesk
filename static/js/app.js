@@ -179,6 +179,7 @@
     storeLoaded: false,
     storeHydration: null,
     storePromise: null,
+    storeSeq: 0,
     wallpaperHost: null,
     bgVideoUrl: '',
     bgVideoWarned: '',
@@ -8417,7 +8418,7 @@
       out.author = entry.author || '';
       out.official = false;
       out.engine = out.engine || 'js';
-      out.permissions = entry.permissions || { cors: [], apis: [], companion: [], weapi: [], risk: 'low' };
+      out.permissions = entry.permissions || { cors: [], apis: [], companion: [], weapi: [], allowLocalNetwork: false, sidecar: null, risk: 'low' };
       out.tags = Array.isArray(entry.tags) ? entry.tags : [];
     } else {
       out.url = entry.entry || entry.url;
@@ -8468,7 +8469,7 @@
         description: `插件仓库读取失败：${err.message || err}`,
         version: '',
         official: false,
-        permissions: { cors: [], apis: [], companion: [], weapi: [], risk: 'low' },
+        permissions: { cors: [], apis: [], companion: [], weapi: [], allowLocalNetwork: false, sidecar: null, risk: 'low' },
         tags: [],
         tracking: true,
         unavailable: true,
@@ -8490,35 +8491,95 @@
     });
   }
 
+  // 插件注册表（plugins.json）的在线源与本地回退：
+  // - online：主仓库 main 分支的 static/plugins/plugins.json；raw 优先，jsDelivr 兜底；
+  // - local：客户端随包附带的 ./plugins/plugins.json，离线时仍可完整使用。
+  const ONLINE_PLUGIN_REGISTRIES = [
+    {
+      url: 'https://raw.githubusercontent.com/Heartestrella/Ohmydesk/main/static/plugins/plugins.json',
+      fresh: true,
+    },
+    {
+      url: 'https://cdn.jsdelivr.net/gh/Heartestrella/Ohmydesk@main/static/plugins/plugins.json',
+      fresh: false,
+    },
+  ];
+  const LOCAL_PLUGIN_REGISTRY = './plugins/plugins.json';
+
+  async function fetchRegistryJson(url, options = {}) {
+    const timeoutMs = Number(options.timeoutMs) || 4000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const requestUrl = options.fresh
+      ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`
+      : url;
+    try {
+      const res = await fetch(requestUrl, { cache: 'no-store', signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data?.plugins)) throw new Error('插件注册表格式无效');
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // 供无头回归测试直接校验解析规则；不暴露任何权限或凭据。
   window.OhmydeskRegistry = Object.freeze({
     entryToStore: registryEntryToStore,
     jsdelivrBase,
   });
 
-  async function ensureStore() {
+  async function ensureStore(options = {}) {
+    if (options.force) {
+      state.storePromise = null;
+      state.storeHydration = null;
+      state.store = [];
+      state.storeMeta = null;
+    }
     if (!state.storePromise) {
+      const seq = (state.storeSeq || 0) + 1;
+      state.storeSeq = seq;
       state.storePromise = (async () => {
-        try {
-          const res = await fetch('./plugins/plugins.json', { cache: 'no-store' });
-          if (!res.ok) return;
-          const data = await res.json();
-          if (!Array.isArray(data?.plugins)) return;
-          const bundled = [];
-          const repos = [];
-          for (const entry of data.plugins) {
-            // 兼容旧的 repo + commit 固定条目；新的 repo-only 条目才走 tag 解析。
-            if (isRepoRegistryEntry(entry) && !entry.commit) repos.push(entry);
-            else {
-              const item = registryEntryToStore(entry);
-              if (item) bundled.push(item);
-            }
+        let loaded = null;
+        let onlineError = '';
+        for (const source of ONLINE_PLUGIN_REGISTRIES) {
+          try {
+            const data = await fetchRegistryJson(source.url, { fresh: source.fresh, timeoutMs: 4000 });
+            loaded = { data, origin: 'online', url: source.url };
+            break;
+          } catch (err) {
+            onlineError = String(err?.message || err || '在线注册表读取失败');
           }
-          state.store = [...bundled, ...repos.map(registryEntryToStore).filter(Boolean)];
-          state.storeMeta = data;
-          // 外部仓库的 manifest 不阻塞首屏；插件页打开时再等这个 Promise。
-          if (repos.length) state.storeHydration = hydrateRepoEntries(repos);
-        } catch (_) { /* 没有注册表就用内置列表 */ }
+        }
+        if (!loaded) {
+          try {
+            const data = await fetchRegistryJson(LOCAL_PLUGIN_REGISTRY, { timeoutMs: 3000 });
+            loaded = { data, origin: 'local', url: LOCAL_PLUGIN_REGISTRY };
+          } catch (err) {
+            onlineError = `${onlineError ? `${onlineError}；` : ''}${String(err?.message || err || '本地注册表读取失败')}`;
+          }
+        }
+        if (!loaded || seq !== state.storeSeq) return;
+        const bundled = [];
+        const repos = [];
+        for (const entry of loaded.data.plugins) {
+          // 兼容旧的 repo + commit 固定条目；新的 repo-only 条目才走 tag 解析。
+          if (isRepoRegistryEntry(entry) && !entry.commit) repos.push(entry);
+          else {
+            const item = registryEntryToStore(entry);
+            if (item) bundled.push(item);
+          }
+        }
+        state.store = [...bundled, ...repos.map(registryEntryToStore).filter(Boolean)];
+        state.storeMeta = {
+          ...loaded.data,
+          registryOrigin: loaded.origin,
+          registryUrl: loaded.url,
+          registryError: loaded.origin === 'online' ? '' : onlineError,
+        };
+        // 外部仓库的 manifest 不阻塞首屏；插件页打开时再等这个 Promise。
+        state.storeHydration = repos.length ? hydrateRepoEntries(repos) : null;
       })();
     }
     await state.storePromise;
@@ -8790,11 +8851,11 @@
     Promise.resolve(saveConfig({ silent: true })).catch(() => { /* ignore */ });
   }
 
-  async function renderPluginCatalog() {
+  async function renderPluginCatalog(options = {}) {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
     try {
-      await renderPluginCatalogInner();
+      await renderPluginCatalogInner(options);
     } catch (err) {
       // 插件目录是 CEF 里最容易一次性堆太多节点的区域；任何渲染异常
       // 都降级成普通列表提示，而不是让整个设置页变成 Aw Snap/空白。
@@ -8807,30 +8868,21 @@
   }
 
   function pluginPermissionsOf(manifest) {
+    if (PluginSecurity?.permissionsOf) return PluginSecurity.permissionsOf(manifest);
     return {
       cors: Array.isArray(manifest?.cors) ? [...manifest.cors] : [],
       apis: Array.isArray(manifest?.apis) ? [...manifest.apis] : [],
       companion: Array.isArray(manifest?.companion) ? [...manifest.companion] : [],
       weapi: Array.isArray(manifest?.weapi) ? [...manifest.weapi] : [],
+      allowLocalNetwork: manifest?.allowLocalNetwork === true,
+      sidecar: manifest?.sidecar?.entry ? { entry: String(manifest.sidecar.entry) } : null,
       risk: manifest?.risk || 'low',
     };
   }
 
   function permissionDelta(previous, next) {
-    if (!previous) return [];
-    const labels = { cors: 'CORS', apis: 'API' };
-    const changes = [];
-    for (const key of ['cors', 'apis']) {
-      const before = new Set((previous?.[key] || []).map(String));
-      for (const item of next?.[key] || []) {
-        if (!before.has(String(item))) changes.push(`${labels[key]} 新增 ${item}`);
-      }
-    }
-    const rank = { low: 0, medium: 1, high: 2 };
-    if ((rank[next?.risk] || 0) > (rank[previous?.risk] || 0)) {
-      changes.push(`风险等级 ${previous?.risk || 'low'} → ${next?.risk || 'low'}`);
-    }
-    return changes;
+    if (PluginSecurity?.permissionDelta) return PluginSecurity.permissionDelta(previous, next);
+    return [];
   }
 
   function pluginPermissionChips(entry) {
@@ -8838,11 +8890,18 @@
     const risk = perms.risk || 'low';
     const cors = Array.isArray(perms.cors) ? perms.cors : [];
     const apis = Array.isArray(perms.apis) ? perms.apis : [];
+    const companion = Array.isArray(perms.companion) ? perms.companion : [];
     const corsText = cors.includes('*') ? 'CORS *' : cors.length ? `CORS ${cors.length}` : 'CORS 无';
     const apiText = apis.includes('*') ? 'API *' : apis.length ? `API ${apis.length}` : 'API 无';
+    const extra = [];
+    if (companion.includes('*')) extra.push('Native Host *');
+    else if (companion.length) extra.push(`Native Host ${companion.length}`);
+    if (perms.allowLocalNetwork) extra.push('局域网');
+    if (perms.sidecar) extra.push('Sidecar');
+    const detail = [corsText, apiText, ...extra].join(' · ');
     return `<div class="plugin-card-perms risk-${esc(risk)}">
       <span class="plugin-risk">${esc(PluginSecurity ? PluginSecurity.riskLabel(risk) : risk)}</span>
-      <span>${esc(corsText)} · ${esc(apiText)}</span>
+      <span>${esc(detail)}</span>
     </div>`;
   }
 
@@ -8977,18 +9036,24 @@
     showModal();
   }
 
-  async function renderPluginCatalogInner() {
+  async function renderPluginCatalogInner(options = {}) {
     const wrap = $('#pluginCatalog');
     if (!wrap) return;
-    await ensureStore();
+    await ensureStore({ force: Boolean(options.refreshStore) });
     if (state.storeHydration) {
       try { await state.storeHydration; } catch (_) { /* 单个仓库失败已降级为卡片 */ }
     }
     const all = state.store?.length ? state.store : BUILTIN_PLUGINS;
     state.pluginList = all;
+    const meta = state.storeMeta || {};
     // 独立设置窗口：WinUI3 行式插件页（安装到页面 / 已安装 / 插件目录）
     if (state.swReady) { renderSwPlugins(wrap, all); return; }
-    const meta = state.storeMeta || {};
+    const registryOnline = meta.registryOrigin === 'online';
+    const registryLabel = registryOnline ? '在线列表' : (meta.registryError ? '本地回退' : '本地内置');
+    const registryUrl = meta.registryUrl || LOCAL_PLUGIN_REGISTRY;
+    const registryTitle = registryOnline
+      ? `在线读取：${meta.registryUrl}`
+      : (meta.registryError ? `在线插件列表读取失败，已回退本地内置：${meta.registryError}` : '本地内置插件列表');
     const workerOk = typeof Worker !== 'undefined';
     const installedTotal = all.reduce((n, p) => n + installedPluginWidgets(p).length, 0);
     const query = String(state.pluginQuery || '').trim();
@@ -9042,11 +9107,12 @@
         ${query ? `<button class="btn tiny ghost" type="button" data-plugin-search-clear>清除</button>` : ''}
       </div>
       ${tagBar}
-      <div class="plugin-store-bar">
-        <span>插件注册表 · ${all.length} 个${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
+      <div class="plugin-store-bar" title="${esc(registryTitle)}">
+        <span>插件注册表 · ${all.length} 个 · ${registryLabel}${query || selectedTag ? ` · 当前 ${visibleTotal} 个` : ''}${meta.updated ? ` · ${esc(meta.updated)}` : ''}</span>
         <span class="plugin-store-links">
           ${meta.spec ? `<a href="${esc(meta.spec)}" target="_blank" rel="noopener noreferrer">开发规范</a>` : ''}
-          <a href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>
+          <a href="${esc(registryUrl)}" target="_blank" rel="noopener noreferrer">plugins.json</a>
+          <button class="plugin-publish-link" type="button" data-plugin-refresh>刷新列表</button>
           <button class="plugin-publish-link" type="button" data-plugin-publish>发布插件</button>
         </span>
       </div>
@@ -9258,6 +9324,13 @@
 
   function renderSwPlugins(wrap, all) {
     const query = String(state.pluginQuery || '').trim();
+    const meta = state.storeMeta || {};
+    const registryOnline = meta.registryOrigin === 'online';
+    const registryLabel = registryOnline ? '在线列表' : (meta.registryError ? '本地回退' : '本地内置');
+    const registryUrl = meta.registryUrl || LOCAL_PLUGIN_REGISTRY;
+    const registryTitle = registryOnline
+      ? `在线读取：${meta.registryUrl}`
+      : (meta.registryError ? `在线插件列表读取失败，已回退本地内置：${meta.registryError}` : '本地内置插件列表');
     wrap.innerHTML = '';
     wrap.classList.add('sw-plugins');
 
@@ -9385,9 +9458,11 @@
     custom.classList.add('sw-plugin-custom');
     const links = document.createElement('div');
     links.className = 'sw-plugin-links';
-    links.innerHTML = `<span>共 ${all.length} 个 · 未安装 ${fresh.length}${updates.length ? ` · 可更新 ${updates.length}` : ''}${query ? ` · 匹配 ${shown}` : ''}</span>`
+    links.title = registryTitle;
+    links.innerHTML = `<span>共 ${all.length} 个 · 未安装 ${fresh.length}${updates.length ? ` · 可更新 ${updates.length}` : ''}${query ? ` · 匹配 ${shown}` : ''} · ${registryLabel}</span>`
+      + '<button type="button" class="sw-link" data-plugin-refresh>刷新列表</button>'
       + '<button type="button" class="sw-link" data-plugin-publish>发布插件</button>'
-      + '<a class="sw-link" href="./plugins/plugins.json" target="_blank" rel="noopener noreferrer">plugins.json</a>';
+      + `<a class="sw-link" href="${esc(registryUrl)}" target="_blank" rel="noopener noreferrer">plugins.json</a>`;
     foot.append(custom, links);
     rightCol.appendChild(foot);
     layout.appendChild(rightCol);
@@ -9963,9 +10038,10 @@
       const risk = String(manifest.risk || 'low');
       const riskLabel = PluginSecurity ? PluginSecurity.riskLabel(risk) : risk;
       const perms = PluginSecurity ? PluginSecurity.permissionText(manifest) : '';
+      const permParts = perms ? perms.split('；').map((part) => part.trim()).filter(Boolean) : [];
       const tags = Array.isArray(manifest.tags) ? manifest.tags.slice(0, 4) : [];
       chips.innerHTML = `<span class="sw-pm-chip risk-${esc(risk)}">${esc(riskLabel)}</span>`
-        + (perms ? `<span class="sw-pm-chip">${esc(perms)}</span>` : '')
+        + permParts.map((part) => `<span class="sw-pm-chip">${esc(part)}</span>`).join('')
         + (manifest.author ? `<span class="sw-pm-chip soft">${esc(manifest.author)}</span>` : '')
         + tags.map((tag) => `<span class="sw-pm-chip soft">${esc(tag)}</span>`).join('');
     }
@@ -11575,7 +11651,15 @@
           return;
         }
         const retryBtn = e.target.closest('[data-plugin-retry]');
-        if (retryBtn) { void renderPluginCatalog(); return; }
+        if (retryBtn) { void renderPluginCatalog({ refreshStore: true }); return; }
+        const refreshBtn = e.target.closest('[data-plugin-refresh]');
+        if (refreshBtn) {
+          if (refreshBtn.disabled) return;
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = '刷新中…';
+          void renderPluginCatalog({ refreshStore: true });
+          return;
+        }
         if (e.target.closest('[data-plugin-publish]')) { openPluginPublishDialog(); return; }
         const btn = e.target.closest('[data-add-plugin]');
         if (btn) { installPlugin(Number(btn.dataset.addPlugin)); return; }
