@@ -24,44 +24,44 @@ static void Show(string label, string raw)
 Show("status(初始)", host.Request("GET", "/plugins/sidecar/status", null, null));
 
 var watch = Stopwatch.StartNew();
-Show("call battery.scan#1", Post(host, "/plugins/sidecar/call", new
+Show("call sidecar-slow.ping#1", Post(host, "/plugins/sidecar/call", new
 {
-    pluginId = "peripheral-battery",
-    method = "battery.scan",
-    @params = new { includeSystem = true },
+    pluginId = "sidecar-slow",
+    method = "ping",
+    @params = new { },
 }));
 Console.WriteLine($"{"",-26} 耗时 {watch.ElapsedMilliseconds} ms");
 
 watch.Restart();
-Show("call battery.scan#2", Post(host, "/plugins/sidecar/call", new
+Show("call sidecar-slow.ping#2", Post(host, "/plugins/sidecar/call", new
 {
-    pluginId = "peripheral-battery",
-    method = "battery.scan",
-    @params = new { includeSystem = true },
+    pluginId = "sidecar-slow",
+    method = "ping",
+    @params = new { },
 }));
 Console.WriteLine($"{"",-26} 耗时 {watch.ElapsedMilliseconds} ms");
 
 Show("非法 pluginId", Post(host, "/plugins/sidecar/call", new
 {
     pluginId = "../../windows",
-    method = "battery.scan",
+    method = "ping",
 }));
 
 Show("未声明 sidecar", Post(host, "/plugins/sidecar/call", new
 {
     pluginId = "json",
-    method = "battery.scan",
+    method = "ping",
 }));
 
 Show("未知方法", Post(host, "/plugins/sidecar/call", new
 {
-    pluginId = "peripheral-battery",
+    pluginId = "sidecar-slow",
     method = "no.such.method",
 }));
 
 Show("status(调用后)", host.Request("GET", "/plugins/sidecar/status", null, null));
 
-Show("stop", Post(host, "/plugins/sidecar/stop", new { id = "peripheral-battery" }));
+Show("stop", Post(host, "/plugins/sidecar/stop", new { id = "sidecar-slow" }));
 
 host.Dispose();
 Console.WriteLine("disposed");

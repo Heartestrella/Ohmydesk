@@ -85,6 +85,7 @@ function gitOutput(argv) {
 }
 
 function riskOf(manifest) {
+  if (manifest.sidecar) return 'high';
   if (['cors', 'apis', 'companion', 'weapi'].some((key) => (manifest[key] || []).includes('*'))) return 'high';
   if ((manifest.apis || []).some((item) => ['openExternal', 'clipboard', 'notify'].includes(item))) return 'medium';
   if ((manifest.companion || []).some((item) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'http'].includes(item))) return 'medium';
@@ -155,7 +156,32 @@ if (manifest) {
     warn(`manifest.risk=${manifest.risk}，按运行时规则计算为 ${computedRisk}`);
   }
   manifest.risk = computedRisk;
-  if (computedRisk === 'high') warn('manifest 含 * 通配权限，属于高危');
+  if (computedRisk === 'high') warn(manifest.sidecar ? 'manifest 声明了 Python sidecar，属于高危' : 'manifest 含 * 通配权限，属于高危');
+  if (manifest.sidecar != null) {
+    const sidecar = manifest.sidecar;
+    if (typeof sidecar !== 'object' || Array.isArray(sidecar)) {
+      fail('manifest.sidecar 必须是对象');
+    } else {
+      const script = String(sidecar.entry || '').trim();
+      if (!script) fail('manifest.sidecar.entry 不能为空');
+      else if (/^[\\/]/.test(script) || /^[A-Za-z]:[\\/]/.test(script) || script.split(/[\\/]/).includes('..')) {
+        fail('manifest.sidecar.entry 必须是插件目录内的相对路径');
+      } else if (!/\.py$/i.test(script)) {
+        fail('manifest.sidecar.entry 必须是 .py 脚本');
+      } else if (manifestPath) {
+        const base = path.dirname(manifestPath);
+        const scriptPath = path.resolve(base, script);
+        if (!scriptPath.startsWith(base + path.sep)) fail('manifest.sidecar.entry 越出了插件目录');
+        else if (!fs.existsSync(scriptPath)) fail(`manifest.sidecar.entry 指向的脚本不存在：${script}`);
+      }
+      if (sidecar.timeoutMs != null) {
+        const timeout = Number(sidecar.timeoutMs);
+        if (!Number.isFinite(timeout) || timeout < 1000 || timeout > 120000) {
+          fail('sidecar.timeoutMs 必须在 1000-120000 之间');
+        }
+      }
+    }
+  }
   pass(`manifest 与 tag ${ref} 一致`);
 }
 

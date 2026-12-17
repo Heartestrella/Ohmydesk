@@ -9,7 +9,7 @@
     "系统与硬件",
     "外设"
   ],
-  "entry": "./plugins/peripheral-battery/plugin.js",
+  "entry": "./plugin.js",
   "cors": [],
   "apis": [
     "storage",

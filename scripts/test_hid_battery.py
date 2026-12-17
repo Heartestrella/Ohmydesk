@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SIDECAR = ROOT / "static" / "plugins" / "peripheral-battery" / "sidecar"
+SIDECAR = ROOT / "plugin-repos" / "peripheral-battery" / "sidecar"
 sys.path.insert(0, str(SIDECAR))
 
 import hid_protocols as hp  # noqa: E402

@@ -177,7 +177,7 @@ function normalizeOrigin(value) {
   } catch (_) { return ''; }
 }
 
-function checkManifest(manifest) {
+function checkManifest(manifest, manifestFile) {
   if (!manifest || typeof manifest !== 'object') {
     add('error', 'manifest-shape', 'manifest 必须是对象');
     return;
@@ -213,8 +213,37 @@ function checkManifest(manifest) {
   const wildcard = ['cors', 'apis', 'companion', 'weapi'].some((key) => (manifest[key] || []).includes('*'));
   const riskyApi = (manifest.apis || []).some((x) => ['openExternal', 'clipboard', 'notify'].includes(x));
   const riskyCompanion = (manifest.companion || []).some((x) => ['open-url', 'launch', 'clipboard', 'convert', 'convert-file', 'media-file', 'arknights', 'http'].includes(x));
-  const risk = wildcard ? 'high' : (riskyApi || riskyCompanion) ? 'medium' : 'low';
+  const risk = manifest.sidecar ? 'high' : (wildcard ? 'high' : (riskyApi || riskyCompanion) ? 'medium' : 'low');
   if (manifest.risk !== risk) add('error', 'manifest-risk', `manifest.risk=${manifest.risk}，按权限应为 ${risk}`);
+  if (manifest.sidecar != null) {
+    const sidecar = manifest.sidecar;
+    if (typeof sidecar !== 'object' || Array.isArray(sidecar)) {
+      add('error', 'manifest-sidecar', 'manifest.sidecar 必须是对象');
+    } else {
+      const script = String(sidecar.entry || '').trim();
+      if (!script) add('error', 'manifest-sidecar-entry', 'manifest.sidecar.entry 不能为空');
+      else if (/^[\\/]/.test(script) || /^[A-Za-z]:[\\/]/.test(script) || script.split(/[\\/]/).includes('..')) {
+        add('error', 'manifest-sidecar-entry', 'manifest.sidecar.entry 必须是插件目录内的相对路径');
+      } else if (!/\.py$/i.test(script)) {
+        add('error', 'manifest-sidecar-entry', 'manifest.sidecar.entry 必须是 .py 脚本');
+      } else if (manifestFile) {
+        const scriptPath = path.resolve(path.dirname(manifestFile), script);
+        const rootDir = path.resolve(path.dirname(manifestFile));
+        if (!scriptPath.startsWith(rootDir + path.sep)) {
+          add('error', 'manifest-sidecar-entry', 'manifest.sidecar.entry 越出了插件目录');
+        } else if (!fs.existsSync(scriptPath)) {
+          add('error', 'manifest-sidecar-entry', `sidecar 脚本不存在：${script}`);
+        }
+      }
+      if (sidecar.timeoutMs != null) {
+        const timeout = Number(sidecar.timeoutMs);
+        if (!Number.isFinite(timeout) || timeout < 1000 || timeout > 120000) {
+          add('error', 'manifest-sidecar-timeout', 'sidecar.timeoutMs 必须在 1000-120000 之间');
+        }
+      }
+      add('warning', 'manifest-sidecar-risk', '声明了 Python sidecar：以当前用户权限运行，安装前必须让用户确认高危风险');
+    }
+  }
 
   if (typeof manifest.settingsHtml === 'string') {
     for (const [re, label] of [
@@ -253,6 +282,9 @@ function scanPermissions(source, manifest) {
   }
   if (/\bctx\.we\b/.test(source) && !(manifest.weapi || []).length) {
     add('error', 'permission-weapi', '调用 ctx.we，但 manifest.weapi 为空');
+  }
+  if (/\bctx\.sidecar\b/.test(source) && !manifest.sidecar) {
+    add('error', 'permission-sidecar', '调用 ctx.sidecar，但 manifest.sidecar 未声明');
   }
   if (/\bview\s*:\s*['"]audio['"]/.test(source) && !api('media')) {
     add('error', 'permission-media', '返回 audio 视图，但 manifest.apis 未声明 media');
@@ -326,7 +358,7 @@ let manifest = null;
 if (fs.existsSync(manifestFile)) {
   manifest = readJson(manifestFile, path.relative(root, manifestFile));
   if (manifest) {
-    checkManifest(manifest);
+    checkManifest(manifest, manifestFile);
     scanPermissions(source, manifest);
     if (manifest.id && !source.includes(`id: '${manifest.id}'`) && !source.includes(`id: "${manifest.id}"`)) {
       add('warning', 'manifest-id-source', `源码里没有找到 id: '${manifest.id}'；如果使用变量导出可忽略`);

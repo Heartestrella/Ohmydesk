@@ -177,6 +177,8 @@ jsDelivr 会给 `.js` 正确的 `application/javascript`，raw.githubusercontent
 
 安装器会按 `pluginId` / `pluginUrl` 识别已安装卡片，写入 `pluginVersion` 和 `pluginPermissions`；清单版本变高时按钮变成「更新」。更新不会后台静默发生：用户点更新后，确认框会展示新增的 CORS / API / companion / WE API 权限。
 
+插件根目录可以附带 `README.md`：安装/更新确认框与插件设置页的「详细」视图会自动探测并安全渲染 Markdown；内置单文件插件读取 `static/plugins/<id>/README.md`。声明 `sidecar` 的外部 repo 插件在安装/更新时会被宿主按固定 tag 下载到本机插件缓存，再拉起 bundle 内的 Python 入口。
+
 完整注册表与 PR 规范见 `docs/PLUGIN-REGISTRY.md`。
 
 ## 边界

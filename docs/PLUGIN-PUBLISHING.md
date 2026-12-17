@@ -8,8 +8,10 @@ Ohmydesk 是独立的 Windows 桌面宿主，插件不需要依赖外部壁纸�
 2. 仓库必须是 **public**，否则客户端无法通过 jsDelivr 读取。
 3. 根目录至少包含：
    - `plugin.js`：默认导出 `run(ctx)`；
-   - `plugin.manifest.json`：声明 id、name、version、author、entry、cors、apis、tags。
+   - `plugin.manifest.json`：声明 id、name、version、author、entry、cors、apis、tags；
+   - 可选 `README.md`：安装确认框与插件设置页会自动探测并渲染，原始 HTML 会被转义清洗。
 4. 新插件不声明 `weapi`。需要系统信息、剪贴板、打开链接或媒体控制时，使用 `apis` 里的宿主能力；需要 `sysinfo`、`shortcuts`、`lyrics` 等 Native Host 操作时，在 `companion` 数组里声明实际用到的 op。`companion` 是历史字段名，不代表外部进程。
+5. 声明 `sidecar` 的插件（如外设电量）必须在仓库内附带 `sidecar/*.py`，入口写相对 `.py` 路径。客户端安装/更新时会把固定 tag 的仓库目录下载到本机插件缓存供宿主拉起，下载失败会中止安装。
 
 ## 2. manifest 最小示例
 

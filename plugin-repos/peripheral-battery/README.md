@@ -5,6 +5,8 @@
 
 ## 结构
 
+这是独立的第三方插件仓库，目录结构如下（`plugin.js`、`plugin.manifest.json` 位于仓库根目录）：
+
 ```
 peripheral-battery/
 ├── plugin.js               # 视图与提醒；通过 ctx.sidecar.call('battery.scan') 取数
@@ -16,8 +18,9 @@ peripheral-battery/
     └── hid_catalog.py      # 通用电竞外设 VID:PID → 型号名对照表
 ```
 
-插件目录必须放在 `static/plugins/<id>/`，入口脚本也必须在目录内——宿主会做路径校验，
-越界、绝对路径、非 `.py` 一律拒绝。
+插件通过注册表的 `source: repo` 条目分发。安装/更新时 Ohmydesk 宿主会把固定 tag 的插件目录
+下载到本机插件缓存，`sidecar.entry` 仍必须是插件目录内的相对 `.py` 路径——宿主会拒绝越界路径、
+绝对路径和非 `.py` 入口。运行时的 `plugin.js` 由客户端从 jsDelivr 固定 tag 加载。
 
 ## 权限
 
@@ -43,6 +46,7 @@ peripheral-battery/
   - VGN / CompX 17B 鼠标（`0x3554` 非 FA09，17B 握手 + 电量帧）
   - SinoWealth 20B（`258A:01BB` MCHOSE Z75S、`41E4:2004` G98V2）
   - ATK Beken 17B（`373B:11D9` Interrupt Out，含 A9 Ultimate 身份识别）
+  - Pulsar / ATK / VXE 17B command-`0x04` 电量帧（含 `373B:10C9` ATK A9 SE，以及已知的 X2 V2 Mini、VXE R1 SE+、R1 Pro Max、X2 CrazyLight Mini 接收器/有线 PID）
   - ATK A87 PRO（`373B:111F`，33B `02 96 24` 查询）
   - VXE 蜻蜓 R1 星闪版（`373B:1216 / 124C`，64B BITMOUSE `0x07/0x0F`）
   - MCHOSE 4D 帧鼠标（`3837` 白名单，`0x0900` 设备信息）；MCHOSE G87 V2 / K99 V3（`3837:3033 / 2020`，65B 性能帧）
@@ -67,20 +71,31 @@ BLE 与 HID 在 sidecar 中并行扫描（HID 自带约 6 秒时间预算，超�
 
 ## 本地验证
 
-```powershell
-# 1) 前端回归：manifest 校验 + 渲染/排序/提醒去重/降级
-node scripts/test-plugin-sidecar.mjs
+```bash
+# 结构检查 + 安全扫描 + 禁网契约测试（与 CI 一致）
+npm run check
+npm run security:scan
+npm test
 
-# 2) HID 协议单元测试：帧构建/校验和/抓包回放 + 假传输层 probe 流程 + 本机枚举冒烟
-python scripts\test_hid_battery.py
-
-# 3) 宿主 <-> Python 协议：冷启动、缓存、未知方法、超时强杀、重启
-$env:OHMYDESK_PYTHON="$PWD\runtime\python\python.exe"
-dotnet run --project tools\SidecarHarness -- "$PWD\static" peripheral-battery battery.scan '{"includeSystem":true}'
-
-# 4) 完整路由（TestServer，无 WebView2）
-dotnet run --project tools\HostProbe
+# 生成主仓库注册表条目
+npm run registry:entry -- --repo Heartestrella/ohmydesk-plugin-peripheral-battery
 ```
+
+Python sidecar 的协议与 HID 单元测试仍放在 Ohmydesk 主仓库的 `scripts/test_hid_battery.py`，
+由宿主联调时运行。
+
+## 发布到 Ohmydesk 插件目录
+
+1. 把本目录作为独立仓库根目录推送到 GitHub（例如 `Heartestrella/ohmydesk-plugin-peripheral-battery`）。
+2. 打稳定 tag，例如 `git tag v0.2.0 && git push origin v0.2.0`。Ohmydesk 客户端会把安装地址固定到
+   jsDelivr 解析出的 tag，并按同一 tag 下载仓库压缩包缓存 sidecar。
+3. 在 `Heartestrella/Ohmydesk` 的 `static/plugins/plugins.json` 里增加一个只含仓库地址的条目：
+
+   ```json
+   { "source": "repo", "repo": "Heartestrella/ohmydesk-plugin-peripheral-battery" }
+   ```
+
+4. 向主仓库提 PR，通过 CI 审查后即可在设置 → 插件 → 未安装中安装；以后发版只需打新 tag。
 
 ## 已知限制
 

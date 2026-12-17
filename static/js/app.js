@@ -2175,10 +2175,28 @@
     if (confirmResolver) settleConfirm(false);
     const title = $('#ghConfirmTitle');
     const text = $('#ghConfirmText');
+    const extra = $('#ghConfirmExtra');
     const ok = $('#ghConfirmOk');
     const cancel = $('#ghConfirmCancel');
     if (title) title.textContent = options.title || '确认操作';
-    if (text) text.textContent = String(message || '');
+    if (text) {
+      text.textContent = String(message || '');
+      text.hidden = !String(message || '');
+    }
+    let hasExtra = false;
+    if (extra) {
+      const extraHtml = String(options.extraHtml || '').trim();
+      if (extraHtml) {
+        extra.innerHTML = PluginSecurity && typeof PluginSecurity.sanitizeHtml === 'function'
+          ? PluginSecurity.sanitizeHtml(extraHtml)
+          : extraHtml;
+        hasExtra = true;
+      } else {
+        extra.innerHTML = '';
+      }
+      extra.hidden = !hasExtra;
+    }
+    modal.classList.toggle('gh-confirm-wide', Boolean(options.wide || hasExtra));
     if (ok) {
       ok.textContent = options.okText || '确定';
       ok.classList.toggle('gh-confirm-ok', options.danger !== false);
@@ -8813,6 +8831,18 @@
     </div>`;
   }
 
+  async function loadPluginReadme(entry, manifest) {
+    if (!window.OhmydeskReadme) return null;
+    try {
+      return await window.OhmydeskReadme.fetchReadme({
+        pluginUrl: entry?.url || '',
+        manifestUrl: entry?.manifestUrl || manifest?.manifestUrl || '',
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function confirmPluginInstall(entry, manifest, previousPermissions = null, isUpdate = false) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
     const description = String(entry.description || manifest.description || '').trim();
@@ -8834,11 +8864,23 @@
         ? '只安装你信任来源的插件。'
         : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
+    const readme = await loadPluginReadme(entry, manifest);
+    const extraHtml = readme && window.OhmydeskReadme
+      ? `<div class="plugin-readme-box">
+          <div class="plugin-readme-head">
+            <span>插件说明</span>
+            <em>README.md</em>
+          </div>
+          <div class="plugin-readme">${window.OhmydeskReadme.renderReadmeHtml(readme.text)}</div>
+        </div>`
+      : '';
     return shellConfirm(lines.join('\n'), {
       title: `${isUpdate ? '更新' : '安装'}「${entry.name}」`,
       okText: isUpdate ? '更新' : '安装',
       cancelText: '取消',
       danger: manifest.risk === 'high' || delta.length > 0,
+      extraHtml,
+      wide: Boolean(readme),
     });
   }
 
@@ -9397,6 +9439,41 @@
     return true;
   }
 
+  async function stageExternalPluginSidecar(entry, manifest) {
+    if (!manifest?.sidecar) return null;
+    const isRepo = entry?.source === 'repo' || Boolean(entry?.repo);
+    if (!isRepo) return null;
+    const repo = String(entry.repo || '').trim();
+    const ref = String(entry.resolvedRef || entry.ref || '').trim();
+    if (!repo || !ref || ref === 'latest') {
+      throw new Error('外部插件缺少固定版本 tag，无法准备 Python sidecar');
+    }
+    const manifestFile = String(entry.manifest || 'plugin.manifest.json').trim() || 'plugin.manifest.json';
+    let res;
+    try {
+      res = await fetch('/plugins/sidecar/stage', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: manifest.id,
+          repo,
+          ref,
+          path: entry.path || '',
+          manifest: manifestFile,
+        }),
+      });
+    } catch (err) {
+      throw new Error(`Native Host 未响应：${err.message || err}`);
+    }
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* 非 JSON 错误体 */ }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
   async function installPlugin(index) {
     const entry = (state.pluginList || BUILTIN_PLUGINS)[index];
     if (!entry || !state.config) return;
@@ -9422,6 +9499,12 @@
       ? (installed.map((w) => w.options?.pluginPermissions).find(Boolean) || null)
       : null;
     if (!(await confirmPluginInstall(entry, manifest, previousPermissions, stale))) return;
+    try {
+      await stageExternalPluginSidecar(entry, manifest);
+    } catch (err) {
+      toast(`插件准备失败：${err.message || err}`, 'err');
+      return;
+    }
     if (stale) {
       installed.forEach((w) => {
         w.options = w.options || {};
@@ -9982,6 +10065,10 @@
               ${fieldHtml('refresh')}
             </div>
           </section>
+          <section class="sw-pm-sec sw-pm-readme-sec" id="swPmReadmeSec" hidden>
+            <div class="sw-pm-sec-head">插件说明</div>
+            <div class="plugin-readme" id="swPmReadme"></div>
+          </section>
           <div id="swPmSettingsHome"></div>
         </div>
         <div class="sw-pm-sec sw-pm-config" id="swPmConfig">
@@ -10200,6 +10287,21 @@
     }
   }
 
+  async function hydratePluginReadme(manifest, opts = {}) {
+    const sec = $('#swPmReadmeSec');
+    const box = $('#swPmReadme');
+    if (!sec || !box || !window.OhmydeskReadme) return;
+    sec.hidden = true;
+    box.innerHTML = '';
+    const pluginUrl = String(opts.pluginUrl || '').trim();
+    const manifestUrl = String(manifest?.manifestUrl || opts.manifestUrl || '').trim();
+    if (!pluginUrl && !manifestUrl) return;
+    const found = await window.OhmydeskReadme.fetchReadme({ pluginUrl, manifestUrl });
+    if (!found || !box.isConnected || state.modal?.preset?.type !== 'jsplugin') return;
+    box.innerHTML = window.OhmydeskReadme.renderReadmeHtml(found.text);
+    sec.hidden = !box.innerHTML.trim();
+  }
+
   // 插件设置只从 manifest 读取，不再 import 插件代码；这样打开设置面板
   // 不会执行第三方插件的顶层代码，也不会在主线程给它 window/fetch。
   async function hydratePluginSettings(opts = {}) {
@@ -10226,6 +10328,7 @@
       // 设置窗口的插件二级页面：头和权限信息在 hero 里，槽位只渲染插件自己的配置项
       if (swEditor) {
         swUpdatePluginHero(manifest, opts);
+        void hydratePluginReadme(manifest, opts);
         if (!fields.length && !custom) {
           swSetPluginEmpty('这个插件不需要额外配置 直接保存即可');
           return;

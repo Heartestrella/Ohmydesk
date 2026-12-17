@@ -789,11 +789,23 @@ def atk_a87_parse(report: bytes) -> tuple[int, bool] | None:
 
 
 def probe_atk_output(descs: list[HidDescriptor], deadline: float) -> list[HidReading]:
-    """373B:11D9 使用 17B Interrupt Out/In（无 Feature）；严禁写前 drain。"""
+    """Pulsar / ATK / VXE 兼容设备使用 17B command-0x04 查询帧。"""
+    supported_ids = {
+        (0x373B, 0x10C9): "ATK A9 SE",
+        (0x373B, 0x1085): "VXE Dragonfly R1 SE / SE+",
+        (0x373B, 0x11D9): "ATK F1 Ultimate 2.0",
+        (0x3554, 0xF508): "Pulsar X2 V2 Mini",
+        (0x3554, 0xF507): "Pulsar X2 V2 Mini",
+        (0x3554, 0xF58A): "VXE R1 Pro Max",
+        (0x3554, 0xF58C): "VXE R1 Pro Max",
+        (0x3554, 0xF58F): "ATK VXE R1 SE+",
+        (0x3710, 0x5406): "Pulsar X2 CrazyLight Mini",
+        (0x3710, 0x3414): "Pulsar X2 CrazyLight Mini",
+    }
     for desc in descs:
         if _expired(deadline):
             break
-        if desc.vid != 0x373B or desc.pid != 0x11D9:
+        if (desc.vid, desc.pid) not in supported_ids:
             continue
         if desc.usage_page != 0xFF02 or desc.usage != 0x0002:
             continue
@@ -803,8 +815,9 @@ def probe_atk_output(descs: list[HidDescriptor], deadline: float) -> list[HidRea
         if not dev.open(require_io=True):
             continue
         try:
-            if not dev.write(atk_build_we_battery_request(), 500):
-                continue
+            # Some Windows receiver collections return a valid interrupt reply
+            # even when WriteFile reports a failure. Trust the validated reply.
+            dev.write(atk_build_we_battery_request(), 500)
             reply = None
             for _ in range(3):
                 rx = dev.read(timeout_ms=350)
@@ -816,9 +829,9 @@ def probe_atk_output(descs: list[HidDescriptor], deadline: float) -> list[HidRea
             parsed = atk_parse_we_battery(reply) if reply else None
             if parsed is None:
                 continue
-            name = "ATK F1 Ultimate 2.0"
-            # 尝试读 A9 Ultimate 身份帧（失败则保留默认名）
-            if dev.write(atk_build_a9_identity_request(), 400):
+            name = supported_ids[(desc.vid, desc.pid)]
+            # F1 Ultimate 2.0 的 PID 可对应不同型号，尝试读取 A9 身份帧。
+            if desc.pid == 0x11D9 and dev.write(atk_build_a9_identity_request(), 400):
                 rx_id = dev.read(timeout_ms=250)
                 if rx_id is not None and atk_is_a9_identity(rx_id):
                     name = "ATK A9 Ultimate"

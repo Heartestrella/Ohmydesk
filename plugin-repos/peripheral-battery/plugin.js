@@ -14,7 +14,7 @@ export const manifest = {
   author: 'Ohmydesk',
   description: '读取蓝牙 / HID 外设电量：插件自带 Python sidecar，支持 BLE GATT、2.4G 接收器与有线外设的厂商 HID 协议',
   tags: ['系统与硬件', '外设'],
-  entry: './plugins/peripheral-battery/plugin.js',
+  entry: './plugin.js',
   cors: [],
   apis: ['storage', 'notify'],
   companion: [],

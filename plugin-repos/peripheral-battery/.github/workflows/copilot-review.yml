@@ -1,0 +1,35 @@
+name: copilot-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  request:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Copilot code review
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_REVIEW_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::未配置 COPILOT_REVIEW_TOKEN；请在仓库 Settings -> Rules 中启用 Automatically request Copilot code review。"
+            exit 0
+          fi
+          if ! gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/requested_reviewers" \
+            --input - <<'JSON'
+          {"reviewers":["copilot-pull-request-reviewer[bot]"]}
+          JSON
+          then
+            echo "::warning::Copilot review request failed; it may already be requested, or the token lacks Copilot access."
+          fi

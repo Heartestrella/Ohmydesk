@@ -126,8 +126,10 @@ serve({"battery.scan": scan})
 
 - **sidecar 不是沙箱**：脚本以当前用户身份运行，能读写文件、调用任意系统接口；manifest 声明
   `sidecar` 一律判定为 `high` 风险，安装/启用时必须让用户看到「外部脚本」警告。
-- 只能是**目录形式**的插件（`static/plugins/<id>/`），入口必须是目录内的 `.py`，越界路径、符号链接、
-  绝对路径和 `/` 开头的路径全部拒绝；目录里堆着别人的 manifest 也会拒绝。
+- sidecar 插件必须是**目录形式**：官方内置位于 `static/plugins/<id>/`；外部 `source: repo`
+  插件在安装/更新时由宿主把固定 tag 的插件目录落到 `%LOCALAPPDATA%\OhmydeskDesktop\plugin-cache\<id>/`。
+  入口必须是插件目录内的 `.py`，越界路径、符号链接、绝对路径和 `/` 开头的路径全部拒绝；
+  目录里堆着别人的 manifest 也会拒绝。
 - 进程由 Job Object 兜底（宿主退出即整棵进程树结束），单次调用超时立即强杀并回收会话，
   下一次调用重新拉起；连续 5 分钟无调用自动退出。
 - 每个插件同一时刻只有一个请求在飞，避免插件自己把协议写乱；响应帧上限 8MB。
@@ -240,10 +242,14 @@ const data = await ctx.companion.get('lyrics', {
 安装/更新时：
 
 1. 读取并校验 manifest；
-2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；
-3. 有 `*` 或高危权限时弹窗列出具体风险；
-4. 安装后把 `manifestUrl` 和稳定的 `pluginId` 写入组件选项；
-5. Native Host 把安装状态写入本机插件注册表，设置页通过 `/plugins/*` 读取、启停和删除。
+2. 校验 `id`、`version`、`cors`、`apis`、`companion`、`weapi`；声明 `sidecar` 时按高危处理并校验入口路径；
+3. 有 `*`、`sidecar` 或高危权限时弹窗列出具体风险；
+4. 自动探测插件目录的 `README.md`（内置单文件插件为 `static/plugins/<id>/README.md`）；
+   存在时在确认框内安全渲染 Markdown（原始 HTML 转义并清洗），不存在则不显示说明区；
+5. `source: repo` 且声明 `sidecar` 的插件，宿主按固定 tag 下载仓库压缩包，校验 manifest.id 与
+   sidecar 入口后解压到 `plugin-cache/<id>/`；下载或校验失败时中止安装/更新；
+6. 安装后把 `manifestUrl` 和稳定的 `pluginId` 写入组件选项；
+7. Native Host 把安装状态写入本机插件注册表，设置页通过 `/plugins/*` 读取、启停和删除。
 
 插件状态以页面配置和 Native Host 注册表为准；页面同步不会覆盖宿主侧的启用/禁用状态。
 

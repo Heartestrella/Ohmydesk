@@ -11,6 +11,6 @@
   "apis": [],
   "companion": [],
   "weapi": [],
-  "sidecar": { "entry": "../peripheral-battery/sidecar/main.py" },
+  "sidecar": { "entry": "../sidecar-slow/sidecar/main.py" },
   "risk": "high"
 }

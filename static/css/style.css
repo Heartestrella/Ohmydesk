@@ -1802,7 +1802,104 @@ button.plugin-list-item {
 .gh-confirm-text { margin: 0; color: var(--color-foreground); font-size: var(--text-ui-base); line-height: 1.6; white-space: pre-wrap; }
 .gh-confirm-ok { background: #b3261e; border-color: #b3261e; color: #fff; }
 .gh-confirm-ok:hover { background: #8f1d17; border-color: #8f1d17; }
+.gh-confirm .modal-body { gap: 10px; }
+.gh-confirm.gh-confirm-wide .modal-card { width: min(680px, 100%); }
+.gh-confirm-extra[hidden] { display: none; }
 html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
+
+/* 插件 README（安装确认框与插件设置页共用） */
+.plugin-readme-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.plugin-readme-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-ui-xs);
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+.plugin-readme-head em {
+  font-style: normal;
+  font-weight: 400;
+  font-family: var(--font-mono);
+  font-size: var(--text-ui-xxs);
+  color: var(--color-foreground-subtlest);
+}
+.gh-confirm .plugin-readme-box .plugin-readme { max-height: 300px; overflow: auto; padding-right: 2px; }
+.sw-pm-readme-sec .plugin-readme {
+  max-height: 360px;
+  overflow: auto;
+  padding: 2px 4px 2px 0;
+}
+.plugin-readme {
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plugin-readme > :first-child { margin-top: 0; }
+.plugin-readme > :last-child { margin-bottom: 0; }
+.plugin-readme h1,
+.plugin-readme h2,
+.plugin-readme h3,
+.plugin-readme h4,
+.plugin-readme h5,
+.plugin-readme h6 {
+  margin: 14px 0 6px;
+  color: var(--color-foreground);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.plugin-readme h1 { font-size: 16px; }
+.plugin-readme h2 { font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid var(--color-border); }
+.plugin-readme h3 { font-size: 13px; }
+.plugin-readme h4,
+.plugin-readme h5,
+.plugin-readme h6 { font-size: 12px; }
+.plugin-readme p { margin: 6px 0; }
+.plugin-readme ul,
+.plugin-readme ol { margin: 6px 0; padding-left: 20px; }
+.plugin-readme li { margin: 3px 0; }
+.plugin-readme li > ul,
+.plugin-readme li > ol { margin: 3px 0; }
+.plugin-readme strong { color: var(--color-foreground); font-weight: 600; }
+.plugin-readme a { color: var(--color-accent, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+.plugin-readme code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--color-foreground);
+}
+.plugin-readme pre {
+  margin: 8px 0;
+  padding: 9px 10px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-foreground) 6%, transparent);
+}
+.plugin-readme pre code { padding: 0; background: transparent; font-size: 11.5px; line-height: 1.55; }
+.plugin-readme blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--color-border));
+  color: var(--color-foreground-subtlest);
+}
+.plugin-readme hr { margin: 10px 0; border: 0; border-top: 1px solid var(--color-border); }
+.plugin-readme table { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 11.5px; }
+.plugin-readme th,
+.plugin-readme td { padding: 5px 7px; border: 1px solid var(--color-border); text-align: left; vertical-align: top; }
+.plugin-readme th { background: color-mix(in srgb, var(--color-foreground) 6%, transparent); color: var(--color-foreground); font-weight: 600; }
 
 .preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .preset {

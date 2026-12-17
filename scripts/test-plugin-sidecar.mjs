@@ -76,13 +76,13 @@ check('权限说明包含外部脚本', () => {
 });
 
 console.log('\n外设电量插件');
-const pluginPath = path.join(root, 'static/plugins/peripheral-battery/plugin.js');
+const pluginPath = path.join(root, 'plugin-repos/peripheral-battery/plugin.js');
 const mod = await import(pathToFileURL(pluginPath).href);
 const plugin = mod.default;
 
 check('导出 run 且 manifest 与磁盘文件一致', () => {
   assert.equal(typeof plugin.run, 'function');
-  const disk = JSON.parse(fs.readFileSync(path.join(root, 'static/plugins/peripheral-battery/plugin.manifest.json'), 'utf8'));
+  const disk = JSON.parse(fs.readFileSync(path.join(root, 'plugin-repos/peripheral-battery/plugin.manifest.json'), 'utf8'));
   for (const key of ['schema', 'id', 'name', 'version', 'entry', 'cors', 'apis', 'companion', 'weapi', 'risk']) {
     assert.deepEqual(mod.manifest[key], disk[key], `字段 ${key} 不一致`);
   }

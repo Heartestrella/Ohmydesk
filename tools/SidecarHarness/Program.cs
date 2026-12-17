@@ -5,17 +5,38 @@ using Ohmydesk.Desktop.Native.Plugins;
 // 用法：
 //   SidecarHarness <staticRoot> [pluginId] [method] [jsonParams]
 // 例：
-//   SidecarHarness C:\repo\static peripheral-battery battery.scan {"includeSystem":true}
+//   SidecarHarness C:\repo\static sidecar-slow ping "{}"
+//   SidecarHarness --stage <staticRoot> peripheral-battery owner/repo v0.2.0
+//
+// 外部插件 sidecar 需先通过 --stage 模拟宿主按 tag 下载到本地插件缓存
+// （可用 OHMYDESK_PLUGIN_STAGE_BASE 指向本地测试服务器）。
+
+var log = new Action<string>(line => Console.WriteLine($"[log] {line}"));
+
+if (args.ElementAtOrDefault(0) == "--stage")
+{
+    var stageRoot = args.ElementAtOrDefault(1) ?? Path.Combine(Environment.CurrentDirectory, "static");
+    var stageId = args.ElementAtOrDefault(2) ?? "peripheral-battery";
+    var stageRepo = args.ElementAtOrDefault(3) ?? "";
+    var stageRef = args.ElementAtOrDefault(4) ?? "";
+    using var stageService = new PluginSidecarService(stageRoot, log);
+    var staged = await stageService.StageAsync(stageId, stageRepo, stageRef);
+    Console.WriteLine($"staged     = {staged.ToJsonString()}");
+    var stagedDescriptor = stageService.ResolveDescriptor(stageId);
+    Console.WriteLine($"descriptor = {stagedDescriptor.PluginDir} :: {stagedDescriptor.EntryPath}");
+    var ping = await stageService.CallAsync(stageId, "ping", null);
+    Console.WriteLine($"ping       = {ping?.ToJsonString() ?? "(null)"}");
+    return 0;
+}
 
 var staticRoot = args.ElementAtOrDefault(0) ?? Path.Combine(Environment.CurrentDirectory, "static");
-var pluginId = args.ElementAtOrDefault(1) ?? "peripheral-battery";
-var method = args.ElementAtOrDefault(2) ?? "battery.scan";
+var pluginId = args.ElementAtOrDefault(1) ?? "sidecar-slow";
+var method = args.ElementAtOrDefault(2) ?? "ping";
 var json = args.ElementAtOrDefault(3) ?? "{}";
 
 Console.WriteLine($"staticRoot = {staticRoot}");
 Console.WriteLine($"python     = {Environment.GetEnvironmentVariable("OHMYDESK_PYTHON") ?? "(default)"}");
 
-var log = new Action<string>(line => Console.WriteLine($"[log] {line}"));
 using var service = new PluginSidecarService(staticRoot, log);
 
 Console.WriteLine($"runtime    = {service.RuntimeAvailable} / {service.PythonPath}");

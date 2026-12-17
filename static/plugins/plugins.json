@@ -1,43 +1,9 @@
 {
   "schema": 2,
   "name": "Ohmydesk Desktop 插件注册表",
-  "updated": "2026-12-09",
+  "updated": "2026-12-17",
   "spec": "https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
-    {
-      "id": "peripheral-battery",
-      "source": "bundled",
-      "entry": "./plugins/peripheral-battery/plugin.js",
-      "manifest": "./plugins/peripheral-battery/plugin.manifest.json",
-      "name": "外设电量",
-      "description": "蓝牙 / HID 外设电量：插件自带 Python sidecar，直接读系统 BLE GATT 与电源接口",
-      "icon": "🔋",
-      "size": "medium",
-      "version": "0.2.0",
-      "author": "Ohmydesk",
-      "official": true,
-      "engine": "js",
-      "permissions": {
-        "cors": [],
-        "apis": [
-          "storage",
-          "notify"
-        ],
-        "companion": [],
-        "weapi": [],
-        "risk": "high"
-      },
-      "tags": [
-        "系统与硬件",
-        "外设"
-      ],
-      "options": {
-        "threshold": 20,
-        "notify": true,
-        "includeSystem": false,
-        "timeout": 15000
-      }
-    },
     {
       "id": "arknights",
       "source": "bundled",

@@ -640,7 +640,37 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        // 插件 Python sidecar：只有 static/plugins/<id> 且 manifest 声明了 sidecar 才能跑。
+        // 插件 Python sidecar：官方内置走 static/plugins/<id>，外部 repo 插件在安装/更新时
+        // 由页面按固定 tag 调用 /plugins/sidecar/stage 落到本地 plugin-cache/<id>。
+        app.MapPost("/plugins/sidecar/stage", async (HttpContext context) =>
+        {
+            PluginStageRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<PluginStageRequest>(Json);
+            }
+            catch (JsonException)
+            {
+                return Results.Json(new { ok = false, error = "bad json" }, Json, statusCode: 400);
+            }
+            try
+            {
+                var result = await _sidecar!.StageAsync(
+                    request?.Id ?? "",
+                    request?.Repo ?? "",
+                    request?.Ref ?? "",
+                    request?.Path ?? "",
+                    request?.Manifest ?? "plugin.manifest.json",
+                    context.RequestAborted);
+                return Results.Json(result, Json);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"[sidecar] stage {request?.Id} 失败: {ex.Message}");
+                return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 400);
+            }
+        });
+
         app.MapGet("/plugins/sidecar/status", async () =>
             Results.Json(await _sidecar!.StatusAsync(), Json));
 
@@ -1464,4 +1494,5 @@ public sealed class NativeHostService : IDisposable
     private sealed record PluginToggleRequest(string? Id, bool? Enabled);
     private sealed record PluginIdRequest(string? Id);
     private sealed record SidecarCallRequest(string? PluginId, string? Method, JsonNode? Params);
+    private sealed record PluginStageRequest(string? Id, string? Repo, string? Ref, string? Path, string? Manifest);
 }

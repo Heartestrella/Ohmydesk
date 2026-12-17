@@ -2,9 +2,13 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -53,7 +57,13 @@ public sealed class PluginSidecarService : IDisposable
     private const int MaxFrame = 8 * 1024 * 1024;
     private const int DefaultTimeoutMs = 30000;
     private const int MaxTimeoutMs = 120000;
+    private const long MaxStageArchiveBytes = 25 * 1024 * 1024;
+    private const long MaxStageExtractedBytes = 30 * 1024 * 1024;
+    private const int MaxStageFiles = 2000;
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
+    private static readonly Regex PluginIdRegex = new("^[a-z0-9][a-z0-9-]*$", RegexOptions.Compiled);
+    private static readonly Regex RepoRegex = new("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.Compiled);
+    private static readonly Regex RefRegex = new("^[A-Za-z0-9._-]+$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions FrameJson = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -61,6 +71,7 @@ public sealed class PluginSidecarService : IDisposable
 
     private readonly string _staticRoot;
     private readonly string _dataRoot;
+    private readonly string _cacheRoot;
     private readonly string _runtimeDir;
     private readonly Action<string> _log;
     private readonly ConcurrentDictionary<string, SidecarSession> _sessions = new(StringComparer.Ordinal);
@@ -74,9 +85,19 @@ public sealed class PluginSidecarService : IDisposable
         _dataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "OhmydeskDesktop", "plugin-data");
+        _cacheRoot = ResolveCacheRoot();
         _runtimeDir = Path.Combine(AppContext.BaseDirectory, "runtime", "python");
         _log = log ?? (_ => { });
         _idleTimer = new System.Threading.Timer(_ => SweepIdle(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private static string ResolveCacheRoot()
+    {
+        var custom = Environment.GetEnvironmentVariable("OHMYDESK_PLUGIN_CACHE");
+        if (!string.IsNullOrWhiteSpace(custom)) return Path.GetFullPath(custom);
+        return Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OhmydeskDesktop", "plugin-cache"));
     }
 
     public string PythonPath
@@ -190,19 +211,35 @@ public sealed class PluginSidecarService : IDisposable
         }
     }
 
-    /// <summary>校验插件目录、manifest 和入口脚本，任何越界都被拒绝。</summary>
+    /// <summary>
+    /// 解析插件的 sidecar 目录：优先 static/plugins/&lt;id&gt;（官方内置），
+    /// 其次下载缓存 plugin-cache/&lt;id&gt;（外部 repo 插件在安装/更新时按固定 tag 落地）。
+    /// </summary>
     public PluginSidecarDescriptor ResolveDescriptor(string pluginId)
     {
         var id = (pluginId ?? "").Trim();
-        if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-z0-9][a-z0-9-]*$"))
+        if (!PluginIdRegex.IsMatch(id))
             throw new InvalidOperationException($"插件 id 非法：{pluginId}");
 
-        var pluginsRoot = Path.GetFullPath(Path.Combine(_staticRoot, "plugins"));
-        var dir = Path.GetFullPath(Path.Combine(pluginsRoot, id));
-        if (!dir.StartsWith(pluginsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("插件目录越界");
-        if (!Directory.Exists(dir))
-            throw new InvalidOperationException($"插件 {id} 不是目录形式，无法使用 sidecar");
+        var staticPluginsRoot = Path.GetFullPath(Path.Combine(_staticRoot, "plugins"));
+        var staticDir = Path.GetFullPath(Path.Combine(staticPluginsRoot, id));
+        string dir;
+        if (Directory.Exists(staticDir))
+        {
+            if (!staticDir.StartsWith(staticPluginsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("插件目录越界");
+            dir = staticDir;
+        }
+        else
+        {
+            var cacheRoot = Path.GetFullPath(_cacheRoot);
+            var cacheDir = Path.GetFullPath(Path.Combine(cacheRoot, id));
+            if (!cacheDir.StartsWith(cacheRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("插件目录越界");
+            if (!Directory.Exists(cacheDir))
+                throw new InvalidOperationException($"插件 {id} 不是目录形式，无法使用 sidecar");
+            dir = cacheDir;
+        }
 
         var manifestPath = FindManifest(dir, id)
             ?? throw new InvalidOperationException($"插件 {id} 缺少 manifest，无法启动 sidecar");
@@ -249,6 +286,245 @@ public sealed class PluginSidecarService : IDisposable
             EntryPath = entryPath,
             TimeoutMs = timeout,
         };
+    }
+
+    /// <summary>
+    /// 把外部 repo 插件按固定 tag 下载到 plugin-cache/&lt;id&gt;/，供 sidecar 启动使用。
+    /// 只接受 GitHub owner/repo + 稳定 tag 形式的 ref；zip 只解压 manifest 所在目录及其子目录。
+    /// </summary>
+    public async Task<JsonObject> StageAsync(
+        string pluginId,
+        string repo,
+        string reference,
+        string path = "",
+        string manifestFile = "plugin.manifest.json",
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(PluginSidecarService));
+        var id = (pluginId ?? "").Trim();
+        if (!PluginIdRegex.IsMatch(id)) throw new InvalidOperationException($"插件 id 非法：{pluginId}");
+        var repoName = (repo ?? "").Trim().Trim('/');
+        if (!RepoRegex.IsMatch(repoName)) throw new InvalidOperationException($"插件仓库非法：{repo}");
+        var refName = (reference ?? "").Trim();
+        if (refName.Length == 0 || refName is "." or ".." || !RefRegex.IsMatch(refName))
+            throw new InvalidOperationException($"插件版本 tag 非法：{reference}");
+
+        var relDir = NormalizeStagePath(path, allowEmpty: true);
+        var manifestRel = NormalizeStagePath(manifestFile.Length == 0 ? "plugin.manifest.json" : manifestFile, allowEmpty: false);
+        if (!manifestRel.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("manifest 必须是 .json 文件");
+
+        var staticDir = Path.GetFullPath(Path.Combine(_staticRoot, "plugins", id));
+        if (Directory.Exists(staticDir))
+        {
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["id"] = id,
+                ["builtin"] = true,
+                ["skipped"] = true,
+            };
+        }
+
+        var cacheRoot = Path.GetFullPath(_cacheRoot);
+        Directory.CreateDirectory(cacheRoot);
+        var stagingRoot = Path.GetFullPath(Path.Combine(cacheRoot, $".stage-{id}-{Guid.NewGuid():N}"));
+        Directory.CreateDirectory(stagingRoot);
+
+        try
+        {
+            var archiveBytes = await DownloadStageArchiveAsync(repoName, refName, cancellationToken);
+            using var archive = new ZipArchive(new MemoryStream(archiveBytes, writable: false), ZipArchiveMode.Read);
+
+            var wanted = relDir.Length > 0 ? $"{relDir}/{manifestRel}" : manifestRel;
+            ZipArchiveEntry? manifestEntry = null;
+            var manifestFullName = "";
+            var bestPrefixLength = int.MaxValue;
+            foreach (var entry in archive.Entries)
+            {
+                var full = NormalizeZipPath(entry.FullName);
+                if (full.Length == 0 || full.EndsWith('/')) continue;
+                string? prefix = null;
+                if (full.Equals(wanted, StringComparison.Ordinal)) prefix = "";
+                else if (full.EndsWith("/" + wanted, StringComparison.Ordinal)) prefix = full[..^(wanted.Length)];
+                if (prefix is null) continue;
+                if (prefix.Length < bestPrefixLength)
+                {
+                    bestPrefixLength = prefix.Length;
+                    manifestEntry = entry;
+                    manifestFullName = full;
+                }
+            }
+            if (manifestEntry is null)
+                throw new InvalidOperationException($"插件仓库 {repoName}@{refName} 中找不到 {wanted}");
+
+            // manifest 所在目录就是插件根目录（保留尾部 /）
+            var prefixLength = manifestFullName.Length - manifestRel.Length;
+            var pluginPrefix = manifestFullName[..prefixLength];
+            if (pluginPrefix.Length > 0 && !pluginPrefix.EndsWith('/'))
+                throw new InvalidOperationException("插件 manifest 路径异常");
+
+            JsonObject manifest;
+            await using (var manifestStream = manifestEntry.Open())
+            {
+                var manifestBytes = await ReadLimitedAsync(manifestStream, 1024 * 1024, cancellationToken);
+                try
+                {
+                    manifest = JsonNode.Parse(manifestBytes) as JsonObject
+                        ?? throw new InvalidOperationException("插件 manifest 不是 JSON 对象");
+                }
+                catch (JsonException ex)
+                {
+                    throw new InvalidOperationException($"插件 manifest 解析失败：{ex.Message}");
+                }
+            }
+
+            var manifestId = manifest["id"]?.GetValue<string>()?.Trim() ?? "";
+            if (!string.Equals(manifestId, id, StringComparison.Ordinal))
+                throw new InvalidOperationException($"插件仓库 manifest.id={manifestId} 与预期 id={id} 不一致");
+            if (manifest["sidecar"] is not JsonObject sidecar)
+                throw new InvalidOperationException($"插件 {id} 的 manifest 没有声明 sidecar");
+            var sidecarEntry = sidecar["entry"]?.GetValue<string>()?.Trim() ?? "";
+            var sidecarRel = NormalizeStagePath(sidecarEntry, allowEmpty: false);
+            if (!sidecarRel.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("sidecar.entry 必须是 .py 脚本");
+
+            var sidecarFull = pluginPrefix + sidecarRel;
+            var sidecarFound = archive.Entries.Any((entry) => NormalizeZipPath(entry.FullName).Equals(sidecarFull, StringComparison.Ordinal));
+            if (!sidecarFound)
+                throw new InvalidOperationException($"sidecar 脚本不存在：{sidecarRel}");
+
+            long totalBytes = 0;
+            var fileCount = 0;
+            var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+            {
+                var full = NormalizeZipPath(entry.FullName);
+                if (full.Length == 0 || full.EndsWith('/')) continue;
+                if (!full.StartsWith(pluginPrefix, StringComparison.Ordinal)) continue;
+                var rel = full[pluginPrefix.Length..];
+                var safeRel = NormalizeStagePath(rel, allowEmpty: false);
+                if (((uint)entry.ExternalAttributes >> 16 & 0xF000) == 0xA000)
+                    throw new InvalidOperationException($"插件仓库包含符号链接：{safeRel}");
+                if (entry.Length < 0 || entry.Length > 8 * 1024 * 1024)
+                    throw new InvalidOperationException($"插件文件过大：{safeRel}");
+                fileCount += 1;
+                if (fileCount > MaxStageFiles)
+                    throw new InvalidOperationException($"插件文件数量超过上限 {MaxStageFiles}");
+                totalBytes += entry.Length;
+                if (totalBytes > MaxStageExtractedBytes)
+                    throw new InvalidOperationException("插件解压后体积超过上限");
+
+                var targetPath = Path.GetFullPath(Path.Combine(stagingRoot, safeRel.Replace('/', Path.DirectorySeparatorChar)));
+                if (!targetPath.StartsWith(stagingRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"插件仓库包含越界路径：{safeRel}");
+                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                await using var input = entry.Open();
+                await using var output = File.Create(targetPath);
+                await CopyLimitedAsync(input, output, 8 * 1024 * 1024, cancellationToken);
+                extracted.Add(safeRel);
+            }
+
+            if (!extracted.Contains(manifestRel))
+                throw new InvalidOperationException($"解压后缺少 manifest：{manifestRel}");
+            if (!extracted.Contains(sidecarRel))
+                throw new InvalidOperationException($"解压后缺少 sidecar：{sidecarRel}");
+
+            await StopAsync(id);
+            var targetDir = Path.GetFullPath(Path.Combine(cacheRoot, id));
+            if (!targetDir.StartsWith(cacheRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("插件缓存目录越界");
+            if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
+            Directory.Move(stagingRoot, targetDir);
+            _log($"[sidecar] {id} staged {repoName}@{refName} files={fileCount} bytes={totalBytes}");
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["id"] = id,
+                ["builtin"] = false,
+                ["ref"] = refName,
+                ["repo"] = repoName,
+                ["files"] = fileCount,
+                ["bytes"] = totalBytes,
+                ["dir"] = targetDir,
+            };
+        }
+        catch
+        {
+            try
+            {
+                if (Directory.Exists(stagingRoot)) Directory.Delete(stagingRoot, recursive: true);
+            }
+            catch { /* 清理失败不覆盖原始异常 */ }
+            throw;
+        }
+    }
+
+    private static string NormalizeStagePath(string raw, bool allowEmpty)
+    {
+        var text = (raw ?? "").Trim().Replace('\\', '/').Trim('/');
+        if (text.Length == 0)
+        {
+            if (allowEmpty) return "";
+            throw new InvalidOperationException("路径不能为空");
+        }
+        if (text.StartsWith('/') || text.Contains(':') || text.Contains('\\'))
+            throw new InvalidOperationException($"必须是插件仓库内的相对路径：{raw}");
+        var parts = text.Split('/');
+        if (parts.Any((part) => part.Length == 0 || part == "." || part == ".."))
+            throw new InvalidOperationException($"路径不能包含 . / .. 或空段：{raw}");
+        return string.Join('/', parts);
+    }
+
+    private static string NormalizeZipPath(string raw)
+    {
+        var text = (raw ?? "").Replace('\\', '/').TrimStart('/');
+        if (text.StartsWith('/') || text.Split('/').Any((part) => part == "..")) return "";
+        return text;
+    }
+
+    private static async Task<byte[]> DownloadStageArchiveAsync(string repo, string reference, CancellationToken cancellationToken)
+    {
+        var baseUrl = Environment.GetEnvironmentVariable("OHMYDESK_PLUGIN_STAGE_BASE");
+        if (string.IsNullOrWhiteSpace(baseUrl)) baseUrl = "https://codeload.github.com";
+        var url = $"{baseUrl.TrimEnd('/')}/{repo}/zip/refs/tags/{Uri.EscapeDataString(reference)}";
+        using var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            AllowAutoRedirect = true,
+            UseProxy = true,
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"下载插件仓库失败：HTTP {(int)response.StatusCode}（{repo}@{reference}）");
+        if (response.Content.Headers.ContentLength is long length && length > MaxStageArchiveBytes)
+            throw new InvalidOperationException("插件仓库压缩包超过上限");
+        await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var output = new MemoryStream();
+        await CopyLimitedAsync(input, output, MaxStageArchiveBytes, cancellationToken);
+        return output.ToArray();
+    }
+
+    private static async Task<byte[]> ReadLimitedAsync(Stream input, long limit, CancellationToken cancellationToken)
+    {
+        using var output = new MemoryStream();
+        await CopyLimitedAsync(input, output, limit, cancellationToken);
+        return output.ToArray();
+    }
+
+    private static async Task CopyLimitedAsync(Stream input, Stream output, long limit, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+            if (read <= 0) break;
+            total += read;
+            if (total > limit) throw new InvalidOperationException("插件内容超过大小上限");
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
     }
 
     private static string? FindManifest(string dir, string id)

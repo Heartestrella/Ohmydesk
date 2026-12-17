@@ -147,8 +147,12 @@ https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.js
 https://cdn.jsdelivr.net/gh/<repo>@<tag>/plugin.manifest.json
 ```
 
-5. 已安装卡片继续使用旧 tag，直到用户点“更新”；
-6. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/risk`，权限扩大时高亮提示。
+5. 如果 manifest 声明了 `sidecar`，安装/更新前再请求宿主 `/plugins/sidecar/stage`，由宿主把
+   `https://codeload.github.com/<repo>/zip/refs/tags/<tag>` 的插件目录校验后解压到
+   `%LOCALAPPDATA%\OhmydeskDesktop\plugin-cache\<id>/`；失败时中止安装/更新；
+6. 插件根目录存在 `README.md` 时，安装/更新确认框和插件设置页会自动渲染（原始 HTML 转义并清洗）；
+7. 已安装卡片继续使用旧 tag，直到用户点“更新”；
+8. 更新确认框会对比新旧 manifest 的 `cors/apis/companion/weapi/risk`，权限扩大时高亮提示。
 
 `raw.githubusercontent.com` 返回 `text/plain`，浏览器会拒绝动态 import，不能用作插件地址。
 
