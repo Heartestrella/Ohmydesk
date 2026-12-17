@@ -1,11 +1,11 @@
 /* 最小 JS 插件示例：不访问网络，返回键值卡片。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "hello",
   "name": "Hello 插件",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "最小插件示例 返回键值数据 用来验证 Worker 和插件协议",
   "tags": [
     "示例",

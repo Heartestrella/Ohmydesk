@@ -195,7 +195,7 @@ if (manifest && entryPath && fs.existsSync(entryPath) && skipDocker) {
   warn('已跳过 Docker 禁网契约测试（--skip-docker）');
 }
 if (manifest && entryPath && fs.existsSync(entryPath) && !skipDocker) {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mypage-plugin-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ohmydesk-plugin-'));
   const sandbox = path.join(temp, 'plugin');
   try {
     fs.cpSync(pluginDir, sandbox, { recursive: true });

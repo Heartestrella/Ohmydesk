@@ -38,7 +38,7 @@ Windows 桌面
 
 桌面宿主是单实例 WPF 进程，启动时依次完成：
 
-1. 获取单实例互斥量；已有实例时通过 `Local\Mypage.Desktop.ShowSettings` 事件让第一个实例打开设置，自己退出。
+1. 获取单实例互斥量；已有实例时通过 `Local\Ohmydesk.Desktop.ShowSettings` 事件让第一个实例打开设置，自己退出。
 2. 创建并启动 `NativeHostService`。
 3. 创建桌面覆盖层并显示。
 4. 创建托盘图标。
@@ -58,8 +58,8 @@ Windows 桌面
 
 ```text
 ControlPanelWindow
-  → WebView2（https://mypage.local/index.html#edit）
-  → mypageBridge host object
+  → WebView2（https://ohmydesk.local/index.html#edit）
+  → ohmydeskBridge host object
   → NativeHostBridge
   → NativeHostService.Request
   → /config、/settings、/desktop/* 等路由
@@ -101,7 +101,7 @@ explorer 重启会销毁注入到桌面的子窗口。宿主检测到 shell 恢�
 
 ```text
 index.html#edit（ControlPanelWindow 里的第二个 WebView2）
-  → chrome.webview.hostObjects.mypageBridge.Request
+  → chrome.webview.hostObjects.ohmydeskBridge.Request
   → NativeHostBridge
   → NativeHostService.Request
   → JSON 返回设置页

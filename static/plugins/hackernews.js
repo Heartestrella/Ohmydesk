@@ -1,11 +1,11 @@
 /* Hacker News 首页：Algolia 搜索 API，单请求拿标题 / 分数 / 评论数。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "hackernews",
   "name": "Hacker News",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "HN 首页头条、分数和评论数 点标题跳原文",
   "tags": [
     "数据与行情",

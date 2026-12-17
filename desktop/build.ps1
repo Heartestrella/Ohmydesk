@@ -4,7 +4,7 @@
 
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$project = Join-Path $root "desktop\Mypage.Desktop\Mypage.Desktop.csproj"
+$project = Join-Path $root "desktop\Ohmydesk.Desktop\Ohmydesk.Desktop.csproj"
 $output = Join-Path $root "desktop\publish\win-x64"
 
 $selfContained = if ($FrameworkDependent) { "false" } else { "true" }
@@ -16,7 +16,7 @@ if (Test-Path $runtimeScript) {
     if ($LASTEXITCODE -ne 0) { throw "准备 Python 运行时失败" }
 }
 
-Write-Host "Publishing Mypage.Desktop (win-x64, self-contained=$selfContained) ..."
+Write-Host "Publishing Ohmydesk.Desktop (win-x64, self-contained=$selfContained) ..."
 dotnet publish $project `
     -c Release `
     -r win-x64 `
@@ -27,17 +27,17 @@ dotnet publish $project `
     -o $output
 
 if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish Mypage.Desktop failed with exit code $LASTEXITCODE"
+    throw "dotnet publish Ohmydesk.Desktop failed with exit code $LASTEXITCODE"
 }
 
 if (-not (Test-Path (Join-Path $output "static\index.html"))) {
     throw "static/index.html was not copied to publish output."
 }
 
-if (-not (Test-Path (Join-Path $output "Mypage.Desktop.exe"))) {
-    throw "Mypage.Desktop.exe was not published."
+if (-not (Test-Path (Join-Path $output "Ohmydesk.Desktop.exe"))) {
+    throw "Ohmydesk.Desktop.exe was not published."
 }
 
 Write-Host ""
 Write-Host "Done: $output"
-Write-Host "Run:  $output\Mypage.Desktop.exe"
+Write-Host "Run:  $output\Ohmydesk.Desktop.exe"

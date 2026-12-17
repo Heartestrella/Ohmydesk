@@ -90,13 +90,13 @@ function latestChange(item, values) {
   return { last, change: (last / base - 1) * 100 };
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "market",
   "name": "FX · 股票走势",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "外汇与股票日线归一化涨跌幅；Twelve Data 股票 + Frankfurter 外汇，可填 API key",
   "tags": [
     "数据与行情",

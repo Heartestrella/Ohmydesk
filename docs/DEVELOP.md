@@ -115,7 +115,7 @@ git diff --check
 | 桌面层、窗口层级、图标让路 | `desktop/<host>/Native/DesktopHost.cs` + `Views/` |
 | 构建、发布、安装 | `desktop/build.ps1`、`scripts/build-installer.ps1` 和发布目录 |
 | 设置窗口 UI | `static/index.html#edit` + `static/js/app.js`，外壳在 `Views/ControlPanelWindow.xaml.cs` |
-| 设置保存链路 | `mypageBridge` → `NativeHostBridge` → `NativeHostService` |
+| 设置保存链路 | `ohmydeskBridge` → `NativeHostBridge` → `NativeHostService` |
 
 硬边界：
 
@@ -124,7 +124,7 @@ git diff --check
 - 不能从页面直接启动任意程序；只能走 `/launch` 的受控清单。
 - 插件运行在 Worker 中，不能直接 `fetch`、操作 DOM、读 `localStorage`；走 `ctx` 宿主 API。
 - 内部 `fetch` 只在 WebView2 虚拟主机里生效；普通浏览器预览不会走宿主桥。
-- 设置页不直接读写配置文件或窗口句柄；它和桌面页共用 `mypageBridge` host object。
+- 设置页不直接读写配置文件或窗口句柄；它和桌面页共用 `ohmydeskBridge` host object。
 
 ## 4. 开发链路
 
@@ -205,7 +205,7 @@ desktop\publish\win-x64\                  # 桌面宿主 + 内置设置窗口
 
 说明：
 
-- `desktop\build.ps1` 现在只发布一个项目：`Mypage.Desktop`。
+- `desktop\build.ps1` 现在只发布一个项目：`Ohmydesk.Desktop`。
 - 默认 self-contained；只在本机调试时可加 `-FrameworkDependent` 减少体积。
 - 不再有 `settings\` 子目录和第二个运行时；设置窗口随宿主进程一起启动。
 - 构建会复制 `static/` 到发布目录；确认 `static/index.html` 和本次改动的 JS/CSS 已进入发布目录。
@@ -260,9 +260,9 @@ cd C:\Users\Administrator\AppData\Local\Temp\Ohmydesk_clean
 设置窗口是宿主进程里的第二个 WebView2（`Views/ControlPanelWindow.xaml.cs`）：
 
 - 页面、组件、插件、外观、关于五个页签都用前端既有实现（`static/index.html#edit`）。
-- 页面通过 `mypageBridge` host object 直接调用 `NativeHostBridge`，不经过命名管道。
+- 页面通过 `ohmydeskBridge` host object 直接调用 `NativeHostBridge`，不经过命名管道。
 - 窗口注入 CSS 把 440px 浮层铺满窗口；关闭窗口即销毁 WebView2。
-- 宿主已在后台时，新实例只 Set `Local\Mypage.Desktop.ShowSettings` 事件，由第一个实例打开窗口。
+- 宿主已在后台时，新实例只 Set `Local\Ohmydesk.Desktop.ShowSettings` 事件，由第一个实例打开窗口。
 
 设置页不要直接读写 `main.json` / `deskN.json`，统一走 `/config`、`/settings` 和 `/desktop/*`，由宿主负责校验、落盘和重载覆盖层。
 
@@ -279,7 +279,7 @@ cd C:\Users\Administrator\AppData\Local\Temp\Ohmydesk_clean
 
 ### 7.1 DevTools
 
-桌面覆盖层启用了 WebView2 DevTools，聚焦桌面后按 `F12` 打开。设置窗口默认关闭 DevTools，需要时用 `MYPAGE_WEBVIEW_DEBUG_PORT=9222` 启动宿主，再按 F12 调试 `index.html#edit`。
+桌面覆盖层启用了 WebView2 DevTools，聚焦桌面后按 `F12` 打开。设置窗口默认关闭 DevTools，需要时用 `OHMYDESK_WEBVIEW_DEBUG_PORT=9222` 启动宿主，再按 F12 调试 `index.html#edit`。
 
 在 DevTools 里优先检查：
 
@@ -323,7 +323,7 @@ build/validation/0.8.0-card-drag.png
 - 启动宿主后从托盘、开始菜单或再次双击 exe 打开；宿主在跑时第二次启动只会发信号，不会起第二个进程。
 - 页面加载 `index.html#edit`，注入 CSS 铺满窗口；打不开先看 `desktop-host.log` 里的 `settings window opened` / `settings navigation failed`。
 - 保存后看宿主日志和 `%USERPROFILE%\ohmydesk` 下的 JSON 是否更新。
-- 需要 DevTools 时用 `MYPAGE_WEBVIEW_DEBUG_PORT=9222` 启动宿主。
+- 需要 DevTools 时用 `OHMYDESK_WEBVIEW_DEBUG_PORT=9222` 启动宿主。
 
 ### 7.5 环境坑
 
@@ -366,7 +366,7 @@ build/validation/0.8.0-card-drag.png
 - 发布目录来自干净构建，不是脏工作区。
 - 覆盖层在 `Wallpaper`、`Desktop`、`Floating` 三种层级下都能显示。
 - 桌面图标区域可点击，卡片区域可交互，切换层级后不白屏。
-- `Mypage.Desktop.exe` 能启动设置窗口、逐页导航并保存。
+- `Ohmydesk.Desktop.exe` 能启动设置窗口、逐页导航并保存。
 - MSI 安装后开始菜单和开机启动快捷方式正常，卸载不删除用户配置。
 - 截图保存在 `build/validation/`，文件名带版本号和场景。
 - 不把测试值留在用户页面上：测试标题、测试位置、测试顺序必须恢复；不能恢复时要明确告知用户当前状态。

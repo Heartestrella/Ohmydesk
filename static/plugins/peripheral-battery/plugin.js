@@ -5,7 +5,7 @@
  * 由宿主拉起独立进程并通过 stdin/stdout 私有协议通信。
  */
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   schema: 1,
   id: 'peripheral-battery',

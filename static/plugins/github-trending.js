@@ -1,11 +1,11 @@
 /* GitHub 近期热门：Search API 按创建时间筛选，再按 star 排序。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "github-trending",
   "name": "GitHub 趋势",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "最近创建、star 增长快的 GitHub 仓库",
   "tags": [
     "数据与行情",

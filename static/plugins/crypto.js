@@ -8,13 +8,13 @@ function money(n) {
   return n.toFixed(6);
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "crypto",
   "name": "加密货币",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "BTC / ETH / SOL / LINK 价格、24h 涨跌和市值 Coinlore 免密钥",
   "tags": [
     "数据与行情",

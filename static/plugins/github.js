@@ -1,11 +1,11 @@
 /* GitHub 仓库卡片：公共 API 支持 CORS，浏览器可直接取。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "github",
   "name": "GitHub 仓库",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "stars / fork / issue / 最近提交 / 最新 Release 公共 API 免登录",
   "tags": [
     "数据与行情",

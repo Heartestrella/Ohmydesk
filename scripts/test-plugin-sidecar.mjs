@@ -15,7 +15,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 globalThis.window = {};
 await import(pathToFileURL(path.join(root, 'static/js/plugin-security.js')).href);
-const Security = globalThis.window.MypagePluginSecurity;
+const Security = globalThis.window.OhmydeskPluginSecurity;
 assert.ok(Security, 'plugin-security.js 没挂到 window 上');
 
 const base = {

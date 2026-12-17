@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var native = window.__MYPAGE_NATIVE__ || {};
+  var native = window.__OHMYDESK_NATIVE__ || {};
   var isOverlay = new URLSearchParams(location.search).get('desktop') === '1' || native.desktopOverlay === true;
   // 真注入模式（窗口在图标层下面）不隐藏外壳，但必须上报交互矩形，
   // 否则 DefView 会先吃掉点击，组件根本点不到。
@@ -13,7 +13,7 @@
   if (!isOverlay && !hitOnly) return;
 
   if (isOverlay) document.documentElement.classList.add('desktop-overlay');
-  window.__MYPAGE_DESKTOP__ = true;
+  window.__OHMYDESK_DESKTOP__ = true;
 
   var webview = window.chrome && window.chrome.webview;
   if (!webview || typeof webview.postMessage !== 'function') return;
@@ -80,7 +80,7 @@
       var rect = visibleRect(nodes[i]);
       if (rect && rect.w >= 2 && rect.h >= 2) rects.push(rect);
     }
-    webview.postMessage({ type: 'mypage.hit', rects: rects });
+    webview.postMessage({ type: 'ohmydesk.hit', rects: rects });
   }
 
   function schedule() {
@@ -98,7 +98,7 @@
   function setCaptureMode(active) {
     if (captureActive === active) return;
     captureActive = active;
-    webview.postMessage({ type: 'mypage.capture', active: active });
+    webview.postMessage({ type: 'ohmydesk.capture', active: active });
   }
 
   document.addEventListener('pointerdown', function (event) {
@@ -119,7 +119,7 @@
   function reportKeyboard(active) {
     if (keyboardActive === active) return;
     keyboardActive = active;
-    webview.postMessage({ type: 'mypage.keyboard', active: active });
+    webview.postMessage({ type: 'ohmydesk.keyboard', active: active });
   }
 
   function isEditable(el) {
@@ -154,7 +154,7 @@
     if (!isEditable(target)) reportKeyboard(false);
   }, true);
 
-  window.__mypageKeyboardReset = function () {
+  window.__ohmydeskKeyboardReset = function () {
     try {
       var el = document.activeElement;
       if (el && el !== document.body && typeof el.blur === 'function') el.blur();
@@ -189,5 +189,5 @@
     boot();
   }
 
-  window.__mypageReportHitRegions = report;
+  window.__ohmydeskReportHitRegions = report;
 })();

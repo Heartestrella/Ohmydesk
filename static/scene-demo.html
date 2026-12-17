@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mypage Scene 原生播放测试</title>
+<title>Ohmydesk Scene 原生播放测试</title>
 <style>
   @font-face { font-family: 'BlackHoleBB'; src: url('./scene/blackhole/BlackHoleBB.ttf') format('truetype'); font-display: swap; }
   :root { color-scheme: dark; }
@@ -77,10 +77,10 @@
     pauseBtn.textContent = '暂停';
     paused = false;
     try {
-      player = window.MypageScene.create(stage, id, {
+      player = window.OhmydeskScene.create(stage, id, {
         baseUrl: `./scene/${id}/`,
         audio: audioOn,
-        onReady: () => { meta.textContent = `${id} · ${window.MypageScene.version} · WebGL`; },
+        onReady: () => { meta.textContent = `${id} · ${window.OhmydeskScene.version} · WebGL`; },
       });
       meta.textContent = `${id} · 加载纹理…`;
     } catch (err) {

@@ -1,12 +1,12 @@
 /* 节假日：Nager.Date 公共假日，按当前年份显示接下来的节日。 */
 function dateOf(s) { return new Date(`${s}T00:00:00`); }
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "holidays",
   "name": "公共假期",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "Nager.Date 公共假日 显示接下来的节日和倒计时",
   "tags": [
     "时间与日历",

@@ -131,7 +131,7 @@ serve({"battery.scan": scan})
 - 进程由 Job Object 兜底（宿主退出即整棵进程树结束），单次调用超时立即强杀并回收会话，
   下一次调用重新拉起；连续 5 分钟无调用自动退出。
 - 每个插件同一时刻只有一个请求在飞，避免插件自己把协议写乱；响应帧上限 8MB。
-- 插件数据目录是 `%LOCALAPPDATA%\MypageDesktop\plugin-data\<pluginId>`，`tmp` 子目录用于临时文件。
+- 插件数据目录是 `%LOCALAPPDATA%\OhmydeskDesktop\plugin-data\<pluginId>`，`tmp` 子目录用于临时文件。
 - embeddable 发行版没有 pip。纯 Python 依赖放插件自己的 `sidecar/vendor/` 并插入 `sys.path`；
   需要编译扩展的包请改走宿主 API，或随插件附带已编译的 `.pyd`。
 - 宿主只保证「进程隔离 + 路径校验 + 超时回收」，不承诺防住恶意脚本；第三方插件仍然靠代码审查，

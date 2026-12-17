@@ -53,13 +53,13 @@ function mix({ r, g, b }, target, amount) {
   };
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "color",
   "name": "颜色转换",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "HEX / RGB / HSL 互转 附同色系与对比度",
   "tags": [
     "工具与效率",

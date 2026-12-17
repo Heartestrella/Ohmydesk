@@ -1,13 +1,13 @@
 /* 番茄钟：状态写进插件存储，刷新页面后仍能继续计时。 */
 const KEY = 'pomodoro';
 const defaults = (focus, rest) => ({ phase: 'focus', running: false, startedAt: 0, remaining: focus * 60, focus, rest, done: 0, day: '' });
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "pomodoro",
   "name": "番茄钟",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "专注 / 休息计时 状态写入插件存储 刷新页面可继续",
   "tags": [
     "时间与日历",

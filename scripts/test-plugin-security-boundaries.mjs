@@ -2,7 +2,7 @@
 /*
  * 真实运行时安全边界测试。
  *
- * 用 Edge headless 打开真实 static/index.html，调用 window.MypageRunPlugin，
+ * 用 Edge headless 打开真实 static/index.html，调用 window.OhmydeskRunPlugin，
  * 让插件走真实 plugin-worker + PluginHostApi，而不是 Node mock。
  *
  * 用法：
@@ -141,7 +141,7 @@ function startBoundaryServer(port, origin) {
 async function runPlugin(page, pluginUrl, options = {}) {
   return page.evaluate(async ({ url, opts }) => {
     try {
-      const data = await window.MypageRunPlugin(url, opts);
+      const data = await window.OhmydeskRunPlugin(url, opts);
       return { ok: true, data };
     } catch (err) {
       return { ok: false, error: String(err && err.message ? err.message : err) };
@@ -202,7 +202,7 @@ async function main() {
   try {
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(
-      () => typeof window.MypageRunPlugin === 'function' && window.MypagePluginSecurity,
+      () => typeof window.OhmydeskRunPlugin === 'function' && window.OhmydeskPluginSecurity,
       null,
       { timeout: 20000 },
     );
@@ -228,7 +228,7 @@ async function main() {
     const html = await runPlugin(page, './plugins/security-tests/html-sanitize.js');
     if (!html.ok) fail(`HTML 清洗: ${html.error}`);
     else {
-      const clean = await page.evaluate((raw) => window.MypagePluginSecurity.sanitizeHtml(raw), html.data.html || '');
+      const clean = await page.evaluate((raw) => window.OhmydeskPluginSecurity.sanitizeHtml(raw), html.data.html || '');
       const forbidden = [
         ['<script', /<script/i],
         ['<iframe', /<iframe/i],

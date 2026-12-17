@@ -8,13 +8,13 @@ function fmtDate(value) {
   return d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "rss",
   "name": "RSS 订阅",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "读取 RSS / Atom 订阅 列出最新文章 rss2json 免密钥",
   "tags": [
     "数据与行情",

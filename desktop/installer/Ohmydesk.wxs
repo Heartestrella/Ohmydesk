@@ -28,7 +28,7 @@
     </Feature>
 
     <StandardDirectory Id="LocalAppDataFolder">
-      <Directory Id="MypageDesktopFolder" Name="MypageDesktop">
+      <Directory Id="OhmydeskDesktopFolder" Name="OhmydeskDesktop">
         <Directory Id="INSTALLFOLDER" Name="app" />
       </Directory>
     </StandardDirectory>
@@ -44,7 +44,7 @@
           Id="StartMenuShortcut"
           Name="Ohmydesk 设置"
           Description="打开 Ohmydesk 设置"
-          Target="[INSTALLFOLDER]Mypage.Desktop.exe"
+          Target="[INSTALLFOLDER]Ohmydesk.Desktop.exe"
           WorkingDirectory="INSTALLFOLDER" />
       <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
@@ -55,7 +55,7 @@
           Id="StartupShortcut"
           Name="Ohmydesk 桌面组件"
           Description="开机启动 Ohmydesk 桌面组件"
-          Target="[INSTALLFOLDER]Mypage.Desktop.exe"
+          Target="[INSTALLFOLDER]Ohmydesk.Desktop.exe"
           Arguments="--background"
           WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="Startup" Type="integer" Value="1" KeyPath="yes" />

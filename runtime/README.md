@@ -41,7 +41,7 @@ serve({"battery.scan": scan})
 ```
 
 `ctx` 提供 `plugin_id` / `data_dir` / `tmp_dir` / `trust`；`data_dir` 是
-`%LOCALAPPDATA%\MypageDesktop\plugin-data\<pluginId>`，可持久化插件自己的数据。
+`%LOCALAPPDATA%\OhmydeskDesktop\plugin-data\<pluginId>`，可持久化插件自己的数据。
 
 ## 依赖
 

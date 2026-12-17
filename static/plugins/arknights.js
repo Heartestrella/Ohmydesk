@@ -1,10 +1,10 @@
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "arknights",
   "name": "明日方舟",
   "version": "1.3.1",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "森空岛长期凭证查询理智与恢复时间，卡片内签到并展示签到与账号信息；宿主自动换票",
   "tags": [
     "游戏与娱乐",

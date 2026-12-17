@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
-using Mypage.Desktop.Native.Plugins;
+using Ohmydesk.Desktop.Native.Plugins;
 
 // 用法：
 //   SidecarHarness <staticRoot> [pluginId] [method] [jsonParams]

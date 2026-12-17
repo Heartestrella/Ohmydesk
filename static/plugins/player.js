@@ -90,13 +90,13 @@ function parsePlaylist(raw) {
     .filter((track) => track.url);
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "player",
   "name": "播放器",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "通用音频播放器：填直链即可播放 支持 LRC 歌词、双语歌词和底部播放条",
   "tags": [
     "媒体与播放",

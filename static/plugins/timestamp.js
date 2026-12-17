@@ -1,11 +1,11 @@
 /* 时间戳转换：时间戳 / 日期字符串 / 当前时间，按指定时区展示。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "timestamp",
   "name": "时间戳转换",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "10 位 / 13 位时间戳与日期互转 按 IANA 时区显示",
   "tags": [
     "时间与日历",

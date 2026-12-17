@@ -1,11 +1,11 @@
 /* 世界时钟：按 IANA 时区列出当地时间，纯 Intl，无网络请求。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "worldclock",
   "name": "世界时钟",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "按 IANA 时区显示当地时间 支持自定义时区列表",
   "tags": [
     "时间与日历",

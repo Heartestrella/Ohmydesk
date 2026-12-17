@@ -1,8 +1,8 @@
 {
-  "name": "mypage-desktop",
+  "name": "ohmydesk-desktop",
   "private": true,
   "version": "0.8.0",
-  "description": "Mypage Desktop · 独立 Windows 桌面宿主",
+  "description": "Ohmydesk Desktop · 独立 Windows 桌面宿主",
   "scripts": {
     "build": "node -e \"console.log('static assets, no build step')\"",
     "check": "node scripts/check-plugins.mjs",

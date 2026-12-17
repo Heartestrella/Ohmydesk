@@ -31,11 +31,11 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME.TrimStart('v')
-          [xml]$csproj = Get-Content desktop/Mypage.Desktop/Mypage.Desktop.csproj
+          [xml]$csproj = Get-Content desktop/Ohmydesk.Desktop/Ohmydesk.Desktop.csproj
           $version = $csproj.Project.PropertyGroup.Version | Select-Object -First 1
           Write-Host "tag=$env:GITHUB_REF_NAME version=$version"
           if ($tag -ne $version) {
-            Write-Error "tag $env:GITHUB_REF_NAME 与 Mypage.Desktop.csproj ($version) 不一致"
+            Write-Error "tag $env:GITHUB_REF_NAME 与 Ohmydesk.Desktop.csproj ($version) 不一致"
             exit 1
           }
 
@@ -46,7 +46,7 @@ jobs:
         run: npm run test:plugins
 
       - name: Build desktop
-        run: dotnet build desktop/Mypage.Desktop/Mypage.Desktop.csproj -c Release --nologo
+        run: dotnet build desktop/Ohmydesk.Desktop/Ohmydesk.Desktop.csproj -c Release --nologo
 
   publish:
     name: Publish GitHub Release
@@ -77,7 +77,7 @@ jobs:
             - `Ohmydesk-*-x64.msi`：Windows x64 安装包，双击安装；后续可在托盘菜单「检查更新」自动下载新版本 MSI。
             - `SHA256SUMS.txt`：安装包 SHA256 校验值
 
-            安装目录：`%LOCALAPPDATA%\MypageDesktop\app`
+            安装目录：`%LOCALAPPDATA%\OhmydeskDesktop\app`
             配置目录：`%USERPROFILE%\ohmydesk`（`main.json` 与 `desk1.json`、`desk2.json` …）
             首次运行需要 WebView2 Runtime（Windows 11 已内置，Windows 10 可从微软官网安装）。
           files: |

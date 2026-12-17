@@ -262,7 +262,7 @@ const ids = new Set();
 const names = new Set();
 const urls = new Set();
 const listedLocal = new Set();
-const MAIN_REPO = 'heartstrella/wallpaper-mypage';
+const MAIN_REPO = 'heartstrella/wallpaper-ohmydesk';
 
 function safeRelative(value) {
   const text = String(value || '').trim().replace(/^\.\//, '');

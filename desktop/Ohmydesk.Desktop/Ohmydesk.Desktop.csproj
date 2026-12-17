@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- WebView2 的 WPF 控件用到 Windows.UI.Composition 的 WinRT 投影，
+         必须带上 Windows SDK 版本号，否则运行时找不到 Microsoft.Windows.SDK.NET.dll。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Ohmydesk.Desktop</AssemblyName>
+    <RootNamespace>Ohmydesk.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Assets\logo.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- 主 README 由项目所有者维护；本工程说明只放在 desktop/README.md。 -->
+    <Version>0.8.6</Version>
+    <AssemblyTitle>Ohmydesk Desktop</AssemblyTitle>
+    <Product>Ohmydesk Desktop</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="8.0.20" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2957.106" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SMTC 读取脚本按 Go companion 原样复用，嵌进程序集避免发布时丢文件。 -->
+    <EmbeddedResource Include="Native\Media\media_status_windows.ps1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 直接复用仓库根 static/，不在 desktop 下复制第二份前端。 -->
+    <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 安装器的 ARP 图标直接取这个多尺寸 ico，避免从 exe 提取图标时丢失。 -->
+    <Content Include="..\Assets\logo.ico" Link="logo.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 插件 Python 运行时（embeddable 3.12，runtime/ 由 scripts/fetch-python-runtime.ps1 准备）。 -->
+    <Content Include="..\..\runtime\**\*" Exclude="..\..\runtime\**\__pycache__\**" Link="runtime\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

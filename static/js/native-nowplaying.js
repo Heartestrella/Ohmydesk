@@ -2,7 +2,7 @@
  * 桌面系统媒体歌词卡。
  *
  * 数据源：宿主进程里的 SMTC 读取器（/media/status、/media/cover）。
- * 歌词：页面现有的 lyrics.js（window.MypageLyricsLookup）。
+ * 歌词：页面现有的 lyrics.js（window.OhmydeskLyricsLookup）。
  *
  * 这块 UI 对应的就是旧 Wallpaper Engine 版本里的 #we-nowplaying：
  * 封面 + 歌名 + 双行歌词 + 进度 + 上一首/播放暂停/下一首。
@@ -12,11 +12,11 @@
 (function () {
   'use strict';
 
-  var native = window.__MYPAGE_NATIVE__ || {};
+  var native = window.__OHMYDESK_NATIVE__ || {};
   if (!native.desktopOverlay) return;
 
   var body = document.body;
-  var CONFIG_KEY = 'wallpaper_mypage-config-v1';
+  var CONFIG_KEY = 'wallpaper_ohmydesk-config-v1';
 
   var state = {
     media: {
@@ -771,10 +771,10 @@
 
     (async function () {
       try {
-        var lookup = window.MypageLyricsLookup;
+        var lookup = window.OhmydeskLyricsLookup;
         for (var i = 0; i < 20 && typeof lookup !== 'function'; i++) {
           await new Promise(function (resolve) { setTimeout(resolve, 150); });
-          lookup = window.MypageLyricsLookup;
+          lookup = window.OhmydeskLyricsLookup;
         }
         if (typeof lookup !== 'function') throw new Error('lyrics lookup unavailable');
 

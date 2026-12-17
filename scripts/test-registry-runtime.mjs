@@ -54,17 +54,17 @@ page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
 try {
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForFunction(() => window.MypageRegistry && typeof window.MypageRegistry.entryToStore === 'function', null, { timeout: 15000 });
+  await page.waitForFunction(() => window.OhmydeskRegistry && typeof window.OhmydeskRegistry.entryToStore === 'function', null, { timeout: 15000 });
 
   const result = await page.evaluate(async () => {
-    const repoEntry = window.MypageRegistry.entryToStore({
+    const repoEntry = window.OhmydeskRegistry.entryToStore({
       source: 'repo',
       repo: 'owner/repo',
       path: '',
       entry: 'plugin.js',
       manifest: 'plugin.manifest.json',
     });
-    const repoPinned = window.MypageRegistry.entryToStore({
+    const repoPinned = window.OhmydeskRegistry.entryToStore({
       source: 'repo',
       repo: 'owner/repo',
       commit: '0123456789abcdef0123456789abcdef01234567',
@@ -72,14 +72,14 @@ try {
       entry: 'plugin.js',
       manifest: 'plugin.manifest.json',
     });
-    const repoWithDir = window.MypageRegistry.entryToStore({
+    const repoWithDir = window.OhmydeskRegistry.entryToStore({
       source: 'repo',
       repo: 'owner/repo',
       path: 'dist',
       entry: 'plugin.js',
       manifest: 'plugin.manifest.json',
     });
-    const bundled = window.MypageRegistry.entryToStore({
+    const bundled = window.OhmydeskRegistry.entryToStore({
       id: 'github',
       source: 'bundled',
       entry: './plugins/github.js',

@@ -1,11 +1,11 @@
 /* 浏览器存储配额示例；这是页面级存储，不是系统磁盘。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "storage",
   "name": "浏览器存储",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "navigator.storage.estimate() 的配额占用",
   "tags": [
     "工具与效率",

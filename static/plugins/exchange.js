@@ -8,13 +8,13 @@ function fmt(n) {
   return n.toFixed(6);
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "exchange",
   "name": "汇率",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "USD / CNY / EUR 等主要货币换算 currency-api 免密钥",
   "tags": [
     "数据与行情",

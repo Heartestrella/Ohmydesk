@@ -1,0 +1,771 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Ohmydesk.Desktop.Native.Plugins;
+
+/// <summary>从插件 manifest 解析出来的 sidecar 描述。</summary>
+public sealed class PluginSidecarDescriptor
+{
+    public string PluginId { get; init; } = "";
+    public string PluginDir { get; init; } = "";
+    public string EntryPath { get; init; } = "";
+    public int TimeoutMs { get; init; } = 30000;
+}
+
+public sealed class SidecarSessionStatus
+{
+    public string PluginId { get; set; } = "";
+    public int Pid { get; set; }
+    public bool Alive { get; set; }
+    public string StartedAt { get; set; } = "";
+    public string LastUsedAt { get; set; } = "";
+    public long Calls { get; set; }
+    public string? LastError { get; set; }
+}
+
+public sealed class SidecarStatusSnapshot
+{
+    public bool Ok { get; set; } = true;
+    public bool RuntimeAvailable { get; set; }
+    public string RuntimePath { get; set; } = "";
+    public string? RuntimeVersion { get; set; }
+    public int IdleMinutes { get; set; }
+    public List<SidecarSessionStatus> Sessions { get; set; } = new();
+}
+
+/// <summary>
+/// 插件 Python sidecar（T2 可信扩展）。
+///
+/// 边界说明：sidecar 以当前用户身份运行，不是沙箱；它换来的是「插件能真正调用
+/// 系统资源」（HID / BLE / 文件 / 串口 / 本地命令），代价是 manifest 会标成高危。
+/// 宿主这一层只负责：进程生命周期、私有协议、超时强杀、并发与空闲回收，
+/// 以及「只有 static/plugins/&lt;id&gt; 且 manifest 声明了 sidecar 的插件才能启动」。
+/// </summary>
+public sealed class PluginSidecarService : IDisposable
+{
+    private const int MaxFrame = 8 * 1024 * 1024;
+    private const int DefaultTimeoutMs = 30000;
+    private const int MaxTimeoutMs = 120000;
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
+    private static readonly JsonSerializerOptions FrameJson = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private readonly string _staticRoot;
+    private readonly string _dataRoot;
+    private readonly string _runtimeDir;
+    private readonly Action<string> _log;
+    private readonly ConcurrentDictionary<string, SidecarSession> _sessions = new(StringComparer.Ordinal);
+    private readonly System.Threading.Timer _idleTimer;
+    private string? _runtimeVersion;
+    private bool _disposed;
+
+    public PluginSidecarService(string staticRoot, Action<string>? log = null)
+    {
+        _staticRoot = staticRoot;
+        _dataRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OhmydeskDesktop", "plugin-data");
+        _runtimeDir = Path.Combine(AppContext.BaseDirectory, "runtime", "python");
+        _log = log ?? (_ => { });
+        _idleTimer = new System.Threading.Timer(_ => SweepIdle(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    public string PythonPath
+    {
+        get
+        {
+            var custom = Environment.GetEnvironmentVariable("OHMYDESK_PYTHON");
+            return string.IsNullOrWhiteSpace(custom) ? Path.Combine(_runtimeDir, "python.exe") : custom;
+        }
+    }
+
+    public bool RuntimeAvailable => File.Exists(PythonPath);
+
+    public async Task<JsonNode?> CallAsync(string pluginId, string method, JsonNode? args, CancellationToken cancellationToken = default)
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(PluginSidecarService));
+        if (string.IsNullOrWhiteSpace(method)) throw new ArgumentException("sidecar 方法不能为空");
+        if (!RuntimeAvailable)
+            throw new InvalidOperationException("内置 Python 运行时缺失：请先执行 scripts/fetch-python-runtime.ps1");
+
+        var descriptor = ResolveDescriptor(pluginId);
+        var session = _sessions.GetOrAdd(descriptor.PluginId, _ => new SidecarSession(descriptor, _dataRoot, PythonPath, _log));
+        try
+        {
+            await session.EnsureStartedAsync(cancellationToken);
+            return await session.CallAsync(method, args, descriptor.TimeoutMs, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            // 超时的进程已经被 Kill，会话也一起丢掉，下一次调用重新拉起。
+            if (_sessions.TryRemove(descriptor.PluginId, out var expired)) await expired.StopAsync();
+            throw;
+        }
+        catch (SidecarProcessException ex) when (!ex.SessionAlive)
+        {
+            // 进程已经死了：丢掉这个会话，下次调用重新拉起。
+            if (_sessions.TryRemove(descriptor.PluginId, out var dead)) await dead.StopAsync();
+            throw;
+        }
+    }
+
+    public async Task StopAsync(string pluginId)
+    {
+        var id = (pluginId ?? "").Trim();
+        if (id.Length == 0) return;
+        if (_sessions.TryRemove(id, out var session)) await session.StopAsync();
+    }
+
+    public async Task<SidecarStatusSnapshot> StatusAsync()
+    {
+        var snapshot = new SidecarStatusSnapshot
+        {
+            RuntimeAvailable = RuntimeAvailable,
+            RuntimePath = PythonPath,
+            IdleMinutes = (int)IdleTimeout.TotalMinutes,
+        };
+        if (RuntimeAvailable)
+        {
+            snapshot.RuntimeVersion = _runtimeVersion ??= await ProbeVersionAsync();
+        }
+        foreach (var session in _sessions.Values.OrderBy(s => s.PluginId, StringComparer.Ordinal))
+        {
+            snapshot.Sessions.Add(session.Snapshot());
+        }
+        return snapshot;
+    }
+
+    private async Task<string?> ProbeVersionAsync()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = PythonPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(PythonPath) ?? _runtimeDir,
+            };
+            psi.ArgumentList.Add("-I");
+            psi.ArgumentList.Add("-B");
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("import sys;print(sys.version.split()[0])");
+
+            using var process = Process.Start(psi);
+            if (process is null) return null;
+            var text = await process.StandardOutput.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(3000);
+            try { await process.WaitForExitAsync(timeout.Token); } catch (OperationCanceledException) { }
+            return text.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void SweepIdle()
+    {
+        if (_disposed) return;
+        var now = DateTime.UtcNow;
+        foreach (var session in _sessions.Values)
+        {
+            if (now - session.LastUsedUtc < IdleTimeout) continue;
+            if (_sessions.TryRemove(session.PluginId, out var idle))
+            {
+                _log($"[sidecar] {session.PluginId} 空闲回收 pid={session.Pid}");
+                _ = idle.StopAsync();
+            }
+        }
+    }
+
+    /// <summary>校验插件目录、manifest 和入口脚本，任何越界都被拒绝。</summary>
+    public PluginSidecarDescriptor ResolveDescriptor(string pluginId)
+    {
+        var id = (pluginId ?? "").Trim();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-z0-9][a-z0-9-]*$"))
+            throw new InvalidOperationException($"插件 id 非法：{pluginId}");
+
+        var pluginsRoot = Path.GetFullPath(Path.Combine(_staticRoot, "plugins"));
+        var dir = Path.GetFullPath(Path.Combine(pluginsRoot, id));
+        if (!dir.StartsWith(pluginsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("插件目录越界");
+        if (!Directory.Exists(dir))
+            throw new InvalidOperationException($"插件 {id} 不是目录形式，无法使用 sidecar");
+
+        var manifestPath = FindManifest(dir, id)
+            ?? throw new InvalidOperationException($"插件 {id} 缺少 manifest，无法启动 sidecar");
+
+        JsonObject manifest;
+        try
+        {
+            manifest = JsonNode.Parse(File.ReadAllText(manifestPath)) as JsonObject
+                ?? throw new InvalidOperationException("manifest 不是 JSON 对象");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException($"manifest 解析失败：{ex.Message}");
+        }
+
+        var manifestId = manifest["id"]?.GetValue<string>()?.Trim();
+        if (!string.IsNullOrEmpty(manifestId) && !string.Equals(manifestId, id, StringComparison.Ordinal))
+            throw new InvalidOperationException($"manifest.id={manifestId} 与插件目录 {id} 不一致");
+
+        if (manifest["sidecar"] is not JsonObject sidecar)
+            throw new InvalidOperationException($"插件 {id} 没有声明 sidecar");
+        var entry = sidecar["entry"]?.GetValue<string>()?.Trim() ?? "";
+        if (entry.Length == 0) throw new InvalidOperationException("manifest.sidecar.entry 不能为空");
+        if (Path.IsPathRooted(entry)) throw new InvalidOperationException("sidecar.entry 必须是插件目录内的相对路径");
+        if (!entry.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("sidecar.entry 必须是 .py 脚本");
+
+        var entryPath = Path.GetFullPath(Path.Combine(dir, entry.Replace('/', Path.DirectorySeparatorChar)));
+        if (!entryPath.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("sidecar.entry 越出了插件目录");
+        if (!File.Exists(entryPath))
+            throw new InvalidOperationException($"sidecar 入口不存在：{entry}");
+
+        var timeout = DefaultTimeoutMs;
+        if (sidecar["timeoutMs"] is JsonValue timeoutNode && timeoutNode.TryGetValue<int>(out var raw))
+        {
+            timeout = Math.Clamp(raw, 1000, MaxTimeoutMs);
+        }
+
+        return new PluginSidecarDescriptor
+        {
+            PluginId = id,
+            PluginDir = dir,
+            EntryPath = entryPath,
+            TimeoutMs = timeout,
+        };
+    }
+
+    private static string? FindManifest(string dir, string id)
+    {
+        var preferred = Path.Combine(dir, "plugin.manifest.json");
+        if (File.Exists(preferred)) return preferred;
+        var named = Path.Combine(dir, $"{id}.manifest.json");
+        if (File.Exists(named)) return named;
+        // 只认这两种名字：目录里堆着别人的 manifest（例如测试夹具目录）时必须拒绝，
+        // 否则可以借别的插件的 sidecar 声明启动脚本。
+        return null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _idleTimer.Dispose();
+        foreach (var session in _sessions.Values)
+        {
+            try { session.Dispose(); } catch { /* 退出阶段忽略 */ }
+        }
+        _sessions.Clear();
+    }
+
+    private sealed class SidecarSession : IDisposable
+    {
+        private readonly PluginSidecarDescriptor _descriptor;
+        private readonly string _dataDir;
+        private readonly string _tmpDir;
+        private readonly string _pythonPath;
+        private readonly Action<string> _log;
+        private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonNode?>> _pending = new();
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly DateTime _startedUtc = DateTime.UtcNow;
+        private SidecarProcess? _process;
+        private System.Threading.Timer? _shutdownTimer;
+        private int _nextId;
+        private long _calls;
+        private volatile bool _dead;
+        private string? _lastError;
+        private DateTime _lastUsedUtc = DateTime.UtcNow;
+
+        public SidecarSession(PluginSidecarDescriptor descriptor, string dataRoot, string pythonPath, Action<string> log)
+        {
+            _descriptor = descriptor;
+            _dataDir = Path.Combine(dataRoot, descriptor.PluginId);
+            _tmpDir = Path.Combine(_dataDir, "tmp");
+            _pythonPath = pythonPath;
+            _log = log;
+        }
+
+        public string PluginId => _descriptor.PluginId;
+        public int Pid => _process?.Pid ?? 0;
+        public DateTime LastUsedUtc => _lastUsedUtc;
+
+        public SidecarSessionStatus Snapshot() => new()
+        {
+            PluginId = PluginId,
+            Pid = Pid,
+            Alive = !_dead && _process is { HasExited: false },
+            StartedAt = _startedUtc.ToString("o"),
+            LastUsedAt = _lastUsedUtc.ToString("o"),
+            Calls = Interlocked.Read(ref _calls),
+            LastError = _lastError,
+        };
+
+        public async Task EnsureStartedAsync(CancellationToken cancellationToken)
+        {
+            if (_process is { HasExited: false } && !_dead) return;
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_process is { HasExited: false } && !_dead) return;
+                if (_dead) throw new SidecarProcessException("sidecar 上次调用失败，正在重启", false, true);
+
+                Directory.CreateDirectory(_dataDir);
+                Directory.CreateDirectory(_tmpDir);
+
+                var python = _pythonPath;
+                if (!File.Exists(python))
+                    throw new InvalidOperationException("内置 Python 运行时缺失：请先执行 scripts/fetch-python-runtime.ps1");
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = python,
+                    WorkingDirectory = _descriptor.PluginDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                psi.ArgumentList.Add("-I");
+                psi.ArgumentList.Add("-B");
+                psi.ArgumentList.Add(_descriptor.EntryPath);
+
+                psi.Environment.Clear();
+                psi.Environment["SYSTEMROOT"] = Environment.GetEnvironmentVariable("SYSTEMROOT") ?? @"C:\Windows";
+                psi.Environment["WINDIR"] = Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows";
+                psi.Environment["TEMP"] = _tmpDir;
+                psi.Environment["TMP"] = _tmpDir;
+                psi.Environment["PATH"] = Path.GetDirectoryName(python) + ";" + Environment.SystemDirectory;
+                psi.Environment["PYTHONHOME"] = Path.GetDirectoryName(python);
+                psi.Environment["PYTHONUTF8"] = "1";
+                psi.Environment["PYTHONUNBUFFERED"] = "1";
+                psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+                psi.Environment["PYTHONNOUSERSITE"] = "1";
+                psi.Environment["OHMYDESK_PLUGIN_ID"] = PluginId;
+                psi.Environment["OHMYDESK_DATA_DIR"] = _dataDir;
+
+                var process = Process.Start(psi)
+                    ?? throw new InvalidOperationException("Python 进程启动失败");
+                var job = JobObject.TryCreate(1024, 1536, 4);
+                job?.Assign(process);
+
+                _process = new SidecarProcess(this, process, job);
+                _dead = false;
+                _lastError = null;
+
+                var init = await CallCoreAsync("init", new JsonObject
+                {
+                    ["pluginId"] = PluginId,
+                    ["trust"] = "user",
+                    ["dataDir"] = _dataDir,
+                    ["tmpDir"] = _tmpDir,
+                }, TimeSpan.FromSeconds(10), cancellationToken);
+                _log($"[sidecar] {PluginId} 启动 pid={process.Id} init={init?.ToJsonString()}");
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public async Task<JsonNode?> CallAsync(string method, JsonNode? args, int timeoutMs, CancellationToken cancellationToken)
+        {
+            _lastUsedUtc = DateTime.UtcNow;
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_dead) throw new SidecarProcessException("sidecar 已退出", false, true);
+                Interlocked.Increment(ref _calls);
+                return await CallCoreAsync(method, args, TimeSpan.FromMilliseconds(timeoutMs), cancellationToken);
+            }
+            finally
+            {
+                _lastUsedUtc = DateTime.UtcNow;
+                _gate.Release();
+            }
+        }
+
+        private async Task<JsonNode?> CallCoreAsync(string method, JsonNode? args, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            var process = _process;
+            if (process is null || process.HasExited) throw new SidecarProcessException("sidecar 未运行", false, true);
+
+            var id = Interlocked.Increment(ref _nextId);
+            var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pending[id] = tcs;
+
+            var message = new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = id,
+                ["method"] = method,
+                // JsonNode 只能有一个父节点，参数必须克隆后再挂进消息。
+                ["params"] = args?.DeepClone() ?? new JsonObject(),
+            };
+
+            try
+            {
+                process.WriteFrame(message);
+                using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutSource.CancelAfter(timeout);
+                return await tcs.Task.WaitAsync(timeoutSource.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _pending.TryRemove(id, out _);
+                _lastError = $"{method} 超时 {timeout.TotalMilliseconds:F0}ms";
+                Kill();
+                throw new TimeoutException($"sidecar 调用 {method} 超时（{timeout.TotalSeconds:F0}s），进程已强制结束");
+            }
+            catch
+            {
+                _pending.TryRemove(id, out _);
+                throw;
+            }
+        }
+
+        internal void Dispatch(JsonNode? frame)
+        {
+            var id = frame?["id"]?.GetValue<int>() ?? -1;
+            if (!_pending.TryRemove(id, out var tcs)) return;
+            var error = frame?["error"];
+            if (error is not null)
+            {
+                var text = error["message"]?.GetValue<string>() ?? "sidecar 调用失败";
+                _lastError = text;
+                tcs.TrySetException(new SidecarProcessException(text, true, false));
+            }
+            else
+            {
+                tcs.TrySetResult(frame?["result"]);
+            }
+        }
+
+        internal void FailPending(string reason)
+        {
+            _dead = true;
+            _lastError = reason;
+            foreach (var (id, tcs) in _pending)
+            {
+                if (_pending.TryRemove(id, out _))
+                    tcs.TrySetException(new SidecarProcessException(reason, false, true));
+            }
+        }
+
+        internal void LogStderr(string line)
+        {
+            _log($"[sidecar:{PluginId}] {line}");
+        }
+
+        private void Kill()
+        {
+            var process = _process;
+            if (process is null) return;
+            try { process.Kill(); } catch { /* 已退出 */ }
+        }
+
+        public async Task StopAsync()
+        {
+            var process = _process;
+            if (process is null) return;
+            try
+            {
+                process.WriteFrame(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 0, ["method"] = "shutdown", ["params"] = new JsonObject() });
+                _shutdownTimer = new System.Threading.Timer(_ => Kill(), null, 800, Timeout.Infinite);
+                await process.WaitForExitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch
+            {
+                Kill();
+            }
+            finally
+            {
+                _shutdownTimer?.Dispose();
+                _shutdownTimer = null;
+                process.Dispose();
+                _process = null;
+                _dead = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            try { Kill(); } catch { }
+            _shutdownTimer?.Dispose();
+            _process?.Dispose();
+            _process = null;
+            _gate.Dispose();
+        }
+    }
+
+    private sealed class SidecarProcess
+    {
+        private readonly SidecarSession _session;
+        private readonly Process _process;
+        private readonly JobObject? _job;
+        private readonly Stream _stdin;
+        private readonly Stream _stdout;
+        private readonly object _writeLock = new();
+        private readonly Thread _readThread;
+        private readonly Thread _stderrThread;
+
+        public SidecarProcess(SidecarSession session, Process process, JobObject? job)
+        {
+            _session = session;
+            _process = process;
+            _job = job;
+            _stdin = process.StandardInput.BaseStream;
+            _stdout = process.StandardOutput.BaseStream;
+
+            // 关键：管道读必须跑在专用线程上。之前 POC 用异步读 + 默认线程池，
+            // 2 核机器上两个阻塞读就把 worker 线程占满，冷启动从 110ms 掉到 2s。
+            _readThread = new Thread(ReadLoop) { IsBackground = true, Name = $"sidecar-{session.PluginId}-out" };
+            _stderrThread = new Thread(StderrLoop) { IsBackground = true, Name = $"sidecar-{session.PluginId}-err" };
+            _readThread.Start();
+            _stderrThread.Start();
+
+            _process.EnableRaisingEvents = true;
+            _process.Exited += (_, _) => _session.FailPending($"sidecar 进程退出（code {SafeExitCode()}）");
+        }
+
+        public int Pid => _process.Id;
+
+        public bool HasExited
+        {
+            get { try { return _process.HasExited; } catch { return true; } }
+        }
+
+        public void WriteFrame(JsonNode message)
+        {
+            var payload = Encoding.UTF8.GetBytes(message.ToJsonString(FrameJson));
+            if (payload.Length <= 0 || payload.Length > MaxFrame)
+                throw new InvalidOperationException($"帧过大：{payload.Length} 字节");
+
+            var header = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
+            lock (_writeLock)
+            {
+                _stdin.Write(header, 0, header.Length);
+                _stdin.Write(payload, 0, payload.Length);
+                _stdin.Flush();
+            }
+        }
+
+        private void ReadLoop()
+        {
+            try
+            {
+                while (true)
+                {
+                    var header = new byte[4];
+                    try
+                    {
+                        _stdout.ReadExactly(new Span<byte>(header, 0, 4));
+                    }
+                    catch (EndOfStreamException)
+                    {
+                        break;
+                    }
+
+                    var length = BinaryPrimitives.ReadInt32LittleEndian(header);
+                    if (length <= 0 || length > MaxFrame)
+                        throw new InvalidDataException($"非法帧长度：{length}");
+
+                    var payload = new byte[length];
+                    _stdout.ReadExactly(new Span<byte>(payload, 0, length));
+                    var frame = JsonNode.Parse(payload);
+                    _session.Dispatch(frame);
+                }
+                _session.FailPending("sidecar 输出流已关闭");
+            }
+            catch (Exception ex)
+            {
+                _session.FailPending($"sidecar 读线程失败：{ex.Message}");
+            }
+        }
+
+        private void StderrLoop()
+        {
+            try
+            {
+                string? line;
+                while ((line = _process.StandardError.ReadLine()) is not null)
+                {
+                    _session.LogStderr(line);
+                }
+            }
+            catch
+            {
+                // 进程退出时管道关闭，忽略。
+            }
+        }
+
+        private int SafeExitCode()
+        {
+            try { return _process.ExitCode; } catch { return -1; }
+        }
+
+        public async Task WaitForExitAsync(TimeSpan timeout)
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            try { await _process.WaitForExitAsync(cts.Token); }
+            catch (OperationCanceledException) { /* 超时由调用方 kill */ }
+        }
+
+        public void Kill()
+        {
+            if (HasExited) return;
+            try { _process.Kill(entireProcessTree: true); } catch { }
+        }
+
+        public void Dispose()
+        {
+            Kill();
+            _job?.Dispose();
+            _process.Dispose();
+        }
+    }
+
+    /// <summary>Job Object：宿主退出时连子进程树一起收掉，避免残留 python.exe。</summary>
+    private sealed class JobObject : IDisposable
+    {
+        private const uint JobObjectExtendedLimitInformation = 9;
+        private const uint KillOnJobClose = 0x00002000;
+        private const uint ProcessMemory = 0x00000100;
+        private const uint JobMemory = 0x00000200;
+        private const uint ActiveProcess = 0x00000008;
+
+        private IntPtr _handle;
+        private bool _assigned;
+
+        private JobObject(IntPtr handle) => _handle = handle;
+
+        public bool Assigned => _assigned;
+
+        public static JobObject? TryCreate(int processMemoryMb, int jobMemoryMb, int activeProcessLimit)
+        {
+            var handle = CreateJobObject(IntPtr.Zero, null);
+            if (handle == IntPtr.Zero) return null;
+
+            var info = new JobObjectExtendedLimitInformationStruct
+            {
+                BasicLimitInformation = new JobObjectBasicLimitInformation
+                {
+                    LimitFlags = KillOnJobClose | ProcessMemory | JobMemory | ActiveProcess,
+                    ActiveProcessLimit = (uint)activeProcessLimit,
+                },
+                ProcessMemoryLimit = (UIntPtr)(processMemoryMb * 1024L * 1024L),
+                JobMemoryLimit = (UIntPtr)(jobMemoryMb * 1024L * 1024L),
+            };
+
+            var size = Marshal.SizeOf<JobObjectExtendedLimitInformationStruct>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(info, ptr, false);
+                if (!SetInformationJobObject(handle, JobObjectExtendedLimitInformation, ptr, (uint)size))
+                {
+                    CloseHandle(handle);
+                    return null;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+
+            return new JobObject(handle);
+        }
+
+        public void Assign(Process process)
+        {
+            if (_handle == IntPtr.Zero) return;
+            _assigned = AssignProcessToJobObject(_handle, process.Handle);
+        }
+
+        public void Dispose()
+        {
+            if (_handle == IntPtr.Zero) return;
+            CloseHandle(_handle);
+            _handle = IntPtr.Zero;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectBasicLimitInformation
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IoCounters
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectExtendedLimitInformationStruct
+        {
+            public JobObjectBasicLimitInformation BasicLimitInformation;
+            public IoCounters IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(IntPtr hJob, uint jobObjectInfoClass, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+    }
+}
+
+public sealed class SidecarProcessException : Exception
+{
+    public SidecarProcessException(string message, bool sessionAlive, bool fatal)
+        : base(message)
+    {
+        SessionAlive = sessionAlive;
+        Fatal = fatal;
+    }
+
+    /// <summary>这次失败之后进程是否还活着（false 表示需要重启）。</summary>
+    public bool SessionAlive { get; }
+    public bool Fatal { get; }
+}

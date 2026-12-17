@@ -2,14 +2,14 @@
 
 ## Project license
 
-Wallpaper-MYPage is distributed under the **MIT License**. The complete text is in [LICENSE](LICENSE).
+Ohmydesk is distributed under the **MIT License**. The complete text is in [LICENSE](LICENSE).
 
 Third-party code and packages keep their own licenses as listed below.
 
 ## Design reference
 
 The multi-source lyrics retrieval strategy in `static/plugins/lyrics.js` and the Native Host lyrics service
-(`desktop/Mypage.Desktop/Native/Lyrics/LyricsService.cs`)
+(`desktop/Ohmydesk.Desktop/Native/Lyrics/LyricsService.cs`)
 (source priority, unified metadata scoring, query variants, local-LRC fallback, in-memory cache with per-result back-off)
 is an independent JavaScript / C# implementation informed by
 [AF Media Bar](https://github.com/af-desktop/AF-Media-Bar) (Copyright (c) 2026 AmorFate, MIT License).

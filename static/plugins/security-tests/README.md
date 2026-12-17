@@ -1,6 +1,6 @@
 # 安全边界测试插件
 
-这些是**未注册**的对抗性插件，不属于 `plugins.json`，不会出现在安装页。它们由真实运行时测试器通过 `window.MypageRunPlugin` 加载，走真实的 `plugin-worker.js` + `PluginHostApi`，用于验证 manifest 权限、CORS、存储隔离、HTML 清洗和 Worker 全局能力。
+这些是**未注册**的对抗性插件，不属于 `plugins.json`，不会出现在安装页。它们由真实运行时测试器通过 `window.OhmydeskRunPlugin` 加载，走真实的 `plugin-worker.js` + `PluginHostApi`，用于验证 manifest 权限、CORS、存储隔离、HTML 清洗和 Worker 全局能力。
 
 ## 运行
 

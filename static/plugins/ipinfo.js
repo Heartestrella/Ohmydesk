@@ -1,11 +1,11 @@
 /* 公网 IP 与网络归属：ipwho.is 免密钥，失败时退回 ipinfo.io。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "ipinfo",
   "name": "公网 IP",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "查看公网 IP、归属地、运营商和时区 ipwho.is 免密钥",
   "tags": [
     "数据与行情",

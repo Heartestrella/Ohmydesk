@@ -77,11 +77,11 @@ function normalizeStringList(value) {
 }
 
 function manifestBlock(manifest) {
-  return `/* @mypage-manifest */\nexport const manifest = ${JSON.stringify(manifest, null, 2)};\n\n`;
+  return `/* @ohmydesk-manifest */\nexport const manifest = ${JSON.stringify(manifest, null, 2)};\n\n`;
 }
 
 function extractExisting(source) {
-  const marker = '/* @mypage-manifest */';
+  const marker = '/* @ohmydesk-manifest */';
   const start = source.indexOf(marker);
   if (start < 0) return null;
   const decl = source.indexOf('export const manifest', start);
@@ -154,7 +154,7 @@ for (const file of files) {
     id,
     name: entry.name || plugin.name || id,
     version: String(entry.version || '1.0.0'),
-    author: entry.author || 'wallpaper_mypage',
+    author: entry.author || 'wallpaper_ohmydesk',
     description: entry.description || '',
     tags: normalizeStringList(entry.tags),
     entry: `./plugins/${file}`,

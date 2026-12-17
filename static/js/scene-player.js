@@ -1,5 +1,5 @@
 /*
- * Mypage 原生 scene 预览运行时（Two samples）
+ * Ohmydesk 原生 scene 预览运行时（Two samples）
  *
  * 这是针对两份 Wallpaper Engine scene 样本做的 CEF/WebGL 近似运行时：
  * - 4K SCI-FI Black Hole: 全屏纹理 + 两张 waterflow mask + 轻量粒子
@@ -625,5 +625,5 @@
     throw new Error(`未知 scene: ${sceneId}`);
   }
 
-  window.MypageScene = { version: VERSION, create, presets: ['blackhole', 'earth'] };
+  window.OhmydeskScene = { version: VERSION, create, presets: ['blackhole', 'earth'] };
 })();

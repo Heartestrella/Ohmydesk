@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
-using Mypage.Desktop.Hosting;
+using Ohmydesk.Desktop.Hosting;
 
 // 端到端：真实 NativeHostService + 真实路由 + 真实 Python sidecar，只是没有 WebView2。
 var host = new NativeHostService();

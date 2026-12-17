@@ -1,11 +1,11 @@
 /* JSON 格式化：纯本地解析，不上传内容；可切换压缩和美化。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "json",
   "name": "JSON 格式化",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "本地美化 / 压缩 JSON 适合调试接口返回",
   "tags": [
     "工具与效率",

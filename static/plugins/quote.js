@@ -5,13 +5,13 @@ const FALLBACK = [
   ['把今天过好，就是对明天最好的准备。', '本地句子'],
   ['真正的自由，是有能力选择自己的注意力。', '本地句子'],
 ];
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "quote",
   "name": "每日一言",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "hitokoto 随机句子 适合放在首页当一句轻量提醒",
   "tags": [
     "桌面与组件",

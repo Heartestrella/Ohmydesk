@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\desktop\Mypage.Desktop\Mypage.Desktop.csproj" />
+    <ProjectReference Include="..\..\desktop\Ohmydesk.Desktop\Ohmydesk.Desktop.csproj" />
   </ItemGroup>
 
 </Project>

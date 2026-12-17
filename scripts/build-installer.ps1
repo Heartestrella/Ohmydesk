@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repo = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $repo "desktop\Mypage.Desktop\Mypage.Desktop.csproj"
+$project = Join-Path $repo "desktop\Ohmydesk.Desktop\Ohmydesk.Desktop.csproj"
 $publish = Join-Path $repo "desktop\publish\win-x64"
 $dist = Join-Path $repo "dist"
 

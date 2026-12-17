@@ -1,11 +1,11 @@
 /* npm 包信息：registry.npmjs.org 支持 CORS，不需要 token。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "npm",
   "name": "npm 包",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "读取 npm registry 的版本、许可证、依赖数和包体积 免密钥",
   "tags": [
     "工具与效率",

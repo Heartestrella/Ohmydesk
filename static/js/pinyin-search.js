@@ -1,6 +1,6 @@
 /* 插件搜索用的精简拼音表：只覆盖官方插件名称/描述中出现的汉字。 */
 /* 由 pypinyin 生成；多音字保留全部读音，便于拼音搜索。 */
-window.MypagePinyin = {
+window.OhmydeskPinyin = {
   chars: {
     "一":["yi"],
     "上":["shang"],

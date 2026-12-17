@@ -481,13 +481,13 @@ function listResult({ options, events, state, today, hm, weekStart, hideDone }) 
   return { view: 'html', html, actions };
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "schedule",
   "name": "日程表",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "列表与月历双视图，支持每天 / 每周 / 每月重复，完成与顺延状态写入插件存储。",
   "tags": [
     "时间与日历",

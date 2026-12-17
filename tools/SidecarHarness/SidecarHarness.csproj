@@ -16,7 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\desktop\Mypage.Desktop\Native\Plugins\PluginSidecarService.cs" Link="PluginSidecarService.cs" />
+    <Compile Include="..\..\desktop\Ohmydesk.Desktop\Native\Plugins\PluginSidecarService.cs" Link="PluginSidecarService.cs" />
   </ItemGroup>
 
 </Project>

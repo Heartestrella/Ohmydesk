@@ -1,11 +1,11 @@
 /* 快捷链接：每行「名称 | 地址 | 说明」，由卡片统一渲染成可点击列表。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "bookmarks",
   "name": "快捷链接",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "自定义快捷入口 每行「名称 | 地址 | 说明」 点击直达",
   "tags": [
     "桌面与组件",

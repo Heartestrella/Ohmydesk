@@ -168,13 +168,13 @@ async function resolvePlaylist(ctx, base, cookie) {
   return { id: String(liked.id || ''), name: liked.name || '' };
 }
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "music",
   "name": "网易云歌单",
   "version": "1.1.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "填歌单链接或 ID 就能播放 Meting 免登录；设置项由插件自己声明",
   "tags": [
     "媒体与播放",

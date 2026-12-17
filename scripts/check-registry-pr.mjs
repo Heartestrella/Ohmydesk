@@ -137,7 +137,7 @@ if (mode === 'add') {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('条目录不是对象');
   if (sourceOf(entry) !== 'repo') fail('PR 只能提交 source: repo 的外部插件；内置插件由维护者直接维护');
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(entry.repo || ''))) fail(`非法 repo：${entry.repo}`);
-  if (String(entry.repo).toLowerCase() === 'heartstrella/wallpaper-mypage') fail('不能把主仓库作为外部插件仓库');
+  if (String(entry.repo).toLowerCase() === 'heartstrella/wallpaper-ohmydesk') fail('不能把主仓库作为外部插件仓库');
   for (const key of ['commit', 'sha256', 'version', 'permissions']) {
     if (entry[key] != null) fail(`repo-only 条目不要写 ${key}；版本和权限从插件仓库最新 tag 读取`);
   }

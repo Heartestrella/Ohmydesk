@@ -1,7 +1,7 @@
 /*
  * 插件 manifest / 权限 / HTML 清洗。
  *
- * 这个文件是普通脚本，暴露 window.MypagePluginSecurity，供 app.js 使用；
+ * 这个文件是普通脚本，暴露 window.OhmydeskPluginSecurity，供 app.js 使用；
  * Worker 不直接依赖它，所有权限判断都在宿主侧完成。
  */
 (() => {
@@ -421,7 +421,7 @@
     } catch (_) { return false; }
   }
 
-  window.MypagePluginSecurity = {
+  window.OhmydeskPluginSecurity = {
     MANIFEST_SCHEMA,
     APIS,
     COMPANION_OPS,

@@ -1,11 +1,11 @@
 /* 桌面应用：读取 Windows 桌面快捷方式，作为标准 jsplugin 卡片渲染和启动。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
   "version": "1.3.1",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
   "tags": [
     "桌面与组件",
@@ -89,7 +89,7 @@ export default {
         view: 'list',
         layout: 'grid',
         items: [],
-        hint: launchError || `Native Host 未连接：${err && err.message ? err.message : '请先启动 Mypage Desktop'}`,
+        hint: launchError || `Native Host 未连接：${err && err.message ? err.message : '请先启动 Ohmydesk Desktop'}`,
         latencyMs: Math.round(performance.now() - started),
         updatedAt: Math.floor(Date.now() / 1000),
       };
@@ -134,7 +134,7 @@ export default {
           ? ''
           : selection
             ? '当前组件没有可显示的桌面图标；请在组件设置里重新勾选'
-            : '没有找到桌面快捷方式；请确认 Mypage Desktop 正在运行',
+            : '没有找到桌面快捷方式；请确认 Ohmydesk Desktop 正在运行',
       latencyMs: Math.round(performance.now() - started),
       updatedAt: Math.floor(Date.now() / 1000),
     };

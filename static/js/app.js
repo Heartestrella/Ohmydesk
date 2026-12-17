@@ -1,4 +1,4 @@
-/* wallpaper_mypage 前端逻辑（无构建、无依赖） */
+/* wallpaper_ohmydesk 前端逻辑（无构建、无依赖） */
 (() => {
   'use strict';
 
@@ -238,12 +238,12 @@
   // =========================================================
   // 静态版：内置预设与本地配置
   // =========================================================
-  const STORE_KEY = 'wallpaper_mypage-config-v1';
+  const STORE_KEY = 'wallpaper_ohmydesk-config-v1';
   const LEGACY_STORE_KEY = 'go-homepage-static-config-v1';
-  const CSS_KEY = 'wallpaper_mypage-css-v1';
+  const CSS_KEY = 'wallpaper_ohmydesk-css-v1';
   const LEGACY_CSS_KEY = 'go-homepage-static-css-v1';
   const PLUGIN_WORKER_URL = './js/plugin-worker.js';
-  const PluginSecurity = window.MypagePluginSecurity;
+  const PluginSecurity = window.OhmydeskPluginSecurity;
   if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝执行 JS 插件');
   const PLUGIN_MANIFEST_CACHE = new Map();
 
@@ -413,7 +413,7 @@
       description: 'Base64 / URL / HTML 实体编解码 纯本地处理 ',
       url: './plugins/codec.js',
       icon: 'code',
-      options: { mode: 'base64-encode', text: 'hello, wallpaper_mypage', refresh: 3600 },
+      options: { mode: 'base64-encode', text: 'hello, wallpaper_ohmydesk', refresh: 3600 },
     },
     {
       name: '颜色转换',
@@ -612,8 +612,8 @@
 
   const DEFAULT_CONFIG = {
     schemaVersion: 2,
-    title: 'Mypage（UI）',
-    subtitle: 'Mypage Desktop',
+    title: 'Ohmydesk（UI）',
+    subtitle: 'Ohmydesk Desktop',
     theme: 'auto',
     accent: '',
     font: 'sans',
@@ -797,14 +797,14 @@
     // widgets 始终是当前页的别名 旧代码 / 旧组件操作不需要知道 pages 的存在 
     out.widgets = active.widgets;
     out.background = Object.assign(deepClone(DEFAULT_CONFIG.background), (cfg && cfg.background) || {});
-    if (window.__MYPAGE_NATIVE__?.standalone) {
+    if (window.__OHMYDESK_NATIVE__?.standalone) {
       // 桌面版不加载页面壁纸：桌面层透出 Windows 壁纸，控制面板用主题底色。
       out.background.mode = 'none';
       out.background.url = '';
       out.background.libraryId = '';
       out.background.libraryUrl = '';
-      if (!out.subtitle || /wallpaper_mypage|wallpaper engine/i.test(out.subtitle)) {
-        out.subtitle = 'Mypage Desktop';
+      if (!out.subtitle || /wallpaper_ohmydesk|wallpaper engine/i.test(out.subtitle)) {
+        out.subtitle = 'Ohmydesk Desktop';
       }
     }
     if (!['theme', 'image', 'video', 'scene', 'none'].includes(out.background.mode)) out.background.mode = 'theme';
@@ -921,7 +921,7 @@
   }
 
   async function loadNativeConfig() {
-    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    if (!window.__OHMYDESK_NATIVE__?.standalone) return null;
     try {
       const res = await fetch('/config', { cache: 'no-store' });
       if (!res.ok) return null;
@@ -938,7 +938,7 @@
   }
 
   async function writeNativeConfig(cfg) {
-    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    if (!window.__OHMYDESK_NATIVE__?.standalone) return null;
     const res = await fetch('/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -955,7 +955,7 @@
   let nativeConfigQueue = Promise.resolve(null);
 
   function enqueueNativeConfigSave(cfg) {
-    if (!window.__MYPAGE_NATIVE__?.standalone) return nativeConfigQueue;
+    if (!window.__OHMYDESK_NATIVE__?.standalone) return nativeConfigQueue;
     // 排队写入，避免防抖定时器和 saveConfig() 的两次请求互相覆盖。
     const snapshot = JSON.parse(JSON.stringify(cfg));
     nativeConfigQueue = nativeConfigQueue
@@ -969,7 +969,7 @@
   }
 
   function scheduleNativeConfigSave(delay = 250) {
-    if (!window.__MYPAGE_NATIVE__?.standalone) return nativeConfigQueue;
+    if (!window.__OHMYDESK_NATIVE__?.standalone) return nativeConfigQueue;
     clearTimeout(nativeConfigTimer);
     nativeConfigTimer = setTimeout(() => {
       enqueueNativeConfigSave(state.config);
@@ -978,7 +978,7 @@
   }
 
   async function flushNativeConfig() {
-    if (!window.__MYPAGE_NATIVE__?.standalone) return null;
+    if (!window.__OHMYDESK_NATIVE__?.standalone) return null;
     clearTimeout(nativeConfigTimer);
     return enqueueNativeConfigSave(state.config);
   }
@@ -1294,7 +1294,7 @@
     };
   }
 
-  const PLUGIN_STORAGE_PREFIX = 'wallpaper_mypage.plugin.';
+  const PLUGIN_STORAGE_PREFIX = 'wallpaper_ohmydesk.plugin.';
   const PLUGIN_HTTP_LIMIT = 5 * 1024 * 1024;
   const PLUGIN_COMPANION_READ = new Set(['health', 'sysinfo', 'shortcuts', 'wallpapers', 'lyrics', 'clipboard']);
   const COMPANION_PATHS = {
@@ -1999,12 +1999,12 @@
   }
 
   // 给壁纸桥和第三方脚本的最小入口；宿主仍按 manifest 校验权限。
-  window.MypageRunPlugin = (pluginUrl, options = {}) => fetchJsPlugin({
+  window.OhmydeskRunPlugin = (pluginUrl, options = {}) => fetchJsPlugin({
     pluginUrl,
     timeout: Number(options.timeout) || 20000,
     ...options,
   });
-  window.MypageLyricsLookup = lookupLyrics;
+  window.OhmydeskLyricsLookup = lookupLyrics;
 
   async function fetchWidgetData(w) {
     const opts = w.options || {};
@@ -2036,7 +2036,7 @@
   async function copyText(text, okMessage = '已复制') {
     const value = String(text ?? '');
     try {
-      if (window.__MYPAGE_NATIVE__?.standalone) {
+      if (window.__OHMYDESK_NATIVE__?.standalone) {
         const res = await fetch('/clipboard', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2117,15 +2117,15 @@
     }
     panel.hidden = false;
     // 只在第一次异常时弹提示，后续异常更新面板即可，避免刷屏。
-    if (!window.__mypageErrorToastShown) {
-      window.__mypageErrorToastShown = true;
+    if (!window.__ohmydeskErrorToastShown) {
+      window.__ohmydeskErrorToastShown = true;
       toast(`页面异常：${shortText(msg, 80)}`, 'err');
     }
   }
 
   function installGlobalErrorGuard() {
-    if (window.__mypageErrorGuard) return;
-    window.__mypageErrorGuard = true;
+    if (window.__ohmydeskErrorGuard) return;
+    window.__ohmydeskErrorGuard = true;
     window.addEventListener('error', (event) => {
       if (!event || (event.target && event.target !== window && !event.error)) return;
       showPageError(event.error || event.message, '脚本错误');
@@ -2771,7 +2771,7 @@
   function idleEnabled() {
     // 桌面注入模式下鼠标被桌面图标层吃掉，页面收不到 pointermove；
     // 一旦按 WE 的 60s 空闲淡出就会永久黑屏（只能重启），所以桌面模式强制常显。
-    if (window.__MYPAGE_DESKTOP__) return false;
+    if (window.__OHMYDESK_DESKTOP__) return false;
     return Boolean(state.config && state.config.idleFade !== false);
   }
 
@@ -2930,7 +2930,7 @@
   function videoUrlKey(url) {
     try {
       const u = new URL(url, location.href);
-      u.searchParams.delete('_mypage_retry');
+      u.searchParams.delete('_ohmydesk_retry');
       u.hash = '';
       return u.href;
     } catch (_) {
@@ -2941,7 +2941,7 @@
   function withVideoRetryParam(url, attempt) {
     try {
       const u = new URL(url, location.href);
-      u.searchParams.set('_mypage_retry', `${Date.now()}-${attempt}`);
+      u.searchParams.set('_ohmydesk_retry', `${Date.now()}-${attempt}`);
       return u.href;
     } catch (_) {
       return url;
@@ -3073,7 +3073,7 @@
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) {
         notifyCompanionUIClosed();
-        const native = window.__MYPAGE_NATIVE__ || {};
+        const native = window.__OHMYDESK_NATIVE__ || {};
         // 桌面覆盖层和独立设置窗都从磁盘配置启动，关闭时不能再把旧内存状态写回去
         // 否则设置页刚保存的配置会被覆盖。
         if (!native.desktopOverlay && !native.settingsWindow) {
@@ -3085,7 +3085,7 @@
       state.presets = STATIC_PRESETS;
       const nativeConfig = await loadNativeConfig();
       state.config = nativeConfig?.initialized ? nativeConfig.config : loadSavedConfig();
-      if (!nativeConfig?.initialized && window.__MYPAGE_NATIVE__?.standalone) {
+      if (!nativeConfig?.initialized && window.__OHMYDESK_NATIVE__?.standalone) {
         try {
           await writeNativeConfig(state.config);
         } catch (err) {
@@ -3101,7 +3101,7 @@
         persistConfig();
       }
       state.version = String(
-        (window.__MYPAGE_NATIVE__ && window.__MYPAGE_NATIVE__.version) || '0.8.0'
+        (window.__OHMYDESK_NATIVE__ && window.__OHMYDESK_NATIVE__.version) || '0.8.0'
       );
       try {
         const versionRes = await fetch('./version.json?v=' + Date.now(), { cache: 'no-store' });
@@ -3125,7 +3125,7 @@
       bindExternalLinkGuard();
       startIdleFade();
       updateGridCols();
-      if (window.__MYPAGE_NATIVE__?.settingsWindow) setupSettingsWindow();
+      if (window.__OHMYDESK_NATIVE__?.settingsWindow) setupSettingsWindow();
       if (location.hash === '#edit') openEditor();
       if (location.hash === '#style') {
         openEditor();
@@ -3139,7 +3139,7 @@
       window.addEventListener('visibilitychange', onVisibility);
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
-      document.documentElement.dataset.mypageBooted = '1';
+      document.documentElement.dataset.ohmydeskBooted = '1';
       startCompanionStatusPolling();
     } catch (err) {
       showPageError(err, '主页加载失败');
@@ -3174,7 +3174,7 @@
     if (!c) return;
     document.title = c.title || '主页';
     const tbName = $('#tbName');
-    if (tbName) tbName.textContent = c.title || 'Mypage（UI）';
+    if (tbName) tbName.textContent = c.title || 'Ohmydesk（UI）';
     applyAccent(c.accent);
     applyFont();
     applyTheme();
@@ -3380,7 +3380,7 @@
   // 桌面版：页面由 WebView2 虚拟主机加载，所有本机能力都走 host object。
   // 不再识别 Wallpaper Engine 属性、companion 地址或手填 token。
   function companionBase() {
-    const native = window.__MYPAGE_NATIVE__;
+    const native = window.__OHMYDESK_NATIVE__;
     if (!native || !native.standalone) return null;
     try {
       return { base: new URL('/', location.origin), token: '' };
@@ -3406,7 +3406,7 @@
 
   // 桌面宿主没有独立的 companion 小窗；页面关闭不需要通知任何外部进程。
   function notifyCompanionUIClosed() {
-    if (window.__MYPAGE_NATIVE__?.standalone) return;
+    if (window.__OHMYDESK_NATIVE__?.standalone) return;
   }
 
   // 壁纸里 window.open / target=_blank 会把壁纸本身导走；统一交给本机
@@ -3622,7 +3622,7 @@
         // 即使这次仍失败，下一轮还会重试。
         try {
           const sep = url.includes('?') ? '&' : '?';
-          media.style.backgroundImage = `url(${JSON.stringify(`${url}${sep}_mypage_bg=${Date.now()}`)})`;
+          media.style.backgroundImage = `url(${JSON.stringify(`${url}${sep}_ohmydesk_bg=${Date.now()}`)})`;
         } catch (_) { /* ignore */ }
         schedule();
       }
@@ -3637,7 +3637,7 @@
   function applyBackground() {
     // 桌面宿主不再渲染页面壁纸：桌面层透出真正的 Windows 壁纸，
     // 控制面板使用主题底色。背景视频/图片/Scene 一律不加载。
-    if (window.__MYPAGE_NATIVE__?.standalone) {
+    if (window.__OHMYDESK_NATIVE__?.standalone) {
       cancelVideoBackgroundRetry();
       cancelBackgroundRetry();
       releaseBgObjectUrl();
@@ -3661,7 +3661,7 @@
     if (!pageBg || !media || !video) return;
     // 真注入桌面：背景画面由 Wallpaper Engine 的壁纸层渲染，
     // 页面不设置任何背景媒体，避免再下载/解码一份 webm。
-    if (window.__MYPAGE_NATIVE__?.weBackdrop) {
+    if (window.__OHMYDESK_NATIVE__?.weBackdrop) {
       cancelBackgroundRetry();
       cancelVideoBackgroundRetry();
       releaseBgObjectUrl();
@@ -3719,8 +3719,8 @@
           state.sceneKey = sceneId;
           sceneBox.innerHTML = '';
           try {
-            if (!window.MypageScene?.create) throw new Error('Scene 运行时未加载');
-            state.scenePlayer = window.MypageScene.create(sceneBox, sceneId, {
+            if (!window.OhmydeskScene?.create) throw new Error('Scene 运行时未加载');
+            state.scenePlayer = window.OhmydeskScene.create(sceneBox, sceneId, {
               baseUrl: `./scene/${sceneId}/`,
               audio: bg.sceneAudio,
             }) || null;
@@ -3781,7 +3781,7 @@
   }
 
   function syncBackgroundFields() {
-    if (window.__MYPAGE_NATIVE__?.standalone) return;
+    if (window.__OHMYDESK_NATIVE__?.standalone) return;
     const bg = state.config?.background || {};
     const mode = ['theme', 'image', 'video', 'scene', 'none'].includes(bg.mode) ? bg.mode : 'theme';
     const modeEl = $('#cfgBgMode');
@@ -3962,7 +3962,7 @@
       bg.libraryNote = '原生 WebGL Scene';
     } else {
       bg.libraryNote = item.converted
-        ? '已转码：mypage_output.webm'
+        ? '已转码：ohmydesk_output.webm'
         : (item.type === 'video' && kind === 'image' ? '原视频不是 WebM / OGV，未转码' : '');
     }
     applyBackground();
@@ -3975,7 +3975,7 @@
     const finalStatus = sceneError || finalStatusOverride || (kind === 'scene'
       ? `已应用原生 Scene：${item.title || '未命名'}`
       : item.converted
-        ? `已应用转码视频：${item.title || '未命名'} · mypage_output.webm`
+        ? `已应用转码视频：${item.title || '未命名'} · ohmydesk_output.webm`
         : (kind === 'video' ? `已应用视频背景：${item.title || '未命名'}` : `已应用壁纸背景：${item.title || '未命名'}`));
     setTimeout(() => {
       syncBackgroundFields();
@@ -4002,7 +4002,7 @@
     libraryConvertBusy = true;
     const label = item.title || '未命名';
     const source = item.sourceName ? `（${item.sourceName}）` : '';
-    const startText = `正在转码视频：${label}${source} → mypage_output.webm…`;
+    const startText = `正在转码视频：${label}${source} → ohmydesk_output.webm…`;
     setLibraryStatus(startText);
     toast(`正在转码视频：${label}${source}…`);
     try {
@@ -4030,7 +4030,7 @@
         if (!statusRes.ok && st.state !== 'error') throw new Error(st.error || `HTTP ${statusRes.status}`);
         const pct = Math.max(0, Math.min(100, Math.round((Number(st.progress) || 0) * 100)));
         const stage = st.stage ? ` · ${st.stage}` : '';
-        setLibraryStatus(`正在转码视频：${label}${source} · ${pct}%${stage} → mypage_output.webm`);
+        setLibraryStatus(`正在转码视频：${label}${source} · ${pct}%${stage} → ohmydesk_output.webm`);
         if (st.state === 'done') {
           const media = st.mediaUrl || companionEndpoint('/wallpaper-media', { id: item.id });
           const converted = Object.assign({}, item, { kind: 'video', needsConvert: false, converted: true, mediaUrl: media });
@@ -4061,7 +4061,7 @@
       let data = {};
       try { data = await res.json(); } catch (_) { data = {}; }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      const message = `已在 Wallpaper Engine 中打开「${item.title || '未命名'}」；Mypage 会被暂时替换`;
+      const message = `已在 Wallpaper Engine 中打开「${item.title || '未命名'}」；Ohmydesk 会被暂时替换`;
       setLibraryStatus(message);
       toast(message, 'ok');
       setTimeout(() => closeModal(), 900);
@@ -4080,9 +4080,9 @@
         return;
       }
       // 原生 Scene 不能在 Web 壁纸里播放；不再用 preview 封面兜底。
-      // 明确告诉用户这张 Scene 无法在 Mypage 内加载，并保留「用 WE 打开」。
-      const message = `「${item.title || '未命名'}」无法在 Mypage 内加载：原生 Scene 不能嵌入 Web 壁纸。请点卡片里的「用 WE 打开」让 Wallpaper Engine 直接播放`;
-      item.loadError = '无法在 Mypage 内加载，需用 WE 打开';
+      // 明确告诉用户这张 Scene 无法在 Ohmydesk 内加载，并保留「用 WE 打开」。
+      const message = `「${item.title || '未命名'}」无法在 Ohmydesk 内加载：原生 Scene 不能嵌入 Web 壁纸。请点卡片里的「用 WE 打开」让 Wallpaper Engine 直接播放`;
+      item.loadError = '无法在 Ohmydesk 内加载，需用 WE 打开';
       renderLibraryGrid();
       setLibraryStatus(message);
       toast(message, 'err');
@@ -4115,7 +4115,7 @@
     if (!state.editing || (activeTab !== 'about' && activeTab !== 'advanced')) return;
     const h = state.wallpaperHost || null;
     const m = h?.media || {};
-    const native = Boolean(window.__MYPAGE_NATIVE__?.standalone);
+    const native = Boolean(window.__OHMYDESK_NATIVE__?.standalone);
     const page = activePage();
     const stateText = ['停止', '暂停', '播放'][Number(m.state)] || '未知';
     const rows = [
@@ -4135,7 +4135,7 @@
 
   function applyWallpaperHost(detail) {
     state.wallpaperHost = detail || null;
-    if (ensureShortcutsWidget() && document.documentElement.dataset.mypageBooted === '1') renderAll();
+    if (ensureShortcutsWidget() && document.documentElement.dataset.ohmydeskBooted === '1') renderAll();
     applyTaskbarInset();
     applyComponentOpacity();
     applyBackground();
@@ -4155,11 +4155,11 @@
 
   // 原生桌面宿主本身就是桌面层，不再读取 Wallpaper Engine 的 isWallpaper。
   function isWallpaperMode() {
-    return Boolean(window.__MYPAGE_NATIVE__?.desktopOverlay);
+    return Boolean(window.__OHMYDESK_NATIVE__?.desktopOverlay);
   }
 
   function isNativeHost() {
-    return Boolean(window.__MYPAGE_NATIVE__?.standalone);
+    return Boolean(window.__OHMYDESK_NATIVE__?.standalone);
   }
 
   // 桌面宿主没有 companion 进程，也不再显示连接状态。
@@ -5011,7 +5011,7 @@
       ctxMenuEl = null;
       closed = true;
     }
-    if (closed) window.__mypageReportHitRegions?.();
+    if (closed) window.__ohmydeskReportHitRegions?.();
     return closed;
   }
 
@@ -5069,7 +5069,7 @@
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     ctxMenuEl = menu;
-    window.__mypageReportHitRegions?.();
+    window.__ohmydeskReportHitRegions?.();
   }
 
   function resetWindowLayout() {
@@ -5140,7 +5140,7 @@
       // 其余所有区域（侧栏、标题栏、状态栏、编辑器空白、页面空白）统一弹页面菜单，
       // 不再像以前那样直接 return 导致“有些地方能右键、有些地方不能”。
       e.preventDefault();
-      window.__mypageContextSource = 'dom-page';
+      window.__ohmydeskContextSource = 'dom-page';
       openPageMenuAt(e.clientX, e.clientY);
     });
     document.addEventListener('pointerdown', (e) => {
@@ -5168,15 +5168,15 @@
       { label: railCollapsed ? '展开侧栏' : '收起侧栏', run: toggleSidebar },
       { label: '打开设置', run: () => { if (!state.editing) openEditor(); } },
       { sep: true },
-      { hint: window.__MYPAGE_NATIVE__?.desktopOverlay
+      { hint: window.__OHMYDESK_NATIVE__?.desktopOverlay
         ? 'Shift + 右键空白处：Windows 原版桌面菜单'
         : 'Shift + 右键：原版菜单' },
     ]);
   }
 
   // 桌面热区在空白处收到右键后，通过 CDP 调到这里；坐标已经是页面客户区。
-  window.__mypageContextMenuAt = function (x, y) {
-    window.__mypageContextSource = 'hotzone-blank';
+  window.__ohmydeskContextMenuAt = function (x, y) {
+    window.__ohmydeskContextSource = 'hotzone-blank';
     openPageMenuAt(Number(x) || 0, Number(y) || 0);
   };
 
@@ -5255,7 +5255,7 @@
     const auto = h < 5 ? '夜深了' : h < 9 ? '早上好' : h < 12 ? '上午好'
       : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 22 ? '晚上好' : '夜深了';
     if (g) g.textContent = isWallpaperMode()
-      ? `${auto} · Mypage Desktop`
+      ? `${auto} · Ohmydesk Desktop`
       : (state.config?.subtitle ? `${state.config.subtitle} · ${auto}` : auto);
     updateAlarms();
     if (state.editing) renderAbout();
@@ -5276,7 +5276,7 @@
       ? 'Native Host · 内部通信'
       : '浏览器直连 · JS 插件';
     const rh = $('#railHost');
-    if (rh) rh.textContent = isNativeHost() ? 'Mypage Desktop' : '本地';
+    if (rh) rh.textContent = isNativeHost() ? 'Ohmydesk Desktop' : '本地';
     const rv = $('#railVersion');
     if (rv) rv.textContent = ver;
     if (resetUpdated || !state.updatedAt) state.updatedAt = Date.now();
@@ -5981,7 +5981,7 @@
     const statusEndpoint = companionEndpoint(cfg.statusPath);
     const fileEndpoint = companionEndpoint(cfg.filePath);
     if (!endpoint) {
-      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 Native Host</b><span>重新启动 Mypage Desktop 后再刷新本页。</span></div></div>`;
+      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>还没有连接 Native Host</b><span>重新启动 Ohmydesk Desktop 后再刷新本页。</span></div></div>`;
     }
     const formats = cfg.formats.length
       ? cfg.formats
@@ -6986,7 +6986,7 @@
     if (!rows.length) {
       return has
         ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
-        : '<div class="empty">Native Host 未连接；请重新启动 Mypage Desktop</div>';
+        : '<div class="empty">Native Host 未连接；请重新启动 Ohmydesk Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps')?.value || 0;
     const foot = runtimeFoot(d, w, has, fps);
@@ -7013,7 +7013,7 @@
     if (!rows.length) {
       return has
         ? '<div class="empty">在组件设置里开启至少一项性能指标</div>'
-        : '<div class="empty">Native Host 未连接；请重新启动 Mypage Desktop</div>';
+        : '<div class="empty">Native Host 未连接；请重新启动 Ohmydesk Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps');
     const hasPercent = rows.some((row) => row.key !== 'fps');
@@ -7918,12 +7918,12 @@
     const t = st.tracks[st.index] || st.tracks[0] || {};
     let lrc = String(t.lrc || '').trim();
     let tlrc = String(t.tlrc || '').trim();
-    if (!lrc && !t.lyricsTried && t.name && typeof window.MypageLyricsLookup === 'function') {
+    if (!lrc && !t.lyricsTried && t.name && typeof window.OhmydeskLyricsLookup === 'function') {
       // 取词统一交给歌词插件：连接 companion 时走多源聚合，没有时插件
       // 自己回退 LRCLIB；播放器只消费插件返回的 LRC 文本。
       if (empty) { empty.textContent = '正在匹配歌词…'; empty.hidden = false; }
       try {
-        const hit = await window.MypageLyricsLookup({
+        const hit = await window.OhmydeskLyricsLookup({
           title: t.name,
           artist: t.artist || '',
           duration: audioDurationOf(st),
@@ -8166,9 +8166,9 @@
 
   function openEditor() {
     // 桌面覆盖层不显示页面内的设置浮窗，交给独立控制面板窗口。
-    if (window.__MYPAGE_NATIVE__?.desktopOverlay) {
+    if (window.__OHMYDESK_NATIVE__?.desktopOverlay) {
       try {
-        window.chrome?.webview?.postMessage({ type: 'mypage.open-settings' });
+        window.chrome?.webview?.postMessage({ type: 'ohmydesk.open-settings' });
       } catch (_) { /* host bridge unavailable */ }
       return;
     }
@@ -8366,7 +8366,7 @@
   }
 
   // 供无头回归测试直接校验解析规则；不暴露任何权限或凭据。
-  window.MypageRegistry = Object.freeze({
+  window.OhmydeskRegistry = Object.freeze({
     entryToStore: registryEntryToStore,
     jsdelivrBase,
   });
@@ -8582,7 +8582,7 @@
   // 页面 -> companion：上报所有页面的 jsplugin 卡片；companion 只保存元数据，
   // enabled 由 GUI 决定，所以页面同步不会覆盖用户刚在 GUI 里设置的开关。
   async function syncPluginsWithCompanion(opts = {}) {
-    if (window.__MYPAGE_NATIVE__?.standalone) return null;
+    if (window.__OHMYDESK_NATIVE__?.standalone) return null;
     if (!state.config) return null;
     if (state.pluginSyncPromise) return state.pluginSyncPromise;
     const endpoint = companionEndpoint('/plugins/sync');
@@ -8627,7 +8627,7 @@
   }
 
   function startPluginStatePolling() {
-    if (window.__MYPAGE_NATIVE__?.standalone) return;
+    if (window.__OHMYDESK_NATIVE__?.standalone) return;
     if (state.pluginSyncTimer) return;
     state.pluginSyncTimer = window.setInterval(async () => {
       if (document.visibilityState !== 'visible' || state.editing) return;
@@ -8755,7 +8755,7 @@
     if (!q) return true;
     const fields = [entry?.name, entry?.description, entry?.id, entry?.author, entry?.engine, ...(Array.isArray(entry?.tags) ? entry.tags : [])]
       .filter((value) => value != null && String(value).trim() !== '');
-    const matcher = window.MypagePinyin;
+    const matcher = window.OhmydeskPinyin;
     if (!matcher) {
       const raw = q.toLowerCase();
       return fields.some((value) => String(value).toLowerCase().includes(raw));
@@ -8791,7 +8791,7 @@
         <p>${esc(p.description)}</p>
         <div class="plugin-tags">${pluginTags(p).map((tag) => `<span class="plugin-tag">${esc(tag)}</span>`).join('')}</div>
         ${pluginPermissionChips(p)}
-        <div class="plugin-card-meta"><span>${esc(p.author || 'Mypage')}</span><span>${esc(p.engine || 'js')}</span></div>
+        <div class="plugin-card-meta"><span>${esc(p.author || 'Ohmydesk')}</span><span>${esc(p.engine || 'js')}</span></div>
         <div class="plugin-actions">
           <button class="btn tiny" ${available ? `${action}="${index}"` : 'disabled'} type="button">${label}</button>
           ${installed.length ? `<span class="plugin-installed">已安装 ${installed.length}</span><button class="btn tiny ghost" data-remove-plugin="${index}" type="button">移除</button>` : ''}
@@ -10294,7 +10294,7 @@
   };
 
   function shortcutPinyinIndex(text) {
-    const matcher = window.MypagePinyin;
+    const matcher = window.OhmydeskPinyin;
     const extra = SHORTCUT_PINYIN_EXTRA;
     let full = '';
     let initials = '';
@@ -10652,7 +10652,7 @@
       applyConfig();
       resetIdleTimer();
       if (!opts.silent) {
-        toast(window.__MYPAGE_NATIVE__?.standalone ? '设置已保存到 ohmydesk' : '设置已保存到浏览器');
+        toast(window.__OHMYDESK_NATIVE__?.standalone ? '设置已保存到 ohmydesk' : '设置已保存到浏览器');
       }
     } catch (err) {
       toast(`保存失败：${err.message}`, 'err');
@@ -10750,7 +10750,7 @@
     await saveConfig();
     await saveCss();
     // 设置跑在独立窗口里，壁纸层不会自己重读配置；显式保存后重建一次覆盖层。
-    if (window.__MYPAGE_NATIVE__?.settingsWindow && window.__MYPAGE_NATIVE__?.standalone) {
+    if (window.__OHMYDESK_NATIVE__?.settingsWindow && window.__OHMYDESK_NATIVE__?.standalone) {
       try {
         await fetch('/desktop/reload', { method: 'POST' });
       } catch (_) { /* 覆盖层可能正在重建，失败不影响配置已落盘 */ }
@@ -10826,7 +10826,7 @@
   function desktopSearchPinyinVariants(text) {
     const key = String(text || '');
     if (desktopSearchPinyinCache.has(key)) return desktopSearchPinyinCache.get(key);
-    const matcher = window.MypagePinyin;
+    const matcher = window.OhmydeskPinyin;
     let fulls = [''];
     let initials = [''];
     for (const ch of key) {
@@ -11523,7 +11523,7 @@
     $('#cfgTitle').addEventListener('input', (e) => {
       state.config.title = e.target.value;
       const tbName = $('#tbName');
-      if (tbName) tbName.textContent = e.target.value || 'Mypage（UI）';
+      if (tbName) tbName.textContent = e.target.value || 'Ohmydesk（UI）';
       renderPageChrome();
       persistSoon();
     });
@@ -11803,7 +11803,7 @@
     $('#cssSaveBtn').addEventListener('click', saveCss);
     // 独立设置窗口里没有“浏览器”这回事，按钮直接说保存；保存后必须让壁纸层重建才能看到效果。
     const saveAllBtn = $('#saveAllBtn');
-    if (saveAllBtn && window.__MYPAGE_NATIVE__?.settingsWindow) saveAllBtn.textContent = '保存设置';
+    if (saveAllBtn && window.__OHMYDESK_NATIVE__?.settingsWindow) saveAllBtn.textContent = '保存设置';
     saveAllBtn.addEventListener('click', saveAll);
 
     // 弹窗

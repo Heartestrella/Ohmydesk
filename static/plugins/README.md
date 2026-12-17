@@ -138,7 +138,7 @@ const target = ctx.options.__payload?.id;
 ```json
 {
   "schema": 2,
-  "name": "wallpaper_mypage 插件注册表",
+  "name": "wallpaper_ohmydesk 插件注册表",
   "updated": "2026-12-06",
   "plugins": [
     {
@@ -151,7 +151,7 @@ const target = ctx.options.__payload?.id;
       "icon": "⌥",
       "size": "medium",
       "version": "1.0.0",
-      "author": "wallpaper_mypage",
+      "author": "wallpaper_ohmydesk",
       "official": true,
       "engine": "js",
       "permissions": { "cors": ["https://api.github.com"], "apis": ["http"], "companion": [], "weapi": [], "risk": "low" },

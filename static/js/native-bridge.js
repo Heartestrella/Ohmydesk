@@ -1,14 +1,14 @@
 /*
- * Mypage Desktop 的内部通信桥。
+ * Ohmydesk Desktop 的内部通信桥。
  *
- * 页面由 WebView2 虚拟主机 https://mypage.local/ 提供，业务请求不再发往
+ * 页面由 WebView2 虚拟主机 https://ohmydesk.local/ 提供，业务请求不再发往
  * 127.0.0.1 端口，而是通过 host object 直接进入主进程的 TestServer。
- * 只在宿主注入 mypageBridge 时生效；普通浏览器预览保持原生 fetch。
+ * 只在宿主注入 ohmydeskBridge 时生效；普通浏览器预览保持原生 fetch。
  */
 (function () {
   'use strict';
-  if (window.__mypageNativeBridge) return;
-  window.__mypageNativeBridge = true;
+  if (window.__ohmydeskNativeBridge) return;
+  window.__ohmydeskNativeBridge = true;
 
   var realFetch = window.fetch ? window.fetch.bind(window) : null;
   if (!realFetch) return;
@@ -63,7 +63,7 @@
     try {
       var webview = window.chrome && window.chrome.webview;
       var objects = webview && webview.hostObjects;
-      return objects && objects.mypageBridge;
+      return objects && objects.ohmydeskBridge;
     } catch (_) {
       return null;
     }
@@ -99,7 +99,7 @@
     var url;
     try { url = new URL(raw, location.href); } catch (_) { return realFetch(input, init); }
 
-    if (location.hostname !== 'mypage.local' || url.hostname !== location.hostname ||
+    if (location.hostname !== 'ohmydesk.local' || url.hostname !== location.hostname ||
         !isInternalApi(url.pathname)) {
       return realFetch(input, init);
     }
@@ -123,7 +123,7 @@
       payload = await requestMethod.call(api, method, url.pathname + url.search, body,
         JSON.stringify(headersToObject(options.headers)));
     } catch (err) {
-      throw new TypeError('Mypage 内部请求失败：' + (err && err.message ? err.message : err));
+      throw new TypeError('Ohmydesk 内部请求失败：' + (err && err.message ? err.message : err));
     }
 
     var data = typeof payload === 'string' ? JSON.parse(payload) : payload;

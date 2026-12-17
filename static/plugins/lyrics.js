@@ -12,13 +12,13 @@ const INSTRUMENTAL_RE = /(纯音乐|纯享|伴奏|演奏版|钢琴版|吉他版|
 const BRACKET_RE = /[\(（\[【][^\)）\]】]*[\)）\]】]/g;
 const CREDIT_RE = /^(?:作词|作曲|编曲|制作人|监制|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|弦乐|OP|SP|出品|发行|统筹|企划|封面|人声|制作助理|艺人统筹|宣传|文案|导演|剪辑|摄影|美术|造型|化妆|发型|舞蹈|编舞|乐队队长|词|曲)\s*[:：]/;
 
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "lyrics",
   "name": "歌词",
   "version": "1.0.1",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "本地 LRC / Native Host 多源聚合（QQ、酷狗、网易云、LRCLIB）/ 纯前端 LRCLIB 三级取词，统一评分",
   "tags": [
     "媒体与播放",

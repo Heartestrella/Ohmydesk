@@ -1,11 +1,11 @@
 /* GitHub 用户：公共 API 支持 CORS，token 可选。 */
-/* @mypage-manifest */
+/* @ohmydesk-manifest */
 export const manifest = {
   "schema": 1,
   "id": "github-user",
   "name": "GitHub 用户",
   "version": "1.0.0",
-  "author": "wallpaper_mypage",
+  "author": "wallpaper_ohmydesk",
   "description": "仓库数、关注者、简介和加入时间 公共 API 免登录",
   "tags": [
     "数据与行情",
