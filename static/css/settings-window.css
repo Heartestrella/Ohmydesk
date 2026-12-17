@@ -837,9 +837,9 @@
 }
 .settings-shell .sw-plugin-trash .ui-icon { width: 14px; height: 14px; }
 
-/* ---- 设置窗口的 JS 插件 / 普通组件二级页面（弹窗在 #editor 外，用 body.sw-mode 限定） ---- */
-body.sw-mode #modalCard.sw-plugin-modal,
-body.sw-mode #modalCard.sw-widget-modal { width: min(720px, 100%); max-height: min(88dvh, 820px); }
+/* ---- 设置窗口 / 桌面覆盖层的 JS 插件、普通组件二级页面 ---- */
+#modalCard.sw-plugin-modal,
+#modalCard.sw-widget-modal { width: min(720px, 100%); max-height: min(88dvh, 820px); }
 .sw-pm { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .sw-pm [hidden] { display: none !important; }
 .sw-pm-hero {

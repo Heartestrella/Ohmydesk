@@ -9961,7 +9961,9 @@
 
   function renderWidgetForm(preset, existing) {
     if (wallpaperFormsActive() && !state.wallpaperFormsReady) installWallpaperFormGuards();
-    if (state.swReady) {
+    // 设置窗口与桌面覆盖层的编辑弹窗统一走新的二级页面（hero + 简略/详细）；
+    // 只有 Wallpaper Engine 壁纸模式继续用旧平铺表单（依赖安全表单代理）。
+    if (!wallpaperFormsActive()) {
       if (preset.type === 'jsplugin') renderSwPluginEditor(preset, existing);
       else renderSwWidgetEditor(preset, existing);
       return;
