@@ -61,13 +61,6 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish self-contained win-x64
-        run: >
-          dotnet publish desktop/Mypage.Desktop/Mypage.Desktop.csproj
-          -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=false
-          -o desktop/publish/win-x64
-
       - name: Build MSI installer
         shell: pwsh
         run: |

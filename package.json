@@ -10,8 +10,6 @@
     "test": "node --no-warnings scripts/test-plugins.mjs",
     "test:plugins": "node --no-warnings scripts/test-plugins.mjs",
     "test:plugins:strict": "node --no-warnings scripts/test-plugins.mjs --strict",
-    "build:wallpaper": "node scripts/build-wallpaper.mjs",
-    "check:wallpaper": "node scripts/check-wallpaper.mjs",
     "check:registry": "node scripts/check-plugins.mjs",
     "scan:plugin": "node scripts/plugin-security-scan.mjs",
     "security:scan": "node scripts/plugin-security-scan.mjs",

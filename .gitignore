@@ -20,7 +20,7 @@
 .wrangler/
 plugins/__pycache__/
 
-# Wallpaper Engine 构建产物
+# 构建产物（/dist 同时用于安装包输出）
 /build/
 /dist/
 

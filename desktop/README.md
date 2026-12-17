@@ -116,5 +116,5 @@ Mypage.Desktop.exe            桌面宿主 + 设置窗口，开机启动
 1. `desktop` 层仍会吞掉整块桌面鼠标；默认用 `wallpaper`（图标之下）或原生宿主的热区方案。
 2. 换层必须销毁旧窗口重建，`SetParent(NULL)` 再挂回去 WebView2 不出画面。
 3. 无 GPU 的机器上 WPF 回退路径 CPU 偏高；原生宿主开销更低。
-4. 旧 `wallpaper_mypage/`、`WallpaperLibrary`、`WallpaperSettings` 仍作为归档代码保留，不参与 UI 和启动流程；后续可物理删除。
+4. 旧 `WallpaperLibrary`、`WallpaperSettings` 仍作为归档代码保留，不参与 UI 和启动流程；后续可物理删除。
 5. 托盘图标仍是系统默认图标。
