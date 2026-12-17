@@ -13,7 +13,7 @@
       "description": "蓝牙 / HID 外设电量：插件自带 Python sidecar，直接读系统 BLE GATT 与电源接口",
       "icon": "🔋",
       "size": "medium",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "Mypage",
       "official": true,
       "engine": "js",
@@ -37,7 +37,8 @@
         "includeSystem": false,
         "timeout": 15000
       }
-    },    {
+    },
+    {
       "id": "arknights",
       "source": "bundled",
       "entry": "./plugins/arknights.js",
