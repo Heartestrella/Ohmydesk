@@ -1266,6 +1266,42 @@ button.plugin-list-item {
   border-color: var(--color-brand);
   background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
 }
+.card-shortcuts .plugin-list-item { position: relative; }
+.card-shortcuts .plugin-list-item.is-launching .plugin-list-icon {
+  opacity: .55;
+  animation: plugin-launch-pulse .9s ease-in-out infinite;
+}
+.plugin-launch-state {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 5px;
+  z-index: 3;
+  display: block;
+  padding: 1px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-toast);
+  color: var(--color-foreground-subtle);
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: var(--shadow-popover);
+}
+.plugin-launch-state.ok { color: var(--color-brand); }
+.plugin-launch-state.err {
+  background: var(--color-destructive-surface);
+  color: var(--color-destructive-surface-foreground);
+  border-color: transparent;
+}
+@keyframes plugin-launch-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(.88); }
+}
 
 /* 格式转换插件 */
 .plugin-upload { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -2175,6 +2211,9 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   pointer-events: none;
 }
 .toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 7px 12px;
   border-radius: var(--radius-dialog);
   background: var(--color-toast);
@@ -2186,6 +2225,17 @@ html.we-wallpaper .gh-confirm .modal-card { box-shadow: none; }
   transform: translateY(0);
   transition: opacity 220ms ease, transform 220ms ease;
 }
+.toast.progress::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: toast-spin .75s linear infinite;
+}
+@keyframes toast-spin { to { transform: rotate(360deg); } }
 .toast.err { background: var(--color-destructive-surface); color: var(--color-destructive-surface-foreground); border-color: transparent; }
 
 .fatal {
@@ -2849,10 +2899,10 @@ html[data-windows="on"] .card .win-handle { z-index: 30 !important; }
 html[data-windows="on"] .card > .card-head:active { cursor: grabbing; }
 html[data-windows="on"] .card > .card-head .mini-btn { cursor: pointer; }
 html[data-windows="on"] .card-shortcuts > .card-head {
-  cursor: text;
+  cursor: grab;
   padding-left: 34px;
 }
-html[data-windows="on"] .card-shortcuts > .card-head:active { cursor: text; }
+html[data-windows="on"] .card-shortcuts > .card-head:active { cursor: grabbing; }
 html[data-windows="on"] .card-shortcuts .card-title { cursor: text; }
 html[data-windows="on"] .card-shortcuts > .card-head::before { display: none; }
 

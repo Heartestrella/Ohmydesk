@@ -933,7 +933,7 @@
       "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
       "icon": "▦",
       "size": "large",
-      "version": "1.3.1",
+      "version": "1.3.2",
       "author": "Ohmydesk",
       "official": true,
       "engine": "js",

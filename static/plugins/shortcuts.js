@@ -4,7 +4,7 @@ export const manifest = {
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "author": "wallpaper_ohmydesk",
   "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
   "tags": [
@@ -60,6 +60,7 @@ export default {
     const target = String(ctx.options.__payload?.id || '');
     let launchError = '';
     let launchName = '';
+    let launched = false;
 
     if (action === 'launch') {
       if (!target) {
@@ -67,8 +68,9 @@ export default {
       } else {
         try {
           await ctx.companion.post('launch', { body: { id: target } });
+          launched = true;
         } catch (err) {
-          launchError = `启动失败：${err && err.message ? err.message : 'companion 没有响应'}`;
+          launchError = `启动失败：${err && err.message ? err.message : 'Native Host 没有响应'}`;
         }
       }
     }
@@ -89,6 +91,7 @@ export default {
         view: 'list',
         layout: 'grid',
         items: [],
+        ...(action === 'launch' ? { launched, launchError } : {}),
         hint: launchError || `Native Host 未连接：${err && err.message ? err.message : '请先启动 Ohmydesk Desktop'}`,
         latencyMs: Math.round(performance.now() - started),
         updatedAt: Math.floor(Date.now() / 1000),
@@ -128,6 +131,7 @@ export default {
       view: 'list',
       layout: 'grid',
       items,
+      ...(action === 'launch' ? { launched, launchError } : {}),
       hint: error
         ? error
         : items.length

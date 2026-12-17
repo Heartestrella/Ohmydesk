@@ -2019,18 +2019,43 @@
     }
   }
 
-  function toast(msg, type = 'ok') {
+  function toast(msg, type = 'ok', duration = 2200) {
     const wrap = $('#toastWrap');
-    if (!wrap) return;
+    if (!wrap) return null;
     const el = document.createElement('div');
-    el.className = `toast${type === 'err' ? ' err' : ''}`;
+    const setType = (next) => {
+      el.className = `toast${next === 'err' ? ' err' : ''}${next === 'progress' ? ' progress' : ''}`;
+    };
+    setType(type);
     el.textContent = msg;
     wrap.appendChild(el);
-    setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transform = 'translateY(8px)';
-    }, 2200);
-    setTimeout(() => el.remove(), 2600);
+    let fadeTimer = 0;
+    let removeTimer = 0;
+    const close = (delay = 0) => {
+      clearTimeout(fadeTimer);
+      clearTimeout(removeTimer);
+      const fade = () => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        removeTimer = setTimeout(() => el.remove(), 400);
+      };
+      if (delay > 0) fadeTimer = setTimeout(fade, delay);
+      else fade();
+    };
+    if (duration > 0) close(duration);
+    return {
+      el,
+      update(text, nextType = 'ok', nextDuration = 2200) {
+        clearTimeout(fadeTimer);
+        clearTimeout(removeTimer);
+        setType(nextType);
+        el.textContent = text;
+        el.style.opacity = '1';
+        el.style.transform = 'translateY(0)';
+        if (nextDuration > 0) close(nextDuration);
+      },
+      close,
+    };
   }
 
   async function copyText(text, okMessage = '已复制') {
@@ -4924,13 +4949,15 @@
         startWindowMove(e, card);
         return;
       }
-      // 桌面应用卡片只在左上角把手处移动，内部留给图标拖动排序。
-      if (shortcuts) return;
+      // 桌面应用卡片：整条标题栏都能拖（阈值区分双击重命名）；
+      // 图标本身仍然留给图标拖动排序与双击打开，正文空白区域也能拖动整个卡片。
       if (head && !interactive) {
         e.stopPropagation();
-        startWindowMove(e, card);
+        if (shortcuts) startThresholdWindowMove(e, card, head);
+        else startWindowMove(e, card);
         return;
       }
+      if (shortcuts && e.target.closest('.plugin-list-item')) return;
       // 上传区本身要响应点击选择文件，但用户也会直接抓住它拖卡片。
       // 按下时先不抢点击，移动超过阈值才升级为窗口拖动。
       const uploadDrop = e.target.closest('.plugin-upload-drop');
@@ -4947,12 +4974,14 @@
         startThresholdWindowMove(e, card, listAction);
         return;
       }
-      // 很多插件卡片的标题栏很小，用户会自然地从卡片空白处拖动。
-      // 只要不是按钮/输入/链接/进度条等交互元素，就把卡片空白区当作拖动区。
-      if (body && !interactive) {
-        e.stopPropagation();
-        startWindowMove(e, card);
-      }
+      // 很多插件卡片大面积被按钮/链接占满，用户仍然应该能直接抓住卡片拖动：
+      // 表单控件保持原样，其余可点击元素用阈值区分短按和拖动，正文空白处直接拖动。
+      if (!body) return;
+      if (e.target.closest('input, select, textarea, [contenteditable="true"], video, audio, iframe, .pl-bar, .pd-seek')) return;
+      const clickable = e.target.closest('button, a, [role="button"], [data-plugin-action], .plugin-list-item');
+      e.stopPropagation();
+      if (clickable) startThresholdWindowMove(e, card, clickable);
+      else startWindowMove(e, card);
     }, true);
 
     // 自由布局允许重叠，被盖住的卡片连四角缩放手柄都会点不到。
@@ -6240,7 +6269,7 @@
       const card = root.closest('.card');
       const id = card && card.dataset.id;
       if (!id) return;
-      runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '');
+      runWidgetAction(id, btn.dataset.pluginAction, btn.dataset.pluginTarget || '', btn);
     };
     // CEF（Wallpaper Engine）在部分版本不会给 button 合成 dblclick，
     // 因此桌面图标用两次 click 的时间差判断双击，不依赖原生 dblclick。
@@ -6269,17 +6298,71 @@
     });
   }
 
-  async function runWidgetAction(id, action, target) {
+  async function runWidgetAction(id, action, target, triggerEl) {
     const w = (state.config.widgets || []).find((x) => x.id === id);
     if (!w || !action) return;
     const card = $(`.card[data-id="${cssEscape(id)}"]`);
     const body = card && $('[data-body]', card);
     if (!body) return;
-    // 启动快捷方式只是把请求交给 ShellExecute，列表内容不会变。
-    // 旧逻辑把整张卡置灰并锁住交互等启动请求返回，打开较慢的应用时
-    // 会长时间像“死掉”一样；启动动作不再进入 busy，也不重绘列表。
+    // 启动快捷方式只把请求交给 ShellExecute，列表内容不会变。
+    // 不锁整张卡片，改为在点击的图标和 toast 上立即显示“正在启动 / 已启动”，
+    // 避免打开较慢的应用时页面像没反应，用户不确定启动是否成功。
     const launchOnly = action === 'launch';
-    if (!launchOnly) body.classList.add('busy');
+    let launchItem = null;
+    let launchName = '';
+    let launchToast = null;
+    let launchToken = '';
+    let launchStartedAt = 0;
+    const setLaunchState = (state, text) => {
+      if (!launchItem) return;
+      launchItem.classList.toggle('is-launching', state === 'launching');
+      launchItem.classList.toggle('is-launched', state === 'ok');
+      launchItem.classList.toggle('is-launch-failed', state === 'err');
+      let badge = launchItem.querySelector('.plugin-launch-state');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'plugin-launch-state';
+        launchItem.appendChild(badge);
+      }
+      badge.className = `plugin-launch-state${state === 'ok' ? ' ok' : state === 'err' ? ' err' : ''}`;
+      badge.textContent = text;
+      if (state === 'launching') launchItem.setAttribute('aria-busy', 'true');
+      else launchItem.removeAttribute('aria-busy');
+    };
+    const finishLaunch = (ok, errorMessage = '') => {
+      if (launchItem) {
+        setLaunchState(ok ? 'ok' : 'err', ok ? '已启动' : '启动失败');
+        const token = launchToken;
+        const item = launchItem;
+        setTimeout(() => {
+          if (item.dataset.launchToken !== token) return;
+          if (item.classList.contains('is-launching')) return;
+          item.classList.remove('is-launched', 'is-launch-failed');
+          item.querySelector('.plugin-launch-state')?.remove();
+        }, ok ? 1500 : 2400);
+      }
+      if (ok) {
+        launchToast?.update(`已启动：${launchName || '应用'}`, 'ok', 1800);
+      } else {
+        launchToast?.close();
+        toast(errorMessage || '启动失败', 'err');
+      }
+    };
+    if (launchOnly) {
+      launchItem = triggerEl && triggerEl.closest ? triggerEl.closest('.plugin-list-item') : null;
+      if (launchItem && launchItem.classList.contains('is-launching')) return;
+      launchName = launchItem?.querySelector('.plugin-list-title')?.textContent?.trim() || '应用';
+      launchToken = String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+      launchStartedAt = Date.now();
+      if (launchItem) {
+        launchItem.dataset.launchToken = launchToken;
+        launchItem.classList.remove('is-launched', 'is-launch-failed');
+        setLaunchState('launching', '正在启动…');
+      }
+      launchToast = toast(`正在启动：${launchName}…`, 'progress', 0);
+    } else {
+      body.classList.add('busy');
+    }
     try {
       const data = await fetchJsPlugin({
         ...(w.options || {}),
@@ -6288,7 +6371,15 @@
       });
       if (launchOnly) {
         const hint = String(data?.hint || '').trim();
-        if (hint) toast(hint, 'err');
+        const launchFailed = data?.launched === false || (data?.launched !== true && Boolean(hint));
+        if (launchFailed) {
+          finishLaunch(false, String(data?.launchError || hint || '启动失败').trim());
+          return;
+        }
+        // 让“正在启动”状态至少可感知一下，避免请求过快时一闪而过。
+        const remain = Math.max(0, 350 - (Date.now() - launchStartedAt));
+        if (remain > 0) await new Promise((resolve) => setTimeout(resolve, remain));
+        finishLaunch(true);
         return;
       }
       body.innerHTML = renderByType(w, data);
@@ -6297,7 +6388,8 @@
       bindShortcutIconReorder(body, w);
       bindPluginUploads(body, w);
     } catch (err) {
-      toast(err.message || '操作失败', 'err');
+      if (launchOnly) finishLaunch(false, err?.message || '启动失败');
+      else toast(err.message || '操作失败', 'err');
     } finally {
       if (!launchOnly) body.classList.remove('busy');
     }
