@@ -77,8 +77,8 @@ a .ui-icon { pointer-events: none; }
   --color-border: rgba(255, 255, 255, 0.10);
   --color-border-hover: rgba(255, 255, 255, 0.15);
   --color-foreground: #f5f5f5;
-  --color-foreground-subtle: rgba(212, 212, 212, 0.60);
-  --color-foreground-subtlest: rgba(212, 212, 212, 0.30);
+  --color-foreground-subtle: rgba(245, 245, 245, 0.90);
+  --color-foreground-subtlest: rgba(245, 245, 245, 0.78);
   --color-foreground-inverse: #000000;
   --color-brand: #ffffff;
   --color-primary: #ffffff;
@@ -131,8 +131,8 @@ a .ui-icon { pointer-events: none; }
   --color-border: rgba(13, 13, 13, 0.10);
   --color-border-hover: rgba(13, 13, 13, 0.15);
   --color-foreground: #171717;
-  --color-foreground-subtle: rgba(23, 23, 23, 0.70);
-  --color-foreground-subtlest: rgba(23, 23, 23, 0.40);
+  --color-foreground-subtle: rgba(23, 23, 23, 0.86);
+  --color-foreground-subtlest: rgba(23, 23, 23, 0.70);
   --color-foreground-inverse: #ffffff;
   --color-brand: #000000;
   --color-primary: #000000;
