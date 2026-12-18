@@ -27,3 +27,6 @@ plugins/__pycache__/
 # 插件 Python 运行时（由 scripts/fetch-python-runtime.ps1 准备）
 /runtime/python/
 /runtime/**/__pycache__/
+
+# 独立插件仓库的本地 checkout（不要放进主仓库）
+/plugin-repos/

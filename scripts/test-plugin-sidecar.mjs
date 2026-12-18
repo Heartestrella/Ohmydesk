@@ -76,13 +76,25 @@ check('权限说明包含外部脚本', () => {
 });
 
 console.log('\n外设电量插件');
-const pluginPath = path.join(root, 'plugin-repos/peripheral-battery/plugin.js');
+// 外设电量插件是独立仓库，不再放在主仓库里；默认读主仓库同级的 plugin-repos 目录，
+// 可以用 OHMYDESK_BATTERY_PLUGIN_DIR 指向其它 checkout。找不到时跳过这一段。
+const pluginDir = process.env.OHMYDESK_BATTERY_PLUGIN_DIR
+  ? path.resolve(process.env.OHMYDESK_BATTERY_PLUGIN_DIR)
+  : path.resolve(root, '..', 'plugin-repos', 'peripheral-battery');
+if (!fs.existsSync(path.join(pluginDir, 'plugin.js'))) {
+  console.log(`  跳过：未找到外设电量插件（${pluginDir}），设置 OHMYDESK_BATTERY_PLUGIN_DIR 后可跑这段`);
+} else {
+  await runBatteryPluginChecks();
+}
+
+async function runBatteryPluginChecks() {
+const pluginPath = path.join(pluginDir, 'plugin.js');
 const mod = await import(pathToFileURL(pluginPath).href);
 const plugin = mod.default;
 
 check('导出 run 且 manifest 与磁盘文件一致', () => {
   assert.equal(typeof plugin.run, 'function');
-  const disk = JSON.parse(fs.readFileSync(path.join(root, 'plugin-repos/peripheral-battery/plugin.manifest.json'), 'utf8'));
+  const disk = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.manifest.json'), 'utf8'));
   for (const key of ['schema', 'id', 'name', 'version', 'entry', 'cors', 'apis', 'nativeHost', 'risk']) {
     assert.deepEqual(mod.manifest[key], disk[key], `字段 ${key} 不一致`);
   }
@@ -165,5 +177,6 @@ check('Worker 启动消息里透传 manifest.sidecar', () => {
   const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
   assert.match(src, /manifest:\s*\{[^}]*\bsidecar:\s*manifest\.sidecar/s);
 });
+}
 
 console.log(`\n通过 ${passed} 项`);
