@@ -13,14 +13,47 @@ using Ohmydesk.Desktop.Native.Plugins;
 
 var log = new Action<string>(line => Console.WriteLine($"[log] {line}"));
 
+if (args.ElementAtOrDefault(0) == "--verify-attest")
+{
+    // 只跑验签 + 磁盘文件比对，不下载、不启动 Python：
+    //   SidecarHarness --verify-attest <envelope.json> <pluginDir>
+    var envelopePath = args.ElementAtOrDefault(1) ?? "";
+    var pluginDir = args.ElementAtOrDefault(2) ?? "";
+    var raw = JsonNode.Parse(File.ReadAllText(envelopePath));
+    var envelope = raw?["envelope"] ?? raw;
+    var subject = envelope?["attestation"]?["subject"];
+    var result = PluginAttestationVerifier.VerifyEnvelope(
+        envelope,
+        subject?["repo"]?.GetValue<string>() ?? "",
+        subject?["ref"]?.GetValue<string>() ?? "",
+        subject?["plugin_id"]?.GetValue<string>() ?? "",
+        subject?["version"]?.GetValue<string>() ?? "",
+        subject?["path"]?.GetValue<string>() ?? "");
+    Console.WriteLine($"signature = trusted={result.Trusted} tier={result.Tier} reason={result.Reason}");
+    if (!result.Trusted) return 1;
+
+    var filesCheck = PluginAttestationVerifier.VerifyExtractedFiles(
+        pluginDir, subject?["path"]?.GetValue<string>() ?? "", result.Files);
+    Console.WriteLine($"files     = ok={filesCheck.Ok} reason={filesCheck.Reason}");
+    Console.WriteLine($"digest    = {result.Digest} files={result.Files.Count}");
+    return filesCheck.Ok ? 0 : 2;
+}
+
 if (args.ElementAtOrDefault(0) == "--stage")
 {
     var stageRoot = args.ElementAtOrDefault(1) ?? Path.Combine(Environment.CurrentDirectory, "static");
     var stageId = args.ElementAtOrDefault(2) ?? "peripheral-battery";
     var stageRepo = args.ElementAtOrDefault(3) ?? "";
     var stageRef = args.ElementAtOrDefault(4) ?? "";
+    var envelopeFile = args.ElementAtOrDefault(5);
+    JsonNode? envelope = null;
+    if (!string.IsNullOrWhiteSpace(envelopeFile))
+    {
+        var raw = JsonNode.Parse(File.ReadAllText(envelopeFile));
+        envelope = raw?["envelope"] ?? raw;
+    }
     using var stageService = new PluginSidecarService(stageRoot, log);
-    var staged = await stageService.StageAsync(stageId, stageRepo, stageRef);
+    var staged = await stageService.StageAsync(stageId, stageRepo, stageRef, "", "plugin.manifest.json", envelope);
     Console.WriteLine($"staged     = {staged.ToJsonString()}");
     var stagedDescriptor = stageService.ResolveDescriptor(stageId);
     Console.WriteLine($"descriptor = {stagedDescriptor.PluginDir} :: {stagedDescriptor.EntryPath}");

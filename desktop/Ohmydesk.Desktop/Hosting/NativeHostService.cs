@@ -657,6 +657,7 @@ public sealed class NativeHostService : IDisposable
                     request?.Ref ?? "",
                     request?.Path ?? "",
                     request?.Manifest ?? "plugin.manifest.json",
+                    request?.Attestation,
                     context.RequestAborted);
                 return Results.Json(result, Json);
             }
@@ -1322,5 +1323,5 @@ public sealed class NativeHostService : IDisposable
     private sealed record PluginToggleRequest(string? Id, bool? Enabled);
     private sealed record PluginIdRequest(string? Id);
     private sealed record SidecarCallRequest(string? PluginId, string? Method, JsonNode? Params);
-    private sealed record PluginStageRequest(string? Id, string? Repo, string? Ref, string? Path, string? Manifest);
+    private sealed record PluginStageRequest(string? Id, string? Repo, string? Ref, string? Path, string? Manifest, JsonNode? Attestation);
 }

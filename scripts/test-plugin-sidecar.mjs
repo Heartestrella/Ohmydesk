@@ -177,6 +177,12 @@ check('Worker 启动消息里透传 manifest.sidecar', () => {
   const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
   assert.match(src, /manifest:\s*\{[^}]*\bsidecar:\s*manifest\.sidecar/s);
 });
+
+check('sidecar stage 请求透传 Worker 凭证 envelope', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
+  assert.match(src, /trustResult\?\.envelope/);
+  assert.match(src, /attestation,/);
+});
 }
 
 console.log(`\n通过 ${passed} 项`);

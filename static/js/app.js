@@ -7887,10 +7887,10 @@
       };
       if (!builtin && external.ref) baseExpected.ref = external.ref;
       const precheck = await trust.verifyEnvelope(envelope, baseExpected);
-      if (!precheck.trusted) return precheck;
+      if (!precheck.trusted) return { ...precheck, envelope };
       const signedFiles = Array.isArray(precheck.files) ? precheck.files : [];
       if (!signedFiles.length || signedFiles.length > PLUGIN_TRUST_MAX_FILES) {
-        return pluginTrustError('凭证文件列表异常');
+        return { ...pluginTrustError('凭证文件列表异常'), envelope };
       }
       let expectedFiles;
       try {
@@ -7899,9 +7899,11 @@
           bytes: await fetchPluginTrustSignedFile(builtin, external, file.path),
         })));
       } catch (err) {
-        return pluginTrustError(`插件文件校验失败：${err?.message || err}`);
+        return { ...pluginTrustError(`插件文件校验失败：${err?.message || err}`), envelope };
       }
-      return trust.verifyEnvelope(envelope, { ...baseExpected, files: expectedFiles });
+      const finalResult = await trust.verifyEnvelope(envelope, { ...baseExpected, files: expectedFiles });
+      // envelope 原样交给 Native Host，由 C# 用内置根公钥独立验签并在落盘时比对哈希。
+      return { ...finalResult, envelope };
     })();
     PLUGIN_TRUST_CACHE.set(cacheKey, task);
     return task;
@@ -8588,7 +8590,7 @@
     return true;
   }
 
-  async function stageExternalPluginSidecar(entry, manifest) {
+  async function stageExternalPluginSidecar(entry, manifest, trustResult = null) {
     if (!manifest?.sidecar) return null;
     const isRepo = entry?.source === 'repo' || Boolean(entry?.repo);
     if (!isRepo) return null;
@@ -8598,6 +8600,8 @@
       throw new Error('外部插件缺少固定版本 tag，无法准备 Python sidecar');
     }
     const manifestFile = String(entry.manifest || 'plugin.manifest.json').trim() || 'plugin.manifest.json';
+    // envelope 由 Worker 签发、浏览器已拉取；Native Host 会用内置根公钥独立验签并比对落盘哈希。
+    const attestation = trustResult?.envelope || null;
     let res;
     try {
       res = await fetch('/plugins/sidecar/stage', {
@@ -8610,6 +8614,7 @@
           ref,
           path: entry.path || '',
           manifest: manifestFile,
+          attestation,
         }),
       });
     } catch (err) {
@@ -8649,7 +8654,12 @@
       : null;
     if (!(await confirmPluginInstall(entry, manifest, previousPermissions, stale))) return;
     try {
-      await stageExternalPluginSidecar(entry, manifest);
+      // 复用安装确认框已经拉取/验过的凭证结果（内部有缓存）；拿不到时按无凭证处理，不阻断安装。
+      let sidecarTrust = null;
+      try {
+        sidecarTrust = await loadPluginTrustResult(entry, manifest);
+      } catch (_) { /* 凭证缺失不阻止安装，Native Host 会标记 verified=false */ }
+      await stageExternalPluginSidecar(entry, manifest, sidecarTrust);
     } catch (err) {
       toast(`插件准备失败：${err.message || err}`, 'err');
       return;

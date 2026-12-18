@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\desktop\Ohmydesk.Desktop\Native\Plugins\PluginSidecarService.cs" Link="PluginSidecarService.cs" />
+    <Compile Include="..\..\desktop\Ohmydesk.Desktop\Native\Plugins\PluginAttestationVerifier.cs" Link="PluginAttestationVerifier.cs" />
   </ItemGroup>
 
 </Project>

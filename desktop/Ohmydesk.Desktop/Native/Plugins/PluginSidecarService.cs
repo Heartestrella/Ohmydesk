@@ -298,6 +298,7 @@ public sealed class PluginSidecarService : IDisposable
         string reference,
         string path = "",
         string manifestFile = "plugin.manifest.json",
+        JsonNode? attestation = null,
         CancellationToken cancellationToken = default)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(PluginSidecarService));
@@ -430,6 +431,47 @@ public sealed class PluginSidecarService : IDisposable
             if (!extracted.Contains(sidecarRel))
                 throw new InvalidOperationException($"解压后缺少 sidecar：{sidecarRel}");
 
+            // 凭证强校验：调用方（前端）拿到 Worker 签发的 envelope 后随 stage 请求传入。
+            // 验签或逐文件哈希失败时，压缩包内容绝不移动到正式缓存目录。
+            // 完全没有凭证的旧链路仍允许安装，但在返回里标记 verified=false。
+            JsonObject trustInfo;
+            if (attestation is not null)
+            {
+                var expectedVersion = manifest["version"]?.GetValue<string>()?.Trim() ?? "";
+                var verification = PluginAttestationVerifier.VerifyEnvelope(
+                    attestation, repoName, refName, id, expectedVersion, relDir);
+                if (!verification.Trusted)
+                {
+                    _log($"[sidecar] {id} 凭证校验拒绝：{verification.Reason}");
+                    throw new InvalidOperationException($"插件凭证校验失败，已拒绝落盘：{verification.Reason}");
+                }
+
+                var filesCheck = PluginAttestationVerifier.VerifyExtractedFiles(
+                    stagingRoot, relDir, verification.Files);
+                if (!filesCheck.Ok)
+                {
+                    _log($"[sidecar] {id} 文件哈希拒绝：{filesCheck.Reason}");
+                    throw new InvalidOperationException($"插件文件与签名不一致，已拒绝落盘：{filesCheck.Reason}");
+                }
+
+                trustInfo = new JsonObject
+                {
+                    ["verified"] = true,
+                    ["tier"] = verification.Tier,
+                    ["digest"] = verification.Digest,
+                    ["files"] = verification.Files.Count,
+                };
+                _log($"[sidecar] {id} 凭证校验通过 tier={verification.Tier} files={verification.Files.Count}");
+            }
+            else
+            {
+                trustInfo = new JsonObject
+                {
+                    ["verified"] = false,
+                    ["reason"] = "no_attestation",
+                };
+            }
+
             await StopAsync(id);
             var targetDir = Path.GetFullPath(Path.Combine(cacheRoot, id));
             if (!targetDir.StartsWith(cacheRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -447,6 +489,7 @@ public sealed class PluginSidecarService : IDisposable
                 ["files"] = fileCount,
                 ["bytes"] = totalBytes,
                 ["dir"] = targetDir,
+                ["trust"] = trustInfo,
             };
         }
         catch
