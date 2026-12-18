@@ -222,6 +222,9 @@
     results: [],
     active: -1,
     bound: false,
+    shortcuts: [],
+    shortcutsAt: 0,
+    shortcutsLoading: false,
   };
   const desktopSearchPinyinCache = new Map();
 
@@ -9926,9 +9929,39 @@
     else if (pinyin === q) score = 3;
     else if (pinyin.startsWith(q)) score = 4;
     else if (pinyin.includes(q)) score = 5;
-    // 同名/同拼音时优先桌面应用，其次组件，最后页面导航。
-    const kindWeight = item.kind === 'shortcut' ? 0 : item.kind === 'widget' ? 1 : 2;
+    // 同名/同拼音时优先桌面应用与桌面文件，其次组件，最后页面导航。
+    const isDesktopItem = item.kind === 'shortcut' || item.kind === 'folder' || item.kind === 'file';
+    const kindWeight = isDesktopItem ? 0 : item.kind === 'widget' ? 1 : 2;
     return score * 10 + kindWeight;
+  }
+
+  function desktopSearchShortcutType(item) {
+    const typeKey = shortcutPickerType(item);
+    const label = shortcutTypeLabel(item);
+    const kind = typeKey === 'app' ? 'shortcut' : typeKey === 'folder' ? 'folder' : 'file';
+    return { typeKey, label, kind };
+  }
+
+  async function refreshDesktopSearchShortcuts(force = false) {
+    if (desktopSearchState.shortcutsLoading) return;
+    const endpoint = nativeHostEndpoint('/shortcuts', force ? { refresh: '1' } : {});
+    if (!endpoint) return;
+    desktopSearchState.shortcutsLoading = true;
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      desktopSearchState.shortcuts = Array.isArray(data?.items)
+        ? data.items.filter((item) => item && item.id && item.name)
+        : [];
+    } catch (_) {
+      // 保留上次成功的桌面快照；Native Host 未就绪时仍可搜索页面配置和已渲染图标。
+    } finally {
+      desktopSearchState.shortcutsAt = Date.now();
+      desktopSearchState.shortcutsLoading = false;
+    }
+    const input = $('#desktopSearchInput');
+    if (input && document.activeElement === input && input.value.trim()) renderDesktopSearchResults();
   }
 
   function buildDesktopSearchIndex() {
@@ -10003,8 +10036,9 @@
       }
     }
 
-    // 桌面应用插件的内容只在当前页渲染；从 DOM 读取可见图标，避免搜索只命中卡片标题。
-    const seenShortcuts = new Set();
+    // 桌面应用卡片只渲染当前页勾选的图标；Ctrl+K 要覆盖整张桌面，
+    // 所以以 Native Host 的桌面快照为主索引，DOM 只用来判断某个图标是否就在当前页。
+    const shortcutDom = new Map();
     $$('.card-shortcuts .plugin-list-item').forEach((el) => {
       const card = el.closest('.card');
       const cardId = card?.dataset.id || '';
@@ -10013,19 +10047,60 @@
       if (!title) return;
       const meta = (el.querySelector('.plugin-list-meta')?.textContent || '').trim();
       const targetId = String(el.dataset.pluginTarget || '');
-      const key = `${activePageId}:${cardId}:${targetId || title}`;
+      const key = targetId || `${cardId}:${title}`;
+      if (shortcutDom.has(key)) return;
+      shortcutDom.set(key, { cardId, title, meta, targetId });
+    });
+
+    const pageName = String(activePage()?.name || '主页');
+    const seenShortcuts = new Set();
+    const snapshotItems = Array.isArray(desktopSearchState.shortcuts) ? desktopSearchState.shortcuts : [];
+    for (const snap of snapshotItems) {
+      const id = String(snap?.id || '').trim();
+      const title = String(snap?.name || '').trim();
+      if (!id || !title || seenShortcuts.has(id)) continue;
+      seenShortcuts.add(id);
+      const dom = shortcutDom.get(id) || null;
+      const { typeKey, label: typeLabel, kind } = desktopSearchShortcutType(snap);
+      const pathText = String(snap.path || snap.target || snap.url || '').trim();
+      const keywords = typeKey === 'folder'
+        ? ['文件夹', '目录', 'folder']
+        : typeKey === 'app'
+          ? ['桌面应用', '应用', '快捷方式', 'shortcut']
+          : typeKey === 'document'
+            ? ['文件', '文档', typeLabel, 'file']
+            : ['文件', typeLabel, 'file'];
+      const fields = [title, snap.target, snap.url, snap.path, snap.kind, typeLabel, snap.source, ...keywords]
+        .filter((v) => v != null && String(v).trim() !== '');
+      const visibleKind = typeKey === 'app' ? '桌面应用' : typeLabel;
+      items.push({
+        kind,
+        kindLabel: typeLabel,
+        label: title,
+        meta: dom
+          ? [visibleKind, pageName].filter(Boolean).join(' · ')
+          : [typeLabel, snap.source, pathText].filter(Boolean).join(' · '),
+        pageId: activePageId,
+        widgetId: dom ? dom.cardId : '',
+        targetId: dom ? (dom.targetId || id) : '',
+        launchId: dom ? '' : id,
+        fields,
+        haystack: fields.join(' '),
+      });
+    }
+    // 快照尚未返回或不可用时，回退到已渲染的桌面应用图标，保证 Ctrl+K 始终可用。
+    shortcutDom.forEach((dom, key) => {
       if (seenShortcuts.has(key)) return;
       seenShortcuts.add(key);
-      const pageName = String(activePage()?.name || '主页');
       items.push({
         kind: 'shortcut',
-        label: title,
-        meta: ['桌面应用', pageName, meta].filter(Boolean).join(' · '),
+        label: dom.title,
+        meta: ['桌面应用', pageName, dom.meta].filter(Boolean).join(' · '),
         pageId: activePageId,
-        widgetId: cardId,
-        targetId,
-        fields: [title, meta, '桌面应用', '快捷方式', 'shortcut', pageName, cardId].filter(Boolean),
-        haystack: [title, meta, '桌面应用', '快捷方式', 'shortcut', pageName, cardId].join(' '),
+        widgetId: dom.cardId,
+        targetId: dom.targetId,
+        fields: [dom.title, dom.meta, '桌面应用', '快捷方式', 'shortcut', pageName, dom.cardId].filter(Boolean),
+        haystack: [dom.title, dom.meta, '桌面应用', '快捷方式', 'shortcut', pageName, dom.cardId].join(' '),
       });
     });
 
@@ -10033,9 +10108,10 @@
   }
 
   function desktopSearchResultHtml(item, index, active) {
-    const kindLabel = item.kind === 'shortcut' ? '应用' : item.kind === 'page' ? '页面' : item.kind === 'link' ? '链接' : '组件';
+    const kindLabel = item.kindLabel
+      || (item.kind === 'shortcut' ? '应用' : item.kind === 'folder' ? '文件夹' : item.kind === 'file' ? '文件' : item.kind === 'page' ? '页面' : item.kind === 'link' ? '链接' : '组件');
     return `<button type="button" class="tb-search-result${active ? ' is-active' : ''}" data-search-index="${index}" role="option" aria-selected="${active ? 'true' : 'false'}">
-      <span class="tb-search-kind" data-kind="${esc(item.kind)}">${kindLabel}</span>
+      <span class="tb-search-kind" data-kind="${esc(item.kind)}">${esc(kindLabel)}</span>
       <span class="tb-search-body">
         <span class="tb-search-title">${esc(item.label)}</span>
         <span class="tb-search-meta">${esc(item.meta || '')}</span>
@@ -10091,7 +10167,7 @@
       .map((item, index) => desktopSearchResultHtml(item, index, index === 0))
       .join('');
     empty.hidden = desktopSearchState.results.length > 0;
-    empty.textContent = `没有找到与「${query}」匹配的组件、页面或应用`;
+    empty.textContent = `没有找到与「${query}」匹配的组件、页面、应用或桌面文件`;
     count.textContent = desktopSearchState.results.length
       ? `${desktopSearchState.results.length} 个结果`
       : '';
@@ -10128,12 +10204,39 @@
     setTimeout(() => hit.classList.remove('is-search-hit'), 1900);
   }
 
+  async function launchDesktopSearchShortcut(item) {
+    const endpoint = nativeHostEndpoint('/launch');
+    if (!endpoint) {
+      toast(`无法打开：${item.label}（仅支持 Ohmydesk 桌面宿主）`, 'err', 2600);
+      return;
+    }
+    const progress = toast(`正在打开：${item.label}…`, 'progress', 0);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.launchId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) throw new Error(data?.error || `HTTP ${res.status}`);
+      progress?.update?.(`已打开：${item.label}`, 'ok', 1800);
+    } catch (err) {
+      progress?.close?.();
+      toast(`打开失败：${err?.message || 'Native Host 没有响应'}`, 'err', 2600);
+    }
+  }
+
   function activateDesktopSearchResult(index = desktopSearchState.active) {
     const item = desktopSearchState.results[index];
     if (!item) return;
     closeDesktopSearchResults();
     if (item.kind === 'page') {
       switchPage(item.pageId);
+      return;
+    }
+    // 未显示在当前页桌面卡片里的文件/文件夹/应用直接交给 Native Host 打开。
+    if (item.launchId) {
+      void launchDesktopSearchShortcut(item);
       return;
     }
     if (state.config && state.config.activePage !== item.pageId) switchPage(item.pageId);
@@ -10149,9 +10252,11 @@
     const clear = $('#desktopSearchClear');
     if (!wrap || !form || !input || !panel) return;
     desktopSearchState.bound = true;
+    void refreshDesktopSearchShortcuts(false);
 
     input.addEventListener('input', renderDesktopSearchResults);
     input.addEventListener('focus', () => {
+      if (Date.now() - desktopSearchState.shortcutsAt > 5000) void refreshDesktopSearchShortcuts(true);
       if (input.value.trim()) renderDesktopSearchResults();
     });
     // 失焦（点桌面空白由宿主清焦点、点到插件 iframe、切走窗口等）时收起结果面板。
@@ -10211,6 +10316,7 @@
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
         e.preventDefault();
+        if (Date.now() - desktopSearchState.shortcutsAt > 5000) void refreshDesktopSearchShortcuts(true);
         input.focus();
         input.select();
       }
