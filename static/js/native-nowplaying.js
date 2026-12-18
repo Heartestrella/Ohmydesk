@@ -63,9 +63,10 @@
   var artistEl = null;
   var coverEl = null;
   var placeholderEl = null;
-  var rollTrack = null;
-  var rollRows = [];
+  var currentEl = null;
   var transEl = null;
+  var nextEl = null;
+  var ghostEl = null;
   var progressEl = null;
   var progressFill = null;
   var elapsedEl = null;
@@ -127,12 +128,9 @@
           '</div>' +
           '<div class="ohmydesk-np-lyrics" aria-live="polite">' +
             '<div class="ohmydesk-np-roll">' +
-              '<div class="ohmydesk-np-track">' +
-                '<div class="ohmydesk-np-row" aria-hidden="true"><span class="ohmydesk-np-line-inner"></span></div>' +
-                '<div class="ohmydesk-np-row"><span class="ohmydesk-np-line-inner"></span></div>' +
-                '<div class="ohmydesk-np-row"><span class="ohmydesk-np-line-inner"></span></div>' +
-                '<div class="ohmydesk-np-row" aria-hidden="true"><span class="ohmydesk-np-line-inner"></span></div>' +
-              '</div>' +
+              '<div class="ohmydesk-np-slot is-current"><div class="ohmydesk-np-line ohmydesk-np-current"><span class="ohmydesk-np-line-inner"></span></div></div>' +
+              '<div class="ohmydesk-np-slot is-next"><div class="ohmydesk-np-line ohmydesk-np-next"><span class="ohmydesk-np-line-inner"></span></div></div>' +
+              '<div class="ohmydesk-np-slot is-ghost" aria-hidden="true"><div class="ohmydesk-np-line ohmydesk-np-current"><span class="ohmydesk-np-line-inner"></span></div></div>' +
             '</div>' +
             '<div class="ohmydesk-np-line ohmydesk-np-trans" hidden><span class="ohmydesk-np-line-inner"></span></div>' +
           '</div>' +
@@ -150,9 +148,10 @@
     artistEl = card.querySelector('.ohmydesk-np-artist');
     coverEl = card.querySelector('.ohmydesk-np-cover');
     placeholderEl = card.querySelector('.ohmydesk-np-placeholder');
-    rollTrack = card.querySelector('.ohmydesk-np-track');
-    rollRows = Array.prototype.slice.call(card.querySelectorAll('.ohmydesk-np-roll .ohmydesk-np-row'));
+    currentEl = card.querySelector('.ohmydesk-np-slot.is-current .ohmydesk-np-current');
     transEl = card.querySelector('.ohmydesk-np-trans');
+    nextEl = card.querySelector('.ohmydesk-np-slot.is-next .ohmydesk-np-next');
+    ghostEl = card.querySelector('.ohmydesk-np-slot.is-ghost');
     progressEl = card.querySelector('.ohmydesk-np-progress');
     progressFill = progressEl.querySelector('i');
     elapsedEl = card.querySelector('.ohmydesk-np-elapsed');
@@ -233,7 +232,7 @@
   }
 
   function refreshMarquee(el) {
-    if (!el) return;
+    if (!el || !el.classList.contains('ohmydesk-np-current')) return;
     var inner = el.querySelector('.ohmydesk-np-line-inner');
     if (!inner) return;
     el.classList.remove('is-marquee');
@@ -256,12 +255,16 @@
     if (inner.textContent !== value) inner.textContent = value;
   }
 
+  function lineText(el) {
+    var inner = el && el.querySelector('.ohmydesk-np-line-inner');
+    return inner ? inner.textContent : '';
+  }
+
   function prefersReducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
-  // 换行滚动：歌词轨整体上移一格——下一行从第二格升到第一格，旧行滑出上沿淡出。
-  // 所有行同一字号，过渡期只有位移和明暗变化，没有字号过渡，字形不会变形也不会卡。
+  // 换行滚动：旧行上滑淡出，下一格那行升到当前格并放大到当前行字号；
   // 只有「播放中顺次进入下一行」才滚，seek / 换歌 / 跳行直接落位。
   var ROLL_MS = 460;
   var rollTimer = 0;
@@ -269,65 +272,32 @@
   var lastLines = { text: '', next: '', trans: '' };
 
   function commitLines(text, next, trans) {
-    if (rollTrack) rollTrack.classList.add('is-snap');
-    var i;
-    for (i = 0; i < rollRows.length; i += 1) {
-      rollRows[i].classList.remove('is-sung', 'is-leaving', 'is-marquee');
-      rollRows[i].style.removeProperty('--p');
-    }
-    if (rollRows.length >= 4) {
-      setInner(rollRows[0], '');
-      setInner(rollRows[1], text);
-      setInner(rollRows[2], next);
-      setInner(rollRows[3], '');
-      rollRows[1].classList.add('is-sung');
-    }
-    if (rollTrack) {
-      rollTrack.classList.remove('is-rolling');
-      void rollTrack.offsetWidth;
-      rollTrack.classList.remove('is-snap');
+    setInner(currentEl, text);
+    if (currentEl) currentEl.style.opacity = '';
+    if (nextEl) {
+      // 先关掉过渡再摘掉升格类，否则它会自己再滑回去一次
+      nextEl.style.transition = 'none';
+      nextEl.classList.remove('is-promoting');
+      nextEl.style.removeProperty('--p');
+      setInner(nextEl, next);
+      nextEl.style.opacity = '0';
+      void nextEl.offsetWidth;
+      nextEl.style.transition = '';
+      nextEl.style.opacity = '';
     }
     if (transEl) {
       setInner(transEl, trans);
       transEl.hidden = !trans;
       transEl.style.opacity = '';
-      transEl.style.transition = '';
+    }
+    if (ghostEl) {
+      ghostEl.classList.remove('is-on', 'is-leaving');
+      ghostEl.style.removeProperty('--p');
+      setInner(ghostEl, '');
     }
     pendingLines = null;
     if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
-    refreshMarquee(rollRows[1]);
-    paintKaraoke();
-  }
-
-  // 滚动落位：此刻 rows[2] 就是新当前行、rows[3] 是新的下一行。
-  // 先把它们原样抄回静止位（rows[1] / rows[2]）并瞬间复位轨道——像素位置不变，画面无缝；
-  // 抄完再恢复过渡，下一次换行才能继续动。
-  function rebaseRoll(target) {
-    if (!rollTrack || rollRows.length < 4) {
-      commitLines(target.text, target.next, target.trans);
-      return;
-    }
-    var r = rollRows;
-    var progress = r[2].style.getPropertyValue('--p');
-    rollTrack.classList.add('is-snap');
-    r[1].classList.remove('is-leaving', 'is-marquee');
-    r[2].classList.remove('is-sung');
-    r[2].style.removeProperty('--p');
-    setInner(r[1], target.text);
-    setInner(r[2], target.next);
-    setInner(r[3], '');
-    r[1].classList.add('is-sung');
-    if (progress) r[1].style.setProperty('--p', progress);
-    rollTrack.classList.remove('is-rolling');
-    void rollTrack.offsetWidth;
-    rollTrack.classList.remove('is-snap');
-    if (transEl) {
-      setInner(transEl, target.trans);
-      transEl.hidden = !target.trans;
-      transEl.style.transition = 'opacity 200ms ease';
-      transEl.style.opacity = target.trans ? '' : '0';
-    }
-    refreshMarquee(r[1]);
+    refreshMarquee(currentEl);
     paintKaraoke();
   }
 
@@ -336,7 +306,7 @@
     var target = pendingLines;
     pendingLines = null;
     if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
-    rebaseRoll(target);
+    commitLines(target.text, target.next, target.trans);
   }
 
   function applyLines(text, next, trans, animate) {
@@ -346,30 +316,34 @@
     if (text === lastLines.text && next === lastLines.next && trans === lastLines.trans) return;
     lastLines = { text: text, next: next, trans: trans };
 
-    if (!animate || !text || !rollTrack || rollRows.length < 4 || prefersReducedMotion()) {
+    if (!animate || !text || !currentEl || !nextEl || prefersReducedMotion()) {
       finishRoll();
       commitLines(text, next, trans);
       return;
     }
 
-    // 上一次滚动还没落定就先落定（瞬间归位），再从静止态起滚
     finishRoll();
 
-    // 静止态下 rows[1] 是旧当前行、rows[2] 就是这次的下一行：
-    // 轨道上移一格后 rows[2] 落到第一格继续唱，rows[3] 从下面进场。
-    setInner(rollRows[2], text);
-    setInner(rollRows[3], next);
-    rollRows[2].classList.add('is-sung');
-    rollRows[1].classList.add('is-leaving');
-    if (transEl) {
-      transEl.style.transition = 'opacity 160ms ease';
-      transEl.style.opacity = '0';
+    setInner(ghostEl, lineText(currentEl));
+    if (ghostEl) {
+      // 旧行带着它唱到哪的进度淡出，别在离场瞬间整行变亮
+      ghostEl.style.setProperty('--p', currentEl.style.getPropertyValue('--p') || '1');
+      ghostEl.classList.remove('is-leaving');
+      ghostEl.classList.add('is-on');
     }
+    currentEl.style.opacity = '0';
 
-    void rollTrack.offsetWidth;
-    rollTrack.classList.add('is-rolling');
+    setInner(nextEl, text);
+    nextEl.classList.remove('is-promoting');
+    void nextEl.offsetWidth;
+    nextEl.classList.add('is-promoting');
+
+    if (transEl) transEl.style.opacity = '0.18';
 
     pendingLines = { text: text, next: next, trans: trans };
+    window.requestAnimationFrame(function () {
+      if (ghostEl) ghostEl.classList.add('is-leaving');
+    });
     rollTimer = window.setTimeout(finishRoll, ROLL_MS + 30);
   }
 
@@ -457,28 +431,31 @@
   }
 
   function paintKaraoke() {
-    if (!rollRows.length) return;
+    if (!currentEl) return;
     var lyrics = state.lyrics;
-    var rolling = !!pendingLines;
-    var active = rolling ? rollRows[2] : rollRows[1];
-    var value = null;
-    if (lyrics.status === 'ready' && lyrics.lines.length && state.lyricIndex >= 0) {
-      var progress = wordProgress(lyrics.lines[state.lyricIndex], currentPosition());
-      // 只有行级时间轴：整行常亮，不做假擦亮
-      value = progress === null ? '1' : progress.toFixed(4);
+    if (lyrics.status !== 'ready' || !lyrics.lines.length) {
+      currentEl.style.removeProperty('--p');
+      if (nextEl) nextEl.style.removeProperty('--p');
+      return;
     }
-    // 换行滚动期间（pendingLines 还没落定）新行挂在第二格那行（rows[2]）、正往第一格升，
-    // 逐字进度要画在正在升的这一行上；静止态画在当前行（rows[1]）。
-    // 滚动中旧行（rows[1]）带着它自己的 --p 淡出，这里不动它。
-    if (value !== null && active) {
-      active.style.setProperty('--p', value);
-    } else if (!rolling && active) {
-      active.style.removeProperty('--p');
+    var index = state.lyricIndex;
+    if (index < 0) {
+      currentEl.style.removeProperty('--p');
+      if (nextEl) nextEl.style.removeProperty('--p');
+      return;
     }
-    if (!rolling) {
-      for (var i = 0; i < rollRows.length; i += 1) {
-        if (rollRows[i] !== active) rollRows[i].style.removeProperty('--p');
-      }
+    var progress = wordProgress(lyrics.lines[index], currentPosition());
+    // 只有行级时间轴：整行常亮，不做假擦亮
+    var value = progress === null ? '1' : progress.toFixed(4);
+    // 换行滚动期间（pendingLines 还没落定）新行挂在第二格、正在升格，
+    // 第一格那边已经淡出——逐字进度必须画在升格的这一关上。否则这
+    // 460ms 里新行是整行全亮、没有擦亮，滚动结束才突然跳进卡拉OK。
+    if (pendingLines && nextEl) {
+      nextEl.style.setProperty('--p', value);
+      currentEl.style.removeProperty('--p');
+    } else {
+      currentEl.style.setProperty('--p', value);
+      if (nextEl) nextEl.style.removeProperty('--p');
     }
   }
 

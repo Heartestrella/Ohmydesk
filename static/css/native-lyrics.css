@@ -122,9 +122,12 @@
 .ohmydesk-np-sep { margin: 0 3px; opacity: 0.45; }
 
 .ohmydesk-np-lyrics {
-  /* 滚动换行的轨道：所有歌词行同一字号、同一行高，换行时整轨上移一格 */
+  /* 滚动换行的三格：当前行 + 下一行，字号与行高在这里统一定义，
+     歌词滚动和卡拉OK都按同一套尺寸算位移 */
   --np-cur-size: 17px;
   --np-cur-h: 22px;
+  --np-next-size: 12px;
+  --np-next-h: 17px;
   min-width: 0;
   margin-top: 3px;
   padding-right: 2px;
@@ -132,69 +135,111 @@
 
 .ohmydesk-np-roll {
   position: relative;
-  height: calc(var(--np-cur-h) * 2);
+  height: calc(var(--np-cur-h) + var(--np-next-h));
   overflow: hidden;
 }
 
-/* 歌词轨：静止时上移一格，露出第 1、2 行（当前行 / 下一行）；
-   换行时再上移一格，第 2 行升到第一格、第 3 行从下面进场。
-   所有行同一字号，过渡期只有位移和明暗变化，不做字号过渡。 */
-.ohmydesk-np-track {
-  transform: translateY(calc(var(--np-cur-h) * -1));
-  transition: transform 460ms cubic-bezier(.22, .72, .24, 1);
+.ohmydesk-np-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+}
+
+.ohmydesk-np-slot.is-current { top: 0; height: var(--np-cur-h); }
+.ohmydesk-np-slot.is-next { top: var(--np-cur-h); height: var(--np-next-h); }
+.ohmydesk-np-slot.is-ghost {
+  top: 0;
+  height: var(--np-cur-h);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ohmydesk-np-slot.is-ghost.is-on { opacity: 1; }
+
+.ohmydesk-np-slot.is-ghost.is-leaving {
+  opacity: 0;
+  transform: translateY(-34%);
+  transition:
+    opacity 380ms ease,
+    transform 380ms cubic-bezier(.22, .72, .24, 1);
+}
+
+.ohmydesk-np-line { width: 100%; }
+
+/* 下一行升格：向上移动一格，同时把字号长到当前行大小，形成“整块歌词往上滑” */
+.ohmydesk-np-next {
+  transition:
+    transform 460ms cubic-bezier(.22, .72, .24, 1),
+    font-size 460ms cubic-bezier(.22, .72, .24, 1),
+    color 460ms ease,
+    opacity 200ms ease;
   will-change: transform;
 }
 
-.ohmydesk-np-track.is-rolling { transform: translateY(calc(var(--np-cur-h) * -2)); }
-
-/* 滚动落位后瞬间复位轨道和行状态，不播放过渡 */
-.ohmydesk-np-track.is-snap,
-.ohmydesk-np-track.is-snap .ohmydesk-np-row { transition: none !important; }
-
-.ohmydesk-np-row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: var(--np-cur-h);
-  overflow: hidden;
-  color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
+.ohmydesk-np-next.is-promoting {
   font-size: var(--np-cur-size);
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  line-height: 1.28;
-  opacity: 0.7;
-  transition: opacity 460ms ease;
-  --ohmydesk-np-fill: var(--color-foreground);
-  --ohmydesk-np-dim: rgba(255, 255, 255, 0.30);
-  --ohmydesk-np-dim: color-mix(in srgb, var(--color-foreground) 30%, transparent);
-}
-
-/* 正在唱的那一行：提亮 */
-.ohmydesk-np-row.is-sung {
   color: var(--color-foreground);
   opacity: 1;
+  transform: translateY(calc((var(--np-cur-h) + var(--np-next-h)) / -2));
 }
 
-/* 换行时上一行滑出上沿并淡出 */
-.ohmydesk-np-row.is-leaving {
-  opacity: 0;
-  transition: opacity 260ms ease;
-}
-
-.ohmydesk-np-line { width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-.ohmydesk-np-line-inner {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
+.ohmydesk-np-line {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* 卡拉OK：唱到的那一行按 --p 从左到右由暗转亮。渐变边缘固定 6px，
-   不用 em —— em 会随字号放大，环境歌词（30px）下会糊掉半个字。 */
-.ohmydesk-np-row.is-sung .ohmydesk-np-line-inner {
+.ohmydesk-np-line-inner {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ohmydesk-np-current.is-marquee .ohmydesk-np-line-inner {
+  display: inline-block;
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  animation: ohmydesk-np-marquee var(--ohmydesk-np-marquee-duration, 6s) linear 0.35s 1 forwards;
+}
+
+@keyframes ohmydesk-np-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--ohmydesk-np-shift, 0)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ohmydesk-np-current.is-marquee .ohmydesk-np-line-inner {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: none;
+    transform: none;
+  }
+}
+
+.ohmydesk-np-current {
+  min-height: var(--np-cur-h);
+  color: var(--color-foreground);
+  font-size: var(--np-cur-size);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.28;
+  --ohmydesk-np-fill: var(--color-foreground);
+  --ohmydesk-np-dim: rgba(255, 255, 255, 0.30);
+  --ohmydesk-np-dim: color-mix(in srgb, var(--color-foreground) 30%, transparent);
+}
+
+/* 卡拉OK：当前行按 --p 从左到右由暗转亮。渐变边缘固定 6px，
+   不用 em —— em 会随字号放大，环境歌词（30px）下会糊掉半个字。
+   换行滚动期间升格中的下一行就是“当前行”（还在第二格往上升），
+   同样要跟着 --p 擦亮，不能等滚完才突然进入卡拉OK。 */
+.ohmydesk-np-current .ohmydesk-np-line-inner,
+.ohmydesk-np-next.is-promoting .ohmydesk-np-line-inner {
   /* 关键：渐变宽度必须等于文字宽度，否则按整列宽算会让句子提前唱完 */
   width: fit-content;
   max-width: 100%;
@@ -213,36 +258,23 @@
 
 /* 老引擎不支持 background-clip:text 时退回普通文字，别把歌词变透明 */
 @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
-  .ohmydesk-np-row.is-sung .ohmydesk-np-line-inner {
+  .ohmydesk-np-current .ohmydesk-np-line-inner,
+  .ohmydesk-np-next.is-promoting .ohmydesk-np-line-inner {
     background-image: none;
     -webkit-text-fill-color: currentColor;
     color: var(--color-foreground);
   }
 }
 
-/* 超长整行横向滚动（只作用于正在唱的那一行） */
-.ohmydesk-np-row.is-marquee .ohmydesk-np-line-inner {
-  display: inline-block;
-  width: max-content;
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
-  animation: ohmydesk-np-marquee var(--ohmydesk-np-marquee-duration, 6s) linear 0.35s 1 forwards;
-}
-
-@keyframes ohmydesk-np-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(var(--ohmydesk-np-shift, 0)); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ohmydesk-np-row.is-marquee .ohmydesk-np-line-inner {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    animation: none;
-    transform: none;
-  }
+.ohmydesk-np-next {
+  min-height: var(--np-next-h);
+  --ohmydesk-np-fill: var(--color-foreground);
+  --ohmydesk-np-dim: rgba(255, 255, 255, 0.30);
+  --ohmydesk-np-dim: color-mix(in srgb, var(--color-foreground) 30%, transparent);
+  color: color-mix(in srgb, var(--color-foreground-subtle) 82%, transparent);
+  font-size: var(--np-next-size);
+  line-height: 1.35;
+  opacity: 0.7;
 }
 
 .ohmydesk-np-trans {
@@ -256,6 +288,7 @@
 
 .ohmydesk-np-trans[hidden] { display: none !important; }
 
+.ohmydesk-np-current.is-line-in,
 .ohmydesk-np-line.is-line-in {
   animation: ohmydesk-np-line-in 320ms cubic-bezier(.16, 1, .3, 1) both;
 }
@@ -314,7 +347,7 @@
 .ohmydesk-np-btn .ui-icon { width: 14px; height: 14px; }
 
 .ohmydesk-nowplaying.is-paused .ohmydesk-np-art { filter: saturate(0.72) brightness(0.86); }
-.ohmydesk-nowplaying.is-paused .ohmydesk-np-row.is-sung { opacity: 0.8; }
+.ohmydesk-nowplaying.is-paused .ohmydesk-np-current { opacity: 0.8; }
 
 /* 歌词独立：待机隐藏时仍保留媒体条；环境歌词展开时也强制可见 */
 body.idle-hidden.lyrics-independent .ohmydesk-nowplaying,
@@ -365,14 +398,14 @@ body.lyrics-ambient .ohmydesk-np-head { margin-bottom: 4px; }
 body.lyrics-ambient .ohmydesk-np-lyrics {
   --np-cur-size: 30px;
   --np-cur-h: 40px;
+  --np-next-size: 15px;
+  --np-next-h: 24px;
 }
-body.lyrics-ambient .ohmydesk-np-row {
+body.lyrics-ambient .ohmydesk-np-current {
   line-height: 1.22;
   letter-spacing: 0.02em;
-  opacity: 0.66;
 }
-body.lyrics-ambient .ohmydesk-np-row.is-sung { opacity: 1; }
-body.lyrics-ambient .ohmydesk-np-row.is-leaving { opacity: 0; }
+body.lyrics-ambient .ohmydesk-np-next { opacity: 0.66; }
 
 body.lyrics-ambient .ohmydesk-np-trans {
   min-height: 22px;
@@ -411,12 +444,12 @@ body.lyrics-ambient .ohmydesk-np-trans {
     padding: 8px 10px 8px 8px;
   }
   .ohmydesk-np-art { width: 48px; height: 48px; border-radius: 11px; }
-  .ohmydesk-np-lyrics { --np-cur-size: 15px; }
+  .ohmydesk-np-current { font-size: 15px; }
   .ohmydesk-np-controls { display: none; }
   body.lyrics-ambient .ohmydesk-nowplaying {
     width: calc(100vw - 16px);
     min-height: 140px;
     padding: 16px;
   }
-  body.lyrics-ambient .ohmydesk-np-lyrics { --np-cur-size: 24px; }
+  body.lyrics-ambient .ohmydesk-np-current { font-size: 24px; }
 }
