@@ -7716,6 +7716,7 @@
   const PLUGIN_TRUST_CACHE = new Map();
   const PLUGIN_TRUST_BUILTIN_REPO = 'heartestrella/ohmydesk';
   const PLUGIN_TRUST_BUILTIN_PATH = 'static/plugins';
+  const PLUGIN_TRUST_SERVICE = 'https://ohmydesk-plugin-trust.beefirm-top.workers.dev';
   const PLUGIN_TRUST_MAX_FILES = 80;
   let builtinPluginTrustPromise = null;
 
@@ -7781,6 +7782,7 @@
     if (!data || typeof data !== 'object') return null;
     if (data.kind === 'ohmydesk-plugin-attestation-envelope' && data.attestation) return data;
     if (data.envelopes && typeof data.envelopes === 'object' && data.envelopes[pluginId]) return data.envelopes[pluginId];
+    if (data.envelope && typeof data.envelope === 'object' && data.envelope.attestation) return data.envelope;
     return null;
   }
 
@@ -7847,6 +7849,9 @@
           urls.push(`${external.base}/plugin-attestation.json`);
           const dir = external.dir ? `${external.dir.split('/').map(encodeURIComponent).join('/')}/` : '';
           urls.push(`https://raw.githubusercontent.com/${external.repo}/${encodeURIComponent(external.ref)}/${dir}plugin-attestation.json`);
+          // 在线签发服务：仓库里没有随包凭证时，按 repo + 固定 tag 取 Worker 已签发的凭证。
+          const serviceUrl = `${PLUGIN_TRUST_SERVICE}/v1/attestations?repo=${encodeURIComponent(external.repo)}&ref=${encodeURIComponent(external.ref)}`;
+          urls.push(serviceUrl);
         }
         if (!urls.length) return pluginTrustMissing();
         let lastErr = '';
