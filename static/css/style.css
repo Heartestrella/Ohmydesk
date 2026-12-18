@@ -1835,6 +1835,62 @@ button.plugin-list-item {
 .gh-confirm .plugin-desc-text { font-size: var(--text-ui-base); }
 .gh-confirm .plugin-desc-card { padding: 10px 12px; }
 
+/* 插件可信凭证（只提示，不阻止安装） */
+.plugin-trust-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.plugin-trust-box.ok {
+  border-color: color-mix(in srgb, var(--color-success) 28%, var(--color-border));
+  border-left-color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 8%, var(--color-surface));
+}
+.plugin-trust-box.warn {
+  border-color: color-mix(in srgb, var(--color-warning) 32%, var(--color-border));
+  border-left-color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface));
+}
+.plugin-trust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-ui-xs);
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+.plugin-trust-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+  color: var(--color-foreground-subtle);
+}
+.plugin-trust-box.ok .plugin-trust-tag {
+  color: var(--color-success-surface-foreground);
+  background: var(--color-success-surface);
+}
+.plugin-trust-box.warn .plugin-trust-tag {
+  color: var(--color-warning-surface-foreground);
+  background: var(--color-warning-surface);
+}
+.plugin-trust-text {
+  margin: 0;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-xs);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 /* 插件 README（安装确认框与插件设置页共用） */
 .plugin-readme-box {
   display: flex;

@@ -1,0 +1,2546 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-18T10:05:32.318Z",
+  "issuer": "ohmydesk-plugin-trust",
+  "signer_key_id": "p256-6749b27da30d36b1",
+  "repo": "heartestrella/ohmydesk",
+  "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+  "envelopes": {
+    "arknights": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "arknights",
+          "version": "1.3.1",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/arknights.manifest.json",
+          "manifest_sha256": "8a090c7e39dc5f6962a05a8f28906f24c40b71f4e7259f939d8abd230a1014a3",
+          "digest": "4fa284cf1afbc7db3ab10e6a6415046f6881c25ac67f6440e4af7cc97b8e3a55"
+        },
+        "permissions": {
+          "cors": [
+            "https://zonai.skland.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [
+            "arknights"
+          ],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/arknights.js",
+            "size": 29153,
+            "sha256": "3a728dbed3f01da4c15435b0fe8d21c291cd9ddfd51ed7df40d200f96fc862bd"
+          },
+          {
+            "path": "static/plugins/arknights.manifest.json",
+            "size": 2039,
+            "sha256": "8a090c7e39dc5f6962a05a8f28906f24c40b71f4e7259f939d8abd230a1014a3"
+          },
+          {
+            "path": "static/plugins/arknights/README.md",
+            "size": 1846,
+            "sha256": "01522302b397dfbddfa7a146e69c3bb9b1c09aae03fa40086153b23b0458d2cf"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "FIi3_qMkwxjZWwLWAT_GznVUJfPkoJ9A7Ya30tDgXackeTMOxSYoRV7ev7AEEgBOtDLlli0T1RuaeLcS1tcEig"
+        }
+      }
+    },
+    "github": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "github",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/github.manifest.json",
+          "manifest_sha256": "ae2d997a88d3badedde10ebc4e689bf21e60aa439dcd23fb839c41e5c7fefafb",
+          "digest": "7dfd4f1f9cf3d89b697935011a3b038b2649b7c9ebf53577a9a1510a0f03c217"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.github.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/github.js",
+            "size": 3401,
+            "sha256": "ca4f68913dc0d5e67ac90fdc4c6dc41a5cea4aaed3780c5925baed04f86ee899"
+          },
+          {
+            "path": "static/plugins/github.manifest.json",
+            "size": 956,
+            "sha256": "ae2d997a88d3badedde10ebc4e689bf21e60aa439dcd23fb839c41e5c7fefafb"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "lKtbHPv69Df_mXaStfWXhiSNq2m0pwRXtEJ2Yqg7btGxcUBdKyee_-4AlroRqtIJufidhl-Yj9WKrIM72fGiqA"
+        }
+      }
+    },
+    "lunar": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "lunar",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/lunar.manifest.json",
+          "manifest_sha256": "b7d1f615cbd21d8207c02a8eaf59a2121fad0f3ac3165fe64f55a4d06b0bc471",
+          "digest": "59a8bf9abc0aff8d5e39cafc49a657d18a25b149863e01729862b845ebacffd1"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/lunar.js",
+            "size": 5393,
+            "sha256": "c60a4c2b9ea1c22bb6c8757f54cb2dae5207824dc94d5658cfcefb796d330e08"
+          },
+          {
+            "path": "static/plugins/lunar.manifest.json",
+            "size": 784,
+            "sha256": "b7d1f615cbd21d8207c02a8eaf59a2121fad0f3ac3165fe64f55a4d06b0bc471"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "e4lg-n4RZ0z71NSWlv4LD5LKYvOi-5aIZEQUUvCMDUkiTdMhOr4rnqv5B3jMgMLhAmGfYmeZV13G6feNGjgCDQ"
+        }
+      }
+    },
+    "music": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "music",
+          "version": "1.1.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/music.manifest.json",
+          "manifest_sha256": "6fe58210056c6cf6899891b81d5e26a53288b7ca4831c46c519677c2ef10d1ea",
+          "digest": "ac75a79f7e2f05997d054b9dcfcf5283e2381bb3e23543971b4c90761d093d6a"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.injahow.cn"
+          ],
+          "apis": [
+            "http",
+            "media"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/music.js",
+            "size": 11726,
+            "sha256": "96c5fdb76adad2705469a7e527ae3ca4fef5ffdc191aceb16c478bce624a817e"
+          },
+          {
+            "path": "static/plugins/music.manifest.json",
+            "size": 3142,
+            "sha256": "6fe58210056c6cf6899891b81d5e26a53288b7ca4831c46c519677c2ef10d1ea"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "k4ylF0YJHIPwtHUpYxVgVcV2QgKAjE0f6a0rFyoYj97Qga12OjdlzvYAR5vFPOXoud7aIWm_NKWaVA9bgD1_9Q"
+        }
+      }
+    },
+    "player": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "player",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/player.manifest.json",
+          "manifest_sha256": "e7195f64d146bbd8b59e3fa6aedf8ab94546485481b9c3967316d53965063caa",
+          "digest": "2d9a0b5cbde0686ca025e8e2773c075ca91c22ceeb1617c8f82d7fdd5d4eb19c"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [
+            "media"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/player.js",
+            "size": 5457,
+            "sha256": "9d7c9bbd583f769a66df798e32fbaf36fd33398810d3d99cd93587ffad56193d"
+          },
+          {
+            "path": "static/plugins/player.manifest.json",
+            "size": 1913,
+            "sha256": "e7195f64d146bbd8b59e3fa6aedf8ab94546485481b9c3967316d53965063caa"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "3nYPuW8WXN3pr7xx92mkerhSLPLJYc8sBrRoIOO_UdGL-ckBFCfNiQ6CnnleQ1d6G1a9gnGUQtt3a6iTHz0qrg"
+        }
+      }
+    },
+    "npm": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "npm",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/npm.manifest.json",
+          "manifest_sha256": "dc7baac8b3a9bc57e003bf923bf793bc0bcc1f11892a09e2dc5a0aff8927a013",
+          "digest": "9160b191f2cbb139769528282c7349b3c1c5270323454baa01a07d201650a9de"
+        },
+        "permissions": {
+          "cors": [
+            "https://registry.npmjs.org"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/npm.js",
+            "size": 2180,
+            "sha256": "6548ff0b1a580dfc73f9eaa14ca97417724cbb84b3ee3e6f052fa9dc747f46e7"
+          },
+          {
+            "path": "static/plugins/npm.manifest.json",
+            "size": 670,
+            "sha256": "dc7baac8b3a9bc57e003bf923bf793bc0bcc1f11892a09e2dc5a0aff8927a013"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "Ls2HMJyN88OBPRvE24AqLtdhDBtz0uk2rnOEYr0ptZW5AEUxnx1JldxeC-smrExQKzYF_5HqRTPclBIZP0r9yQ"
+        }
+      }
+    },
+    "sine": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "sine",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/sine.manifest.json",
+          "manifest_sha256": "c8847348e5d3610017c2fff0cbf3c5dc61427aa62341f115fe76f69775928a73",
+          "digest": "707f54914389286bf8abb089d2b57801115270d663377cb85be9e83b34223533"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/sine.js",
+            "size": 1320,
+            "sha256": "44e063d2aae2be3904dae764ad9ef63281572672f9c062a92664621f1d8d8b28"
+          },
+          {
+            "path": "static/plugins/sine.manifest.json",
+            "size": 377,
+            "sha256": "c8847348e5d3610017c2fff0cbf3c5dc61427aa62341f115fe76f69775928a73"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "RgQZjUaWAoOT1OMrtFSq4jq2y9s9JmhCMhBz8gf1gGwqqRBh5Uqs8FoAdV1kJP7gr9uV648bnxbfVqbM7YVstg"
+        }
+      }
+    },
+    "storage": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "storage",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/storage.manifest.json",
+          "manifest_sha256": "424edd797c9f1dd56d18c823e944ede06c22d3b993a5cb89ff12a05ba047d7d5",
+          "digest": "f8f09c75da28508f6f0bc8131f81745ffa5108d29db5fa9c8bc0b0ea274db8be"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [
+            "storage"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/storage.js",
+            "size": 1363,
+            "sha256": "416019cbac6fe8dce5e90e6d971efc0fdd8b52af4be867c73b19e8f54a7bd4b9"
+          },
+          {
+            "path": "static/plugins/storage.manifest.json",
+            "size": 408,
+            "sha256": "424edd797c9f1dd56d18c823e944ede06c22d3b993a5cb89ff12a05ba047d7d5"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "3qbZlaroIp71K4J5ngYi6sYKv_-508TEd96AHyqijeZ3NvsayQZX2YrqHVLWu5shpLWGkicY3ZCtZpU2thh0yg"
+        }
+      }
+    },
+    "exchange": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "exchange",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/exchange.manifest.json",
+          "manifest_sha256": "e44b75eacddc382333e2c557407d42b24193eadfdf553c4e1396eafdac35e9ca",
+          "digest": "86fbf2f143bf0b2d25527f6eb0b86c811c1514749f2eaf7c13e2568ea47d1059"
+        },
+        "permissions": {
+          "cors": [
+            "https://cdn.jsdelivr.net"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/exchange.js",
+            "size": 3073,
+            "sha256": "2afc69bff05eda03a615d37ea955f6b37b4f660ccb147e84d052298cb112af76"
+          },
+          {
+            "path": "static/plugins/exchange.manifest.json",
+            "size": 980,
+            "sha256": "e44b75eacddc382333e2c557407d42b24193eadfdf553c4e1396eafdac35e9ca"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "69X23MuuVWGmnB1WfWQz6SnTMhGu-CVwxCA-HfJkLx_VibZOd_7sQlMG5itP_n7vxpCqFAEYaFPUG2sM6Oq-3Q"
+        }
+      }
+    },
+    "crypto": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "crypto",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/crypto.manifest.json",
+          "manifest_sha256": "8ecb7c37a346d25a8a11c7f1000b0704bffdeee795ee14279ebd787e09040638",
+          "digest": "9f414a7c077f9b7bd6b77829dd83140225418e2cc756b778a218f35feb26cbb1"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.coinlore.net"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/crypto.js",
+            "size": 3075,
+            "sha256": "e72c4e135d4ab78dd636e0aca3017000d345cf590cbbb66a44064cd58976246f"
+          },
+          {
+            "path": "static/plugins/crypto.manifest.json",
+            "size": 786,
+            "sha256": "8ecb7c37a346d25a8a11c7f1000b0704bffdeee795ee14279ebd787e09040638"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "K1JQn84nErjkJ_QruKhPnkN_ggTk5uHFk6iRBdM7_fqInkkhaCH_qAfsqsiK4IcAd6Nd2OQSMrn51Eqp7W1gsA"
+        }
+      }
+    },
+    "hackernews": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "hackernews",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/hackernews.manifest.json",
+          "manifest_sha256": "c7486e226d005f70a1e85d2a68131cacf3c40ccdda052ed95204b157d304a81a",
+          "digest": "2de1645808bbf717823f41fb2ecf3f8148d874110eaf3ebda6e288f5aa6dd73d"
+        },
+        "permissions": {
+          "cors": [
+            "https://hn.algolia.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/hackernews.js",
+            "size": 2285,
+            "sha256": "39893aecc256243dd3c5725e3684d1a924d73802984a22e4e6d08153f1f91adc"
+          },
+          {
+            "path": "static/plugins/hackernews.manifest.json",
+            "size": 719,
+            "sha256": "c7486e226d005f70a1e85d2a68131cacf3c40ccdda052ed95204b157d304a81a"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "4M13K0VLCAhgaWm5ADJodm4EEtphV83wjnxIkUbKvTZmhH3Z40Pn6PujWc-fBr3B6e9kIFitgOJQpbXOWCLFnA"
+        }
+      }
+    },
+    "github-user": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "github-user",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/github-user.manifest.json",
+          "manifest_sha256": "db9eb51bd62d39a9402aa64bdaf47681c2727d955d3ccff6bc20de688301eab2",
+          "digest": "d9d91d4ea41e257efe256b2a594622fd9999fdd837d3e039e54c04044300df3c"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.github.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/github-user.js",
+            "size": 2480,
+            "sha256": "778c5a6dacf4c6cd02c6def21030f4bfeb3196b298419dda98119bd4ba5f3bc6"
+          },
+          {
+            "path": "static/plugins/github-user.manifest.json",
+            "size": 796,
+            "sha256": "db9eb51bd62d39a9402aa64bdaf47681c2727d955d3ccff6bc20de688301eab2"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "upRElnhcEcAItsJbocMfebWwSIYhI_WwKprOEuWGad17o6K49DpwXdpYfwBYUjFfVabG89BtYbcWuGWTnj4cBg"
+        }
+      }
+    },
+    "rss": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "rss",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/rss.manifest.json",
+          "manifest_sha256": "6b0bde0040493abac3320f04cc169b1b3964e7d8f21c160d2b3c058d3e2f4558",
+          "digest": "2812be63455c8f7edca647a3eee5660077709026dc92ad86e5bb83a656320287"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.rss2json.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/rss.js",
+            "size": 3157,
+            "sha256": "99a73676496035b0c819dd02629e325dbe1349e692affa65c4cb638b06811a1a"
+          },
+          {
+            "path": "static/plugins/rss.manifest.json",
+            "size": 969,
+            "sha256": "6b0bde0040493abac3320f04cc169b1b3964e7d8f21c160d2b3c058d3e2f4558"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "VV8Suf1WTSaMfcYsiCSSL9oMY7R6XiJz2LdHPVeKREyRXfgfpMdmj4mnEcWi4AiAU7u_rAyoSaLB3SHrNICxrg"
+        }
+      }
+    },
+    "worldclock": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "worldclock",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/worldclock.manifest.json",
+          "manifest_sha256": "531d23d1723da6022df066a9a9e74967003c89c94740f31fc8041e20b4114a2f",
+          "digest": "4fe09422ec6818665087c9f6c2f297b1a36c9ace981343d998fdf2fd96da1d61"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/worldclock.js",
+            "size": 2175,
+            "sha256": "8994e12dd6906788d540281b8aacbd7b14a383ef0c26594a07cd405c4782d9a7"
+          },
+          {
+            "path": "static/plugins/worldclock.manifest.json",
+            "size": 661,
+            "sha256": "531d23d1723da6022df066a9a9e74967003c89c94740f31fc8041e20b4114a2f"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "NwGUOTYCCrkdim4q716jLMkth-XIoZrkHcsFHE1hK2-KQm4Juh-j06VUP8Nfu_OenivqPuP-jgv2Pex8vhIKvg"
+        }
+      }
+    },
+    "bookmarks": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "bookmarks",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/bookmarks.manifest.json",
+          "manifest_sha256": "d7345af9dd80ecd14484e664fccf829817ed5ae06ee73000c243961c4e3ba63a",
+          "digest": "95dffb20302954d9a2d60074def38da9ce1c615c7dfacf114ae5a60534050eb1"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/bookmarks.js",
+            "size": 2415,
+            "sha256": "c30048ee7fa34eb059f068e9ae9f4f9b4a0655ae420822be7928be9270e72f82"
+          },
+          {
+            "path": "static/plugins/bookmarks.manifest.json",
+            "size": 796,
+            "sha256": "d7345af9dd80ecd14484e664fccf829817ed5ae06ee73000c243961c4e3ba63a"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "6TMZIeCpM9UyGSeI95u1X31qQwFeL3WUqePTRzSxBubVVtAghcoVMbyflDiUagRCcMzI43t8bTdm6v8fghtuAw"
+        }
+      }
+    },
+    "ipinfo": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "ipinfo",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/ipinfo.manifest.json",
+          "manifest_sha256": "4421a7e131b25728ce1d5b427caefd1f4bc8735caa50a45ed0603afa06c36717",
+          "digest": "db6d26b0444bb3fef257577d65ee41272bb51d41d62f9ee487a3f1b8a5083091"
+        },
+        "permissions": {
+          "cors": [
+            "https://ipwho.is",
+            "https://ipinfo.io"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/ipinfo.js",
+            "size": 1812,
+            "sha256": "abc55dccc7716ef98166084a6904c154756600f31e4faff8b9de568b1b807853"
+          },
+          {
+            "path": "static/plugins/ipinfo.manifest.json",
+            "size": 474,
+            "sha256": "4421a7e131b25728ce1d5b427caefd1f4bc8735caa50a45ed0603afa06c36717"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "DRZ84hl9ZJBl8D10hM2rsM9nkk7O_emfkSDcAmTQOoHlHhufTPbWPvDIwhcqu_3WfaWMvg8ZhSgfi7faPysNOA"
+        }
+      }
+    },
+    "quote": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "quote",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/quote.manifest.json",
+          "manifest_sha256": "89db09f7de48833938350f2aeaf64eaf2288a11811b8a418226815ed808a746f",
+          "digest": "cb9d3ed2bc8d5248bb4c1198d9552b566b663e8cc169b336370e7deb5438d2ea"
+        },
+        "permissions": {
+          "cors": [
+            "https://v1.hitokoto.cn"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/quote.js",
+            "size": 2555,
+            "sha256": "edaca34ca63e675a99256bf3d9cc30578de8c9862db3859995c57333d7146f4f"
+          },
+          {
+            "path": "static/plugins/quote.manifest.json",
+            "size": 903,
+            "sha256": "89db09f7de48833938350f2aeaf64eaf2288a11811b8a418226815ed808a746f"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "bamtqieqPZQaNDc2sZyNdN1_3Mm5coI_h3v8HhSXJamPiPXTLSiHovl91FRLPGFuRzjr1QIJesUblpU9ONIqUw"
+        }
+      }
+    },
+    "github-trending": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "github-trending",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/github-trending.manifest.json",
+          "manifest_sha256": "98846d72e24907a38e9828e56eeb3f996228d13aba9eeeb4f79f17faf31fe310",
+          "digest": "cc822dbc8527046245fc15ee7ff033bacfdbce46251da0f1840e9f72e2fa0935"
+        },
+        "permissions": {
+          "cors": [
+            "https://api.github.com"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/github-trending.js",
+            "size": 2222,
+            "sha256": "452f7e8819d580d304c362e9f2ac4cd2ac2da5c5c43d45bd0cf814a80635ccaf"
+          },
+          {
+            "path": "static/plugins/github-trending.manifest.json",
+            "size": 751,
+            "sha256": "98846d72e24907a38e9828e56eeb3f996228d13aba9eeeb4f79f17faf31fe310"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "DaMDNXDYTVMalRgcgkdwzGFbqm1hpdhMxpwL8aWZYQvN9Fsx863buH5AdrpStMBht3xml8LtDNUnhJAlDCWf1A"
+        }
+      }
+    },
+    "pomodoro": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "pomodoro",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/pomodoro.manifest.json",
+          "manifest_sha256": "dac6e1a39b39bcea52df9876d68e1a2fa154b3628ba728a7e22805b88754829f",
+          "digest": "83cbac7b7a113a3318b007e3db50cf9fd98637fede3c91b2346d56b4c37c8da6"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [
+            "storage"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/pomodoro.js",
+            "size": 3668,
+            "sha256": "56fe8b22224a43c190aeb95b8b929843facdf4adf0588081997886e33955b2fe"
+          },
+          {
+            "path": "static/plugins/pomodoro.manifest.json",
+            "size": 732,
+            "sha256": "dac6e1a39b39bcea52df9876d68e1a2fa154b3628ba728a7e22805b88754829f"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "puuio74YuTi1dOZaU06EjvcD5xpMgg7y1kWPemoDZ3IoBMhfoYjQUDMGqT9uTK6lIf3wSSMsRfU1Drfh3sLnHQ"
+        }
+      }
+    },
+    "holidays": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "holidays",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/holidays.manifest.json",
+          "manifest_sha256": "e1de2cbd5cfde711546156313fe80128459334371b12ed3fbdb2dd4cf62ed806",
+          "digest": "8cf18469692ab3abf5673a437ec2d0fcbb8ab9047d8df3ad94f525f8c879b3f1"
+        },
+        "permissions": {
+          "cors": [
+            "https://date.nager.at"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/holidays.js",
+            "size": 2724,
+            "sha256": "f06fa9102d7b7590c2f938315d1a7454c61de585b25f57927087dde1987868cd"
+          },
+          {
+            "path": "static/plugins/holidays.manifest.json",
+            "size": 773,
+            "sha256": "e1de2cbd5cfde711546156313fe80128459334371b12ed3fbdb2dd4cf62ed806"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "_5iQ9jdgBdrUh5sXDGZVwg-kID5QfIYA1NxGHlejqbVy6O4A9Jz2lHZ8W32jk_V8KAc6n9Xchx-t8x6zBmOxIA"
+        }
+      }
+    },
+    "password": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "password",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/password.manifest.json",
+          "manifest_sha256": "c7b89bb42e3debfc9c0b1d2813de355528fe69bfc99bf0d82cd6b38d272c10c8",
+          "digest": "536b37d2c8df7cfb4a86c7cc40a1a6f0f02f2f2abdb042579fb16e33e806df2f"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/password.js",
+            "size": 2799,
+            "sha256": "2e94388181549f8191bfd3af5650681214705ccb8946b075f22bc66513306f14"
+          },
+          {
+            "path": "static/plugins/password.manifest.json",
+            "size": 681,
+            "sha256": "c7b89bb42e3debfc9c0b1d2813de355528fe69bfc99bf0d82cd6b38d272c10c8"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "fkoguFZPKHgd0NSRYQBS5Sl3H-hmxwMHY8OlWJKifEWbw6tM0lq3nHMpU6t6f_XGiWZwVItVuAnrJgIC7awHCQ"
+        }
+      }
+    },
+    "json": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "json",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/json.manifest.json",
+          "manifest_sha256": "7c99b33dc2e5624b95db8dfcdca8372b2fee899ca28e749f5d04eba5ef25d21a",
+          "digest": "75e54b262faf7bc5a98ec99e199053df0acdb6f0bd61c277205b4a471d6e6543"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/json.js",
+            "size": 2079,
+            "sha256": "5cf97113954d9f91a2a6efd77a16e737c338e356ea1ff92217ebf43ef284a334"
+          },
+          {
+            "path": "static/plugins/json.manifest.json",
+            "size": 602,
+            "sha256": "7c99b33dc2e5624b95db8dfcdca8372b2fee899ca28e749f5d04eba5ef25d21a"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "-tTAtVRjReInPySYxhIi6hxYa6Qjydie-PrFUAR4ZcNtHq0hyf73AJ_k_M5Nd-zwDw33WGxJ9ZmMZphMC3OMTw"
+        }
+      }
+    },
+    "hello": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "hello",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/hello.manifest.json",
+          "manifest_sha256": "ea3a72804a6b93322d981d3f6503be4260c1712b4527c69a87d575f78635cef4",
+          "digest": "be9c9dfc954a1f7ea9a55d48e68a207c988ceecdf3e2d341a4e4f1d91750e9dd"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/hello.js",
+            "size": 1095,
+            "sha256": "92772a6b535b9cb75f0b86270bee127ff66015d401caddec0b02ede41a9bc6e9"
+          },
+          {
+            "path": "static/plugins/hello.manifest.json",
+            "size": 402,
+            "sha256": "ea3a72804a6b93322d981d3f6503be4260c1712b4527c69a87d575f78635cef4"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "BPvYQ2GVnpA7kAyMfvTnr7JvKBRM7dZH2xhZSr0FcKY2eWdJmXxZAVwuLpO-hOSrSF4s2XLbv1Io40TVdOtk0w"
+        }
+      }
+    },
+    "timestamp": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "timestamp",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/timestamp.manifest.json",
+          "manifest_sha256": "ec820b93a2295c2e6316f181cbcdcca99d3a0ac6df806b62576fe846378b5177",
+          "digest": "f08d73b3765ebdf6b031ab04594f35f2a259bb201e9f2e395671d76098d2b69c"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/timestamp.js",
+            "size": 3617,
+            "sha256": "94900d086ad1f981a790b0608ba624d558568446d2b5de4548c34a5a5f71c0db"
+          },
+          {
+            "path": "static/plugins/timestamp.manifest.json",
+            "size": 831,
+            "sha256": "ec820b93a2295c2e6316f181cbcdcca99d3a0ac6df806b62576fe846378b5177"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "6VVc1E-zrrZzfLZiW0u0QzMhA8aLjUdndkcQ2Yt4UTgI4JirIllJz_syeoudSt4b_oRw0PCOd1fb1CeUh7SJAw"
+        }
+      }
+    },
+    "codec": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "codec",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/codec.manifest.json",
+          "manifest_sha256": "cfea98d6b240096f7a1abb19411091f2e95369086f00f3a9ef3fa72a2e3ab260",
+          "digest": "e54525c38372127d672bbc596712c7e1cb7ecffa772a7a1c55f924022824b5e3"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/codec.js",
+            "size": 4176,
+            "sha256": "9625a97bd8c587fcbef59e72cff60dab544d2cb73af76044ea21194558203b23"
+          },
+          {
+            "path": "static/plugins/codec.manifest.json",
+            "size": 1301,
+            "sha256": "cfea98d6b240096f7a1abb19411091f2e95369086f00f3a9ef3fa72a2e3ab260"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "B2vKEiR5nmd_uBD_X6H4QJU9eRQ55L_nxnJYBYho560FDaab9GIrCDcLOk0QELUswn7tNtFc9vbCKvKWf6350A"
+        }
+      }
+    },
+    "color": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "color",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/color.manifest.json",
+          "manifest_sha256": "eb15e010f92a23a60a1805ad0b06b14dc0d98e849a0f38328d9a28322b9e9687",
+          "digest": "b55c760ada9e80244ef77d742d778e925e9c3563e039377cfb91d0231479ff10"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/color.js",
+            "size": 5192,
+            "sha256": "78b0ca120ea68766e7fdab880057bb0301d759de802c5b936c718651f5b02b9a"
+          },
+          {
+            "path": "static/plugins/color.manifest.json",
+            "size": 564,
+            "sha256": "eb15e010f92a23a60a1805ad0b06b14dc0d98e849a0f38328d9a28322b9e9687"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "SULXveQhLNA0oJ1gzTH6bBiXVyw3uBopr9E1PpC03zBR9yrMKUcPyp0KOFCm3q7dzqnMufXQkars48bs-v5Q4w"
+        }
+      }
+    },
+    "market": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "market",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/market.manifest.json",
+          "manifest_sha256": "7778f1b3053c23fbd42f0f5f6f4ca67cf8ad9683a4185f7c69d19b048023cc7d",
+          "digest": "4b6c3648362cc2d6259b893cfbe7cc08ab25a7e1fcc28edeccf5e943bf1b093d"
+        },
+        "permissions": {
+          "cors": [
+            "https://www.alphavantage.co",
+            "https://api.twelvedata.com",
+            "https://api.frankfurter.dev"
+          ],
+          "apis": [
+            "http"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/market.js",
+            "size": 10497,
+            "sha256": "dffcf98cc75c669fb461600ed3fedefc0c3faf1042523dcb409890d8d5a7343a"
+          },
+          {
+            "path": "static/plugins/market.manifest.json",
+            "size": 2235,
+            "sha256": "7778f1b3053c23fbd42f0f5f6f4ca67cf8ad9683a4185f7c69d19b048023cc7d"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "fxoMEoFCjB6MgdGf_S3PMnQnKWa9b9cglQLVrQof7viLpOVhhMc_XAr0iGe3Tra8OIOEUIA0u5bHcgGUGIjJyA"
+        }
+      }
+    },
+    "converter": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "converter",
+          "version": "1.1.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/converter.manifest.json",
+          "manifest_sha256": "6d56c05dd32ec67f9ca5b4cb6c147e5dd6ce337c54c9ecb287334051eb168e22",
+          "digest": "24e659d23cc2e54c221f79d508420c8f373f54f97046253e0977388445d3d048"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [
+            "convert"
+          ],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "medium"
+        },
+        "files": [
+          {
+            "path": "static/plugins/converter.js",
+            "size": 5868,
+            "sha256": "3e0583e6f8cb52682b5c0dd31fad3827d0b4ccccceda6b18bb56da0d372d17b5"
+          },
+          {
+            "path": "static/plugins/converter.manifest.json",
+            "size": 2395,
+            "sha256": "6d56c05dd32ec67f9ca5b4cb6c147e5dd6ce337c54c9ecb287334051eb168e22"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "77B09ql4gh-GbbCMqFsyj1IDRV72fNIfCVz2kPQO1V1ZMHcqgmgAs6ubswg2MctUXBImh4SmHYN5GlFbU_m0qA"
+        }
+      }
+    },
+    "shortcuts": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "shortcuts",
+          "version": "1.3.2",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/shortcuts.manifest.json",
+          "manifest_sha256": "0ffb47611861edc52015a02a3186cf24880e128999974d9234b8f18ed1e0f3ee",
+          "digest": "2df7c5c9aa70e0222c2975b765dc0ea1f41cdee746e89d42848a5f6708eb4a4a"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [],
+          "nativeHost": [
+            "shortcuts",
+            "launch"
+          ],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "medium"
+        },
+        "files": [
+          {
+            "path": "static/plugins/shortcuts.js",
+            "size": 5210,
+            "sha256": "8ba75f4e610b5252ef164a581002546818d58ab70efea032392d885662bb57a3"
+          },
+          {
+            "path": "static/plugins/shortcuts.manifest.json",
+            "size": 1106,
+            "sha256": "0ffb47611861edc52015a02a3186cf24880e128999974d9234b8f18ed1e0f3ee"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "3PAA8EuTab5eeprVuPkMifXrtpBtkHFqncJCwOvW5KOTbhvhLHa4kJyDxqEKWZyzt_qmxU9SkFzBpDrSOGxT7A"
+        }
+      }
+    },
+    "lyrics": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "lyrics",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/lyrics.manifest.json",
+          "manifest_sha256": "ca39f96bde295e45812677f38979d9488fe4cefa442952d93c6570b006d91bd1",
+          "digest": "5b9f38bb8f823549730d6fb7e291e36fe61600ab6422971625207136bc177a19"
+        },
+        "permissions": {
+          "cors": [
+            "https://lrclib.net"
+          ],
+          "apis": [
+            "http",
+            "storage"
+          ],
+          "nativeHost": [
+            "lyrics"
+          ],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/lyrics.js",
+            "size": 19999,
+            "sha256": "6c00556edec47248b8aede65bbfffe00b1f7f8559a426cd733aaa8d2991401d8"
+          },
+          {
+            "path": "static/plugins/lyrics.manifest.json",
+            "size": 2037,
+            "sha256": "ca39f96bde295e45812677f38979d9488fe4cefa442952d93c6570b006d91bd1"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "sxYvgaisOXHVtQkKJVZ5Ffa2sU9qc7vBoFkSEaYBbh3ZhgCHSctSuCuVpIdNEo4qvSNyG4SswrOHFLKKW52VIg"
+        }
+      }
+    },
+    "schedule": {
+      "schema": 1,
+      "kind": "ohmydesk-plugin-attestation-envelope",
+      "certificate": {
+        "schema": 1,
+        "type": "ohmydesk-plugin-worker-cert",
+        "issuer": "ohmydesk-plugin-trust-root",
+        "issuer_key_id": "p256-6749b27da30d36b1",
+        "key_id": "p256-6749b27da30d36b1",
+        "public_key": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "BgdolFDkXjAhcattqqUaF582Dg3qV_Lt1sf4kE8jX18",
+          "y": "ULpiOz8S6fcKKniQA1DxQ1RRG5m_0HifRC0Nzg_KtBs",
+          "ext": true,
+          "key_ops": [
+            "verify"
+          ]
+        },
+        "scopes": [
+          "plugin-attestation"
+        ],
+        "not_before": "2026-12-18T09:59:58.394Z",
+        "not_after": "2036-12-15T10:04:58.394Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "pFuT-E5b6C9jJYSqzWtLVnIo5DQZf2n9hI0Ilr9h0usqw7nmxJhnMJtDP2vVDV4YfPMsEgCCcjhbO4B8iIIC9g"
+        }
+      },
+      "attestation": {
+        "schema": 1,
+        "kind": "ohmydesk-plugin-attestation",
+        "issuer": "ohmydesk-plugin-trust",
+        "key_id": "p256-6749b27da30d36b1",
+        "subject": {
+          "repo": "heartestrella/ohmydesk",
+          "path": "static/plugins",
+          "plugin_id": "schedule",
+          "version": "1.0.0",
+          "ref": "main",
+          "commit": "0a0440fbaa35839b7bac52702200b95de93b8d8e",
+          "manifest_path": "static/plugins/schedule.manifest.json",
+          "manifest_sha256": "eda5a4d85a74495dd7053139dffa2b1ddf2dad2872e300652d45bac67f4166f8",
+          "digest": "2eaa7a82e49a1d6e03d23c21b58179be8675e6490f1de347081b269ede639f8c"
+        },
+        "permissions": {
+          "cors": [],
+          "apis": [
+            "storage"
+          ],
+          "nativeHost": [],
+          "allowLocalNetwork": false,
+          "sidecar": null,
+          "risk": "low"
+        },
+        "files": [
+          {
+            "path": "static/plugins/schedule.js",
+            "size": 25923,
+            "sha256": "47629fe3641b883acea22af6014f544c61dc8fca65507af39da11f9c091c04aa"
+          },
+          {
+            "path": "static/plugins/schedule.manifest.json",
+            "size": 2751,
+            "sha256": "eda5a4d85a74495dd7053139dffa2b1ddf2dad2872e300652d45bac67f4166f8"
+          }
+        ],
+        "review": {
+          "tier": "builtin",
+          "status": "approved",
+          "reviewed_at": "2026-12-18T10:05:32.318Z",
+          "note": "Ohmydesk 内置插件离线签发"
+        },
+        "issued_at": "2026-12-18T10:05:32.318Z",
+        "expires_at": "2036-12-15T10:05:32.318Z",
+        "signature": {
+          "alg": "ECDSA_P256_SHA256",
+          "value": "kEpBG6R2-xRNzbgq0gP0kYNo4DG4-EwEpB6T8kIsoEXhlYgNEDTPfbgO0ycX4Cz140JKsD_bucVyW9sLwN59Mw"
+        }
+      }
+    }
+  }
+}

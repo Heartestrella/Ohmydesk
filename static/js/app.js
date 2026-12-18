@@ -7712,6 +7712,261 @@
     }
   }
 
+  // ---- 插件可信凭证（只提示，不阻止安装） ----
+  const PLUGIN_TRUST_CACHE = new Map();
+  const PLUGIN_TRUST_BUILTIN_REPO = 'heartestrella/ohmydesk';
+  const PLUGIN_TRUST_BUILTIN_PATH = 'static/plugins';
+  const PLUGIN_TRUST_MAX_FILES = 80;
+  let builtinPluginTrustPromise = null;
+
+  function pluginTrustMissing(reason = '未找到插件可信凭证') {
+    return { trusted: false, status: 'missing', reason, warnings: [], tier: 'unknown' };
+  }
+
+  function pluginTrustError(reason) {
+    return { trusted: false, status: 'unverified', reason: String(reason || '未验证'), warnings: [], tier: 'unknown' };
+  }
+
+  function pluginTrustCacheKey(entry, manifest) {
+    return [
+      entry?.source || '',
+      entry?.id || manifest?.id || '',
+      entry?.repo || '',
+      entry?.resolvedRef || entry?.ref || entry?.commit || '',
+      pluginVersionOf(entry) || manifest?.version || '',
+      entry?.url || '',
+      entry?.manifestUrl || manifest?.manifestUrl || '',
+    ].join('|');
+  }
+
+  function pluginTrustIsBuiltin(entry) {
+    return entry?.source === 'bundled';
+  }
+
+  function pluginTrustExternalBase(entry) {
+    const repo = String(entry?.repo || '').trim().replace(/^\/+|\/+$/g, '');
+    const ref = String(entry?.resolvedRef || entry?.ref || entry?.commit || '').trim();
+    const dir = String(entry?.path || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !ref || ref === 'latest' || !/^[A-Za-z0-9._-]+$/.test(ref)) return null;
+    const base = `https://cdn.jsdelivr.net/gh/${repo}@${encodeURIComponent(ref)}`;
+    return { repo, ref, dir, base: dir ? `${base}/${encodeURI(dir)}` : base };
+  }
+
+  async function fetchPluginTrust(url, timeoutMs = 4000, mode = 'json') {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (mode === 'bytes') return new Uint8Array(await res.arrayBuffer());
+      return await res.json();
+    } catch (err) {
+      if (err?.name === 'AbortError') throw new Error('请求超时');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function loadBuiltinPluginTrustData() {
+    if (!builtinPluginTrustPromise) {
+      builtinPluginTrustPromise = fetchPluginTrust('./plugins/plugin-attestations.json', 4000)
+        .then((data) => ({ data, error: '' }))
+        .catch((err) => ({ data: null, error: String(err?.message || err || '读取失败') }));
+    }
+    return builtinPluginTrustPromise;
+  }
+
+  function pickPluginTrustEnvelope(data, pluginId) {
+    if (!data || typeof data !== 'object') return null;
+    if (data.kind === 'ohmydesk-plugin-attestation-envelope' && data.attestation) return data;
+    if (data.envelopes && typeof data.envelopes === 'object' && data.envelopes[pluginId]) return data.envelopes[pluginId];
+    return null;
+  }
+
+  function pluginTrustSafePath(filePath) {
+    const raw = String(filePath || '');
+    if (!raw || raw.startsWith('/') || raw.includes('\\')) return false;
+    return raw.split('/').every((part) => part && part !== '.' && part !== '..');
+  }
+
+  async function fetchPluginTrustSignedFile(builtin, external, filePath) {
+    if (!pluginTrustSafePath(filePath)) throw new Error(`非法文件路径：${filePath}`);
+    if (builtin) {
+      if (!filePath.startsWith(`${PLUGIN_TRUST_BUILTIN_PATH}/`)) throw new Error(`非法内置文件路径：${filePath}`);
+      const relative = filePath.slice('static/'.length);
+      const url = new URL(`./${relative}`, location.href).href;
+      return fetchPluginTrust(url, 4500, 'bytes');
+    }
+    const encoded = filePath.split('/').map(encodeURIComponent).join('/');
+    const primary = `${external.base}/${encoded}`;
+    try {
+      return await fetchPluginTrust(primary, 4500, 'bytes');
+    } catch (firstErr) {
+      const dir = external.dir ? `${external.dir.split('/').map(encodeURIComponent).join('/')}/` : '';
+      const rawUrl = `https://raw.githubusercontent.com/${external.repo}/${encodeURIComponent(external.ref)}/${dir}${encoded}`;
+      try {
+        return await fetchPluginTrust(rawUrl, 4500, 'bytes');
+      } catch (_) {
+        throw firstErr;
+      }
+    }
+  }
+
+  async function loadPluginTrustResult(entry, manifest) {
+    const trust = window.OhmydeskPluginTrust;
+    if (!trust) return pluginTrustError('客户端验签组件未加载');
+    const cacheKey = pluginTrustCacheKey(entry, manifest);
+    if (PLUGIN_TRUST_CACHE.has(cacheKey)) return PLUGIN_TRUST_CACHE.get(cacheKey);
+    const task = (async () => {
+      const pluginId = String(manifest?.id || entry?.id || '').trim();
+      if (!pluginId) return pluginTrustError('缺少插件 id');
+      const version = String(manifest?.version || pluginVersionOf(entry) || '').trim();
+      if (!version) return pluginTrustError('缺少插件版本号');
+      const builtin = pluginTrustIsBuiltin(entry);
+      let envelope = null;
+      let external = null;
+      if (builtin) {
+        const loaded = await loadBuiltinPluginTrustData();
+        if (loaded.error) return pluginTrustError(`内置插件凭证读取失败：${loaded.error}`);
+        envelope = loaded.data?.envelopes?.[pluginId] || null;
+        if (!envelope) return pluginTrustMissing();
+      } else {
+        external = pluginTrustExternalBase(entry);
+        const explicit = String(entry?.attestationUrl || entry?.attestation || '').trim();
+        const urls = [];
+        if (explicit) {
+          try {
+            const relativeToRepo = external && !/^[a-z][a-z0-9+.-]*:/i.test(explicit)
+              ? `${external.base}/${explicit.replace(/^\/+/, '')}`
+              : explicit;
+            urls.push(new URL(relativeToRepo, location.href).href);
+          } catch (_) { /* 忽略非法地址 */ }
+        }
+        if (external) {
+          urls.push(`${external.base}/plugin-attestation.json`);
+          const dir = external.dir ? `${external.dir.split('/').map(encodeURIComponent).join('/')}/` : '';
+          urls.push(`https://raw.githubusercontent.com/${external.repo}/${encodeURIComponent(external.ref)}/${dir}plugin-attestation.json`);
+        }
+        if (!urls.length) return pluginTrustMissing();
+        let lastErr = '';
+        let sawNotFound = false;
+        const attempts = await Promise.all([...new Set(urls)].map(async (url) => {
+          try {
+            return { data: await fetchPluginTrust(url, 3500), error: '' };
+          } catch (err) {
+            const error = String(err?.message || err || '读取失败');
+            return { data: null, error };
+          }
+        }));
+        for (const attempt of attempts) {
+          if (!attempt.data) {
+            if (attempt.error === 'HTTP 404') sawNotFound = true;
+            lastErr = attempt.error || lastErr;
+            continue;
+          }
+          const candidate = pickPluginTrustEnvelope(attempt.data, pluginId);
+          if (candidate) { envelope = candidate; break; }
+          lastErr = '凭证格式不匹配';
+        }
+        if (!envelope) {
+          if (sawNotFound || !lastErr) return pluginTrustMissing();
+          return pluginTrustError(`凭证读取失败（${lastErr}）`);
+        }
+      }
+      const baseExpected = {
+        repo: builtin ? PLUGIN_TRUST_BUILTIN_REPO : external.repo,
+        path: builtin ? PLUGIN_TRUST_BUILTIN_PATH : external.dir,
+        pluginId,
+        version,
+      };
+      if (!builtin && external.ref) baseExpected.ref = external.ref;
+      const precheck = await trust.verifyEnvelope(envelope, baseExpected);
+      if (!precheck.trusted) return precheck;
+      const signedFiles = Array.isArray(precheck.files) ? precheck.files : [];
+      if (!signedFiles.length || signedFiles.length > PLUGIN_TRUST_MAX_FILES) {
+        return pluginTrustError('凭证文件列表异常');
+      }
+      let expectedFiles;
+      try {
+        expectedFiles = await Promise.all(signedFiles.map(async (file) => ({
+          path: file.path,
+          bytes: await fetchPluginTrustSignedFile(builtin, external, file.path),
+        })));
+      } catch (err) {
+        return pluginTrustError(`插件文件校验失败：${err?.message || err}`);
+      }
+      return trust.verifyEnvelope(envelope, { ...baseExpected, files: expectedFiles });
+    })();
+    PLUGIN_TRUST_CACHE.set(cacheKey, task);
+    return task;
+  }
+
+  function pluginTrustCardHtml(result) {
+    const trust = window.OhmydeskPluginTrust;
+    const notice = trust ? trust.formatTrustNotice(result) : { message: '插件可信凭证组件未加载。' };
+    const badge = trust ? trust.trustBadgeLabel(result) : '未验证';
+    return `<div class="plugin-trust-box ${result?.trusted ? 'ok' : 'warn'}">
+      <div class="plugin-trust-head">
+        <span>可信凭证</span>
+        <span class="plugin-trust-tag">${esc(badge)}</span>
+      </div>
+      <p class="plugin-trust-text">${esc(notice.message)}</p>
+    </div>`;
+  }
+
+  function pluginTrustEntryFromOptions(manifest, opts = {}) {
+    const source = String(opts.pluginSource || '').trim();
+    const repo = String(opts.pluginRepo || '').trim();
+    const pluginUrl = String(opts.pluginUrl || '').trim();
+    let ref = String(opts.pluginRef || opts.pluginResolvedRef || '').trim();
+    if (!ref && repo && pluginUrl) {
+      const match = pluginUrl.match(/cdn\.jsdelivr\.net\/gh\/[^/]+\/[^/@]+@([^/]+)/i);
+      if (match) {
+        try { ref = decodeURIComponent(match[1]); } catch (_) { ref = match[1]; }
+      }
+    }
+    return {
+      id: opts.pluginId || manifest?.id || '',
+      source: source || (repo ? 'repo' : ''),
+      url: pluginUrl,
+      manifestUrl: opts.manifestUrl || manifest?.manifestUrl || '',
+      repo,
+      ref,
+      resolvedRef: ref,
+      version: manifest?.version || opts.pluginVersion || '',
+      path: opts.pluginPath || '',
+      attestationUrl: opts.pluginAttestationUrl || '',
+    };
+  }
+
+  async function hydratePluginTrust(manifest, opts = {}) {
+    const box = $('#swPmTrust');
+    if (!box) return;
+    box.hidden = true;
+    box.innerHTML = '';
+    const trust = window.OhmydeskPluginTrust;
+    if (!trust) return;
+    const entry = pluginTrustEntryFromOptions(manifest, opts);
+    if (!entry.url && !entry.manifestUrl) return;
+    const result = await loadPluginTrustResult(entry, manifest)
+      .catch((err) => pluginTrustError(err?.message || err));
+    if (!box.isConnected || state.modal?.preset?.type !== 'jsplugin') return;
+    box.className = `sw-pm-trust ${result?.trusted ? 'ok' : 'warn'}`;
+    box.innerHTML = `<span class="plugin-trust-tag">${esc(trust.trustBadgeLabel(result))}</span>
+      <span class="plugin-trust-text">${esc(trust.formatTrustNotice(result).message)}</span>`;
+    box.hidden = false;
+  }
+
+  // 供无头回归测试调用，不暴露任何密钥或外部权限。
+  window.OhmydeskPluginTrustBridge = Object.freeze({
+    loadResult: loadPluginTrustResult,
+    clearCache() {
+      PLUGIN_TRUST_CACHE.clear();
+      builtinPluginTrustPromise = null;
+    },
+  });
+
   async function confirmPluginInstall(entry, manifest, previousPermissions = null, isUpdate = false) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
     const description = String(entry.description || manifest.description || '').trim();
@@ -7735,8 +7990,12 @@
         ? '只安装你信任来源的插件。'
         : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
-    const readme = await loadPluginReadme(entry, manifest);
-    const extraHtml = readme && window.OhmydeskReadme
+    const [readme, trustResult] = await Promise.all([
+      loadPluginReadme(entry, manifest),
+      loadPluginTrustResult(entry, manifest).catch((err) => pluginTrustError(err?.message || err)),
+    ]);
+    const trustHtml = pluginTrustCardHtml(trustResult);
+    const readmeHtml = readme && window.OhmydeskReadme
       ? `<div class="plugin-readme-box">
           <div class="plugin-readme-head">
             <span>插件说明</span>
@@ -7745,6 +8004,7 @@
           <div class="plugin-readme">${window.OhmydeskReadme.renderReadmeHtml(readme.text)}</div>
         </div>`
       : '';
+    const extraHtml = `${trustHtml}${readmeHtml}`;
     return shellConfirm(lines.join('\n'), {
       title: `${isUpdate ? '更新' : '安装'}「${entry.name}」`,
       okText: isUpdate ? '更新' : '安装',
@@ -8392,11 +8652,19 @@
     if (stale) {
       installed.forEach((w) => {
         w.options = w.options || {};
+        const pluginRef = entry.resolvedRef || entry.ref || entry.commit || '';
+        const pluginPath = entry.path || '';
+        const pluginAttestationUrl = entry.attestationUrl || entry.attestation || '';
         w.options.pluginId = entry.id;
         w.options.pluginUrl = versionedPluginUrl(entry.url, version);
         w.options.pluginVersion = version;
         w.options.pluginPermissions = pluginPermissionsOf(manifest);
         w.options.manifestUrl = entry.manifestUrl || PluginSecurity.deriveManifestUrl(entry.url, '');
+        w.options.pluginSource = entry.source || w.options.pluginSource || 'manifest';
+        w.options.pluginRepo = entry.repo || '';
+        w.options.pluginRef = pluginRef;
+        w.options.pluginPath = pluginPath;
+        w.options.pluginAttestationUrl = pluginAttestationUrl;
       });
       await saveConfig({ silent: true });
       await Promise.all(installed.map((w) => loadWidget(w, true)));
@@ -8440,6 +8708,9 @@
         pluginEnabled: true,
         pluginSource: entry.source || 'manifest',
         pluginRepo: entry.repo || '',
+        pluginRef: entry.resolvedRef || entry.ref || entry.commit || '',
+        pluginPath: entry.path || '',
+        pluginAttestationUrl: entry.attestationUrl || entry.attestation || '',
         pluginDescription: entry.description || manifest.description || '',
         runtime: 'worker',
         timeout: 8000,
@@ -8901,6 +9172,7 @@
               <p class="sw-pm-desc plugin-desc-text" id="swPmDesc">${isAdd ? '填写插件地址后自动读取 manifest 与可配置项' : '正在读取插件信息…'}</p>
             </div>
             <div class="sw-pm-chips" id="swPmChips"></div>
+            <div class="sw-pm-trust" id="swPmTrust" hidden></div>
           </div>
         </div>
         <div class="sw-pm-bar">
@@ -9174,6 +9446,7 @@
       // 设置窗口的插件二级页面：头和权限信息在 hero 里，槽位只渲染插件自己的配置项
       if (swEditor) {
         swUpdatePluginHero(manifest, opts);
+        void hydratePluginTrust(manifest, opts);
         void hydratePluginReadme(manifest, opts);
         if (!fields.length && !custom) {
           swSetPluginEmpty('这个插件不需要额外配置 直接保存即可');
