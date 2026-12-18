@@ -163,6 +163,22 @@ public sealed class NativeHostService : IDisposable
             ServeUnknownFileTypes = false
         });
 
+        // 外部仓库插件验签后落在 plugin-cache，同源映射给 WebView 加载本地入口。
+        // 该前缀不在受保护 API 列表里；内容是公开的插件代码（与内置 /plugins 静态资源同级），
+        // 真正的完整性边界在 stage 验签和 sidecar 启动前复核，而不是这个只读映射。
+        var pluginCacheRoot = _sidecar!.CacheRoot;
+        Directory.CreateDirectory(pluginCacheRoot);
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            RequestPath = "/plugin-cache",
+            FileProvider = new PhysicalFileProvider(pluginCacheRoot),
+            ServeUnknownFileTypes = false,
+            OnPrepareResponse = (context) =>
+            {
+                context.Context.Response.Headers.CacheControl = "no-cache";
+            }
+        });
+
         app.MapGet("/health", () => Results.Json(HealthPayload(), Json));
 
         // 调试用：看/切桌面注入层级。底层=图标下，桌面层=图标上可点击，悬浮窗=旧的置顶覆盖。
@@ -636,9 +652,9 @@ public sealed class NativeHostService : IDisposable
             }
         });
 
-        // 插件 Python sidecar：官方内置走 static/plugins/<id>，外部 repo 插件在安装/更新时
-        // 由页面按固定 tag 调用 /plugins/sidecar/stage 落到本地 plugin-cache/<id>。
-        app.MapPost("/plugins/sidecar/stage", async (HttpContext context) =>
+        // 外部仓库插件（含纯 JS）按固定 tag 调用 /plugins/stage 下载验签到 plugin-cache/<id>。
+        // /plugins/sidecar/stage 保留为旧别名。
+        Func<HttpContext, Task<IResult>> stagePluginHandler = async (HttpContext context) =>
         {
             PluginStageRequest? request;
             try
@@ -663,10 +679,13 @@ public sealed class NativeHostService : IDisposable
             }
             catch (Exception ex)
             {
-                DesktopLog.Write($"[sidecar] stage {request?.Id} 失败: {ex.Message}");
+                DesktopLog.Write($"[plugins] stage {request?.Id} 失败: {ex.Message}");
                 return Results.Json(new { ok = false, error = ex.Message }, Json, statusCode: 400);
             }
-        });
+        };
+
+        app.MapPost("/plugins/stage", (Delegate)stagePluginHandler);
+        app.MapPost("/plugins/sidecar/stage", (Delegate)stagePluginHandler);
 
         app.MapGet("/plugins/sidecar/status", async () =>
             Results.Json(await _sidecar!.StatusAsync(), Json));

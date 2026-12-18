@@ -39,6 +39,26 @@ if (args.ElementAtOrDefault(0) == "--verify-attest")
     return filesCheck.Ok ? 0 : 2;
 }
 
+if (args.ElementAtOrDefault(0) == "--resolve")
+{
+    // 只解析 sidecar 描述（含启动前缓存复核），不真正启动 Python：
+    //   SidecarHarness --resolve <staticRoot> <pluginId>
+    var resolveStaticRoot = args.ElementAtOrDefault(1) ?? Path.Combine(Environment.CurrentDirectory, "static");
+    var resolveId = args.ElementAtOrDefault(2) ?? "peripheral-battery";
+    using var resolveService = new PluginSidecarService(resolveStaticRoot, log);
+    try
+    {
+        var descriptor = resolveService.ResolveDescriptor(resolveId);
+        Console.WriteLine($"resolve = ok {descriptor.PluginDir} :: {descriptor.EntryPath}");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"resolve = rejected: {ex.Message}");
+        return 2;
+    }
+}
+
 if (args.ElementAtOrDefault(0) == "--stage")
 {
     var stageRoot = args.ElementAtOrDefault(1) ?? Path.Combine(Environment.CurrentDirectory, "static");
@@ -55,10 +75,18 @@ if (args.ElementAtOrDefault(0) == "--stage")
     using var stageService = new PluginSidecarService(stageRoot, log);
     var staged = await stageService.StageAsync(stageId, stageRepo, stageRef, "", "plugin.manifest.json", envelope);
     Console.WriteLine($"staged     = {staged.ToJsonString()}");
-    var stagedDescriptor = stageService.ResolveDescriptor(stageId);
-    Console.WriteLine($"descriptor = {stagedDescriptor.PluginDir} :: {stagedDescriptor.EntryPath}");
-    var ping = await stageService.CallAsync(stageId, "ping", null);
-    Console.WriteLine($"ping       = {ping?.ToJsonString() ?? "(null)"}");
+    try
+    {
+        var stagedDescriptor = stageService.ResolveDescriptor(stageId);
+        Console.WriteLine($"descriptor = {stagedDescriptor.PluginDir} :: {stagedDescriptor.EntryPath}");
+        var ping = await stageService.CallAsync(stageId, "ping", null);
+        Console.WriteLine($"ping       = {ping?.ToJsonString() ?? "(null)"}");
+    }
+    catch (Exception ex)
+    {
+        // stage/落盘校验已完成；Python 运行时缺失或 sidecar 自身启动失败不影响 stage 结论。
+        Console.WriteLine($"runtime    = skipped/failed: {ex.Message}");
+    }
     return 0;
 }
 

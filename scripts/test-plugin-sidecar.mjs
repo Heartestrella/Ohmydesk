@@ -183,6 +183,14 @@ check('sidecar stage 请求透传 Worker 凭证 envelope', () => {
   assert.match(src, /trustResult\?\.envelope/);
   assert.match(src, /attestation,/);
 });
+
+check('验签通过的 JS 插件入口切换到本地 plugin-cache', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
+  assert.match(src, /fetch\('\/plugins\/stage'/);
+  assert.match(src, /function localizeStagedPluginEntry/);
+  assert.match(src, /data\.trust\?\.verified !== true/);
+  assert.match(src, /entry\.url = `\$\{base\}\$\{entryFile\}`/);
+});
 }
 
 console.log(`\n通过 ${passed} 项`);

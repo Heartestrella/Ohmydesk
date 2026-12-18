@@ -8590,21 +8590,48 @@
     return true;
   }
 
-  async function stageExternalPluginSidecar(entry, manifest, trustResult = null) {
-    if (!manifest?.sidecar) return null;
+  function encodePluginCachePath(relativePath) {
+    return String(relativePath || '')
+      .replace(/^\.?\//, '')
+      .split('/')
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join('/');
+  }
+
+  // 验签通过后把注册表条目的远程 CDN 地址换成本地 plugin-cache 同源地址，
+  // 这样 plugin.js 及其相对 import/资源也走已校验的落盘副本，而不是继续远程加载。
+  function localizeStagedPluginEntry(entry, data) {
+    if (!entry || !data?.urlPath || data.trust?.verified !== true) return false;
+    const base = String(data.urlPath).endsWith('/') ? data.urlPath : `${data.urlPath}/`;
+    const entryFile = encodePluginCachePath(data.entryFile || 'plugin.js');
+    const manifestFile = encodePluginCachePath(data.manifestFile || 'plugin.manifest.json');
+    if (!entryFile || !manifestFile) return false;
+    entry.url = `${base}${entryFile}`;
+    entry.manifestUrl = `${base}${manifestFile}`;
+    entry.localStaged = true;
+    return true;
+  }
+
+  async function stageExternalPlugin(entry, manifest, trustResult = null) {
     const isRepo = entry?.source === 'repo' || Boolean(entry?.repo);
     if (!isRepo) return null;
+    const hasSidecar = Boolean(manifest?.sidecar);
+    const hasAttestation = Boolean(trustResult?.envelope);
+    // Python sidecar 必须落盘才能启动；纯 JS 插件只有拿到 Worker 凭证时才本地化，
+    // 未签发的 JS 插件保持原有 CDN 远程加载（安装确认框仍会提示未验证）。
+    if (!hasSidecar && !hasAttestation) return null;
     const repo = String(entry.repo || '').trim();
     const ref = String(entry.resolvedRef || entry.ref || '').trim();
     if (!repo || !ref || ref === 'latest') {
-      throw new Error('外部插件缺少固定版本 tag，无法准备 Python sidecar');
+      throw new Error('外部插件缺少固定版本 tag，无法准备本地插件文件');
     }
     const manifestFile = String(entry.manifest || 'plugin.manifest.json').trim() || 'plugin.manifest.json';
     // envelope 由 Worker 签发、浏览器已拉取；Native Host 会用内置根公钥独立验签并比对落盘哈希。
     const attestation = trustResult?.envelope || null;
     let res;
     try {
-      res = await fetch('/plugins/sidecar/stage', {
+      res = await fetch('/plugins/stage', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
@@ -8625,6 +8652,7 @@
     if (!res.ok || !data || data.ok !== true) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
+    localizeStagedPluginEntry(entry, data);
     return data;
   }
 
@@ -8655,11 +8683,11 @@
     if (!(await confirmPluginInstall(entry, manifest, previousPermissions, stale))) return;
     try {
       // 复用安装确认框已经拉取/验过的凭证结果（内部有缓存）；拿不到时按无凭证处理，不阻断安装。
-      let sidecarTrust = null;
+      let pluginTrust = null;
       try {
-        sidecarTrust = await loadPluginTrustResult(entry, manifest);
+        pluginTrust = await loadPluginTrustResult(entry, manifest);
       } catch (_) { /* 凭证缺失不阻止安装，Native Host 会标记 verified=false */ }
-      await stageExternalPluginSidecar(entry, manifest, sidecarTrust);
+      await stageExternalPlugin(entry, manifest, pluginTrust);
     } catch (err) {
       toast(`插件准备失败：${err.message || err}`, 'err');
       return;

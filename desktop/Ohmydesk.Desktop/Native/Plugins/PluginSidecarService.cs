@@ -60,6 +60,7 @@ public sealed class PluginSidecarService : IDisposable
     private const long MaxStageArchiveBytes = 25 * 1024 * 1024;
     private const long MaxStageExtractedBytes = 30 * 1024 * 1024;
     private const int MaxStageFiles = 2000;
+    private const string TrustMarkerFile = ".ohmydesk-trust.json";
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
     private static readonly Regex PluginIdRegex = new("^[a-z0-9][a-z0-9-]*$", RegexOptions.Compiled);
     private static readonly Regex RepoRegex = new("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.Compiled);
@@ -86,10 +87,14 @@ public sealed class PluginSidecarService : IDisposable
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "OhmydeskDesktop", "plugin-data");
         _cacheRoot = ResolveCacheRoot();
+        Directory.CreateDirectory(_cacheRoot);
         _runtimeDir = Path.Combine(AppContext.BaseDirectory, "runtime", "python");
         _log = log ?? (_ => { });
         _idleTimer = new System.Threading.Timer(_ => SweepIdle(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
+
+    /// <summary>外部仓库插件落盘根目录，宿主把它只读映射到 /plugin-cache/ 供前端加载。</summary>
+    public string CacheRoot => _cacheRoot;
 
     private static string ResolveCacheRoot()
     {
@@ -224,6 +229,7 @@ public sealed class PluginSidecarService : IDisposable
         var staticPluginsRoot = Path.GetFullPath(Path.Combine(_staticRoot, "plugins"));
         var staticDir = Path.GetFullPath(Path.Combine(staticPluginsRoot, id));
         string dir;
+        var fromStageCache = false;
         if (Directory.Exists(staticDir))
         {
             if (!staticDir.StartsWith(staticPluginsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -239,6 +245,7 @@ public sealed class PluginSidecarService : IDisposable
             if (!Directory.Exists(cacheDir))
                 throw new InvalidOperationException($"插件 {id} 不是目录形式，无法使用 sidecar");
             dir = cacheDir;
+            fromStageCache = true;
         }
 
         var manifestPath = FindManifest(dir, id)
@@ -273,6 +280,9 @@ public sealed class PluginSidecarService : IDisposable
         if (!File.Exists(entryPath))
             throw new InvalidOperationException($"sidecar 入口不存在：{entry}");
 
+        if (fromStageCache)
+            VerifyStageCacheTrust(dir, id, manifest);
+
         var timeout = DefaultTimeoutMs;
         if (sidecar["timeoutMs"] is JsonValue timeoutNode && timeoutNode.TryGetValue<int>(out var raw))
         {
@@ -289,7 +299,56 @@ public sealed class PluginSidecarService : IDisposable
     }
 
     /// <summary>
-    /// 把外部 repo 插件按固定 tag 下载到 plugin-cache/&lt;id&gt;/，供 sidecar 启动使用。
+    /// sidecar 启动前复核：带信任标记的缓存必须重新通过凭证签名和逐文件哈希校验。
+    /// 没有标记的是旧版本/未签发缓存，保持放行（与安装时“无凭证不阻断”一致）。
+    /// </summary>
+    private void VerifyStageCacheTrust(string pluginDir, string id, JsonObject manifest)
+    {
+        var markerPath = Path.Combine(pluginDir, TrustMarkerFile);
+        if (!File.Exists(markerPath)) return;
+
+        JsonObject? marker;
+        try
+        {
+            marker = JsonNode.Parse(File.ReadAllText(markerPath)) as JsonObject;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"插件信任标记损坏：{ex.Message}");
+        }
+
+        if (marker?["verified"]?.GetValue<bool>() != true || marker["envelope"] is not JsonObject envelope)
+            return;
+
+        var source = marker["source"] as JsonObject;
+        var expectedRepo = source?["repo"]?.GetValue<string>() ?? "";
+        var expectedRef = source?["ref"]?.GetValue<string>() ?? "";
+        var expectedPath = source?["path"]?.GetValue<string>() ?? "";
+        var expectedVersion = manifest["version"]?.GetValue<string>()?.Trim() ?? "";
+
+        var verification = PluginAttestationVerifier.VerifyEnvelope(
+            envelope, expectedRepo, expectedRef, id, expectedVersion, expectedPath);
+        if (!verification.Trusted)
+        {
+            _log($"[sidecar] {id} 启动前凭证校验拒绝：{verification.Reason}");
+            throw new InvalidOperationException($"插件缓存凭证校验失败，拒绝启动 sidecar：{verification.Reason}");
+        }
+
+        // pluginDir 是 manifest 目录（stage 时已剥掉 GitHub 顶层目录和 path 前缀），
+        // 这里用凭证里的仓库内 path 再剥一层，剩余相对路径直接对到缓存目录。
+        var filesCheck = PluginAttestationVerifier.VerifyExtractedFiles(
+            pluginDir, expectedPath, verification.Files);
+        if (!filesCheck.Ok)
+        {
+            _log($"[sidecar] {id} 启动前文件哈希拒绝：{filesCheck.Reason}");
+            throw new InvalidOperationException($"插件缓存文件已被改动，拒绝启动 sidecar：{filesCheck.Reason}");
+        }
+
+        _log($"[sidecar] {id} 启动前复核通过 files={verification.Files.Count}");
+    }
+
+    /// <summary>
+    /// 把外部 repo 插件按固定 tag 下载到 plugin-cache/&lt;id&gt;/，供本地入口与 sidecar 使用。
     /// 只接受 GitHub owner/repo + 稳定 tag 形式的 ref；zip 只解压 manifest 所在目录及其子目录。
     /// </summary>
     public async Task<JsonObject> StageAsync(
@@ -383,17 +442,23 @@ public sealed class PluginSidecarService : IDisposable
             var manifestId = manifest["id"]?.GetValue<string>()?.Trim() ?? "";
             if (!string.Equals(manifestId, id, StringComparison.Ordinal))
                 throw new InvalidOperationException($"插件仓库 manifest.id={manifestId} 与预期 id={id} 不一致");
-            if (manifest["sidecar"] is not JsonObject sidecar)
-                throw new InvalidOperationException($"插件 {id} 的 manifest 没有声明 sidecar");
-            var sidecarEntry = sidecar["entry"]?.GetValue<string>()?.Trim() ?? "";
-            var sidecarRel = NormalizeStagePath(sidecarEntry, allowEmpty: false);
-            if (!sidecarRel.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("sidecar.entry 必须是 .py 脚本");
+            // 纯 JS 仓库插件没有 sidecar：stage 仍然负责下载、验签和本地化入口，
+            // 只是不校验 Python 入口。sidecar 存在时入口必须在归档里。
+            var hasSidecar = manifest["sidecar"] is JsonObject;
+            string? sidecarRel = null;
+            if (hasSidecar)
+            {
+                var sidecar = (JsonObject)manifest["sidecar"]!;
+                var sidecarEntry = sidecar["entry"]?.GetValue<string>()?.Trim() ?? "";
+                sidecarRel = NormalizeStagePath(sidecarEntry, allowEmpty: false);
+                if (!sidecarRel.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("sidecar.entry 必须是 .py 脚本");
 
-            var sidecarFull = pluginPrefix + sidecarRel;
-            var sidecarFound = archive.Entries.Any((entry) => NormalizeZipPath(entry.FullName).Equals(sidecarFull, StringComparison.Ordinal));
-            if (!sidecarFound)
-                throw new InvalidOperationException($"sidecar 脚本不存在：{sidecarRel}");
+                var sidecarFull = pluginPrefix + sidecarRel;
+                var sidecarFound = archive.Entries.Any((entry) => NormalizeZipPath(entry.FullName).Equals(sidecarFull, StringComparison.Ordinal));
+                if (!sidecarFound)
+                    throw new InvalidOperationException($"sidecar 脚本不存在：{sidecarRel}");
+            }
 
             long totalBytes = 0;
             var fileCount = 0;
@@ -428,7 +493,7 @@ public sealed class PluginSidecarService : IDisposable
 
             if (!extracted.Contains(manifestRel))
                 throw new InvalidOperationException($"解压后缺少 manifest：{manifestRel}");
-            if (!extracted.Contains(sidecarRel))
+            if (sidecarRel is not null && !extracted.Contains(sidecarRel))
                 throw new InvalidOperationException($"解压后缺少 sidecar：{sidecarRel}");
 
             // 凭证强校验：调用方（前端）拿到 Worker 签发的 envelope 后随 stage 请求传入。
@@ -461,6 +526,25 @@ public sealed class PluginSidecarService : IDisposable
                     ["digest"] = verification.Digest,
                     ["files"] = verification.Files.Count,
                 };
+
+                // 落盘信任标记：sidecar 每次启动前据此重新验签和哈希，
+                // 防止缓存目录在两次安装之间被同机进程改写。
+                var trustMarker = new JsonObject
+                {
+                    ["version"] = 1,
+                    ["verified"] = true,
+                    ["source"] = new JsonObject
+                    {
+                        ["repo"] = repoName,
+                        ["ref"] = refName,
+                        ["path"] = relDir,
+                    },
+                    ["envelope"] = attestation!.DeepClone(),
+                };
+                await File.WriteAllTextAsync(
+                    Path.Combine(stagingRoot, TrustMarkerFile),
+                    trustMarker.ToJsonString(),
+                    cancellationToken);
                 _log($"[sidecar] {id} 凭证校验通过 tier={verification.Tier} files={verification.Files.Count}");
             }
             else
@@ -478,6 +562,11 @@ public sealed class PluginSidecarService : IDisposable
                 throw new InvalidOperationException("插件缓存目录越界");
             if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
             Directory.Move(stagingRoot, targetDir);
+            var entryFile = (manifest["entry"]?.GetValue<string>() ?? "plugin.js")
+                .Trim().Replace('\\', '/');
+            while (entryFile.StartsWith("./", StringComparison.Ordinal)) entryFile = entryFile[2..];
+            entryFile = entryFile.TrimStart('/');
+            var manifestRelative = manifestFullName[pluginPrefix.Length..].Replace('\\', '/');
             _log($"[sidecar] {id} staged {repoName}@{refName} files={fileCount} bytes={totalBytes}");
             return new JsonObject
             {
@@ -489,6 +578,9 @@ public sealed class PluginSidecarService : IDisposable
                 ["files"] = fileCount,
                 ["bytes"] = totalBytes,
                 ["dir"] = targetDir,
+                ["urlPath"] = $"/plugin-cache/{Uri.EscapeDataString(id)}/",
+                ["entryFile"] = entryFile,
+                ["manifestFile"] = manifestRelative,
                 ["trust"] = trustInfo,
             };
         }
