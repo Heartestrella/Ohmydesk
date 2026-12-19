@@ -4973,7 +4973,7 @@
             const actHtml = acts.length
               ? `<span class="plugin-list-acts">${acts.map((a) => `<button type="button" class="pa-btn ${esc(a.kind || '')}" data-plugin-action="${esc(a.key)}" data-plugin-target="${esc(it.id ?? '')}">${esc(a.label || a.key)}</button>`).join('')}</span>`
               : '';
-            const iconHtml = iconUrl ? `<span class="plugin-list-icon"><img src="${esc(iconUrl)}" alt="" loading="lazy" draggable="false"></span>` : '';
+            const iconHtml = iconUrl ? `<span class="plugin-list-icon"><img src="${esc(iconUrl)}" alt="" loading="lazy" draggable="false"></span>` : (it.id === '__folder_more__' ? `<span class="plugin-list-icon folder-more-icon">＋</span>` : '');
             const body = `${iconHtml}<span class="plugin-list-body"><span class="plugin-list-title">${esc(title || '')}</span>${meta ? `<span class="plugin-list-meta">${esc(meta)}</span>` : ''}${one ? '' : actHtml}</span>`;
             const cls = `plugin-list-item${grid ? ' is-grid' : ''}${iconUrl ? ' has-icon' : ''}`;
             if (one) {
@@ -7207,6 +7207,7 @@
       out.tracking = !entry.commit;
       out.url = `${base}/${encodeURI(file)}`;
       out.manifestUrl = `${base}/${encodeURI(manifest)}`;
+      out.snapshotUrl = `https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/plugins/${encodeURIComponent(entry.id || '')}/${encodeURIComponent(out.ref)}`;
       out.name = entry.name || out.repo;
       out.description = entry.description || '正在读取插件 manifest…';
       out.icon = entry.icon || '◈';
@@ -7242,6 +7243,7 @@
       }
       const pinned = registryEntryToStore({ ...entry, ref: resolvedRef });
       if (!pinned) throw new Error('无法解析插件地址');
+      pinned.snapshotUrl = `https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/plugins/${encodeURIComponent(manifest.id)}/${encodeURIComponent(resolvedRef)}`;
       return {
         ...pinned,
         id: manifest.id,
@@ -7292,6 +7294,10 @@
   // - local：客户端随包附带的 ./plugins/plugins.json，离线时仍可完整使用。
   const ONLINE_PLUGIN_REGISTRIES = [
     {
+      url: 'https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/plugins',
+      fresh: true,
+    },
+    {
       url: 'https://raw.githubusercontent.com/Heartestrella/Ohmydesk/main/static/plugins/plugins.json',
       fresh: true,
     },
@@ -7301,6 +7307,7 @@
     },
   ];
   const LOCAL_PLUGIN_REGISTRY = './plugins/plugins.json';
+  const CACHED_PLUGIN_REGISTRY = 'ohmydesk:plugin-registry:v1';
 
   async function fetchRegistryJson(url, options = {}) {
     const timeoutMs = Number(options.timeoutMs) || 4000;
@@ -7342,11 +7349,18 @@
         for (const source of ONLINE_PLUGIN_REGISTRIES) {
           try {
             const data = await fetchRegistryJson(source.url, { fresh: source.fresh, timeoutMs: 4000 });
-            loaded = { data, origin: 'online', url: source.url };
+            loaded = { data, origin: source.url.includes('workers.dev') ? 'worker' : 'online', url: source.url };
             break;
           } catch (err) {
             onlineError = String(err?.message || err || '在线注册表读取失败');
           }
+        }
+        if (loaded?.origin === 'worker') {
+          try {
+            const bundledData = await fetchRegistryJson(LOCAL_PLUGIN_REGISTRY, { timeoutMs: 3000 });
+            const bundled = bundledData.plugins.filter((entry) => (entry.source || 'bundled') === 'bundled');
+            loaded.data.plugins = [...bundled, ...loaded.data.plugins];
+          } catch (_) { /* Worker 第三方目录仍可独立展示 */ }
         }
         if (!loaded) {
           try {
@@ -7356,7 +7370,16 @@
             onlineError = `${onlineError ? `${onlineError}；` : ''}${String(err?.message || err || '本地注册表读取失败')}`;
           }
         }
+        if (!loaded) {
+          try {
+            const data = JSON.parse(localStorage.getItem(CACHED_PLUGIN_REGISTRY) || 'null');
+            if (Array.isArray(data?.plugins)) loaded = { data, origin: 'cache', url: 'local index cache' };
+          } catch (_) { /* no usable local index cache */ }
+        }
         if (!loaded || seq !== state.storeSeq) return;
+        if (loaded.origin !== 'cache') {
+          try { localStorage.setItem(CACHED_PLUGIN_REGISTRY, JSON.stringify(loaded.data)); } catch (_) { /* storage may be disabled */ }
+        }
         const bundled = [];
         const repos = [];
         for (const entry of loaded.data.plugins) {
@@ -7750,7 +7773,9 @@
     const dir = String(entry?.path || '').trim().replace(/^\/+|\/+$/g, '');
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !ref || ref === 'latest' || !/^[A-Za-z0-9._-]+$/.test(ref)) return null;
     const base = `https://cdn.jsdelivr.net/gh/${repo}@${encodeURIComponent(ref)}`;
-    return { repo, ref, dir, base: dir ? `${base}/${encodeURI(dir)}` : base };
+    const id = String(entry?.id || '').trim();
+    const snapshotUrl = id ? `https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/plugins/${encodeURIComponent(id)}/${encodeURIComponent(ref)}` : '';
+    return { repo, ref, dir, snapshotUrl, base: dir ? `${base}/${encodeURI(dir)}` : base };
   }
 
   async function fetchPluginTrust(url, timeoutMs = 4000, mode = 'json') {
@@ -7801,6 +7826,13 @@
       return fetchPluginTrust(url, 4500, 'bytes');
     }
     const encoded = filePath.split('/').map(encodeURIComponent).join('/');
+    if (external.snapshotUrl) {
+      try {
+        const snapshot = await fetchPluginTrust(external.snapshotUrl, 4500);
+        const file = snapshot.files?.find((item) => item.path === filePath);
+        if (file?.text != null) return new TextEncoder().encode(file.text);
+      } catch (_) { /* GitHub raw remains the fallback source */ }
+    }
     const primary = `${external.base}/${encoded}`;
     try {
       return await fetchPluginTrust(primary, 4500, 'bytes');
@@ -8629,6 +8661,13 @@
     const manifestFile = String(entry.manifest || 'plugin.manifest.json').trim() || 'plugin.manifest.json';
     // envelope 由 Worker 签发、浏览器已拉取；Native Host 会用内置根公钥独立验签并比对落盘哈希。
     const attestation = trustResult?.envelope || null;
+    let snapshot = null;
+    if (entry.snapshotUrl) {
+      try {
+        const response = await fetchPluginTrust(entry.snapshotUrl, 7000);
+        snapshot = response;
+      } catch (_) { /* GitHub 源仍可作为回退 */ }
+    }
     let res;
     try {
       res = await fetch('/plugins/stage', {
@@ -8642,6 +8681,7 @@
           path: entry.path || '',
           manifest: manifestFile,
           attestation,
+          snapshot,
         }),
       });
     } catch (err) {
@@ -9708,7 +9748,7 @@
           <div class="shortcut-picker-tools">
             <span class="shortcut-picker-count" data-shortcut-count>正在读取…</span>
             <span class="shortcut-picker-tools-actions">
-              <button type="button" class="pa-btn" data-shortcut-all>全选</button>
+              <button type="button" class="pa-btn" data-shortcut-all>全选当前筛选</button>
               <button type="button" class="pa-btn" data-shortcut-none>清空</button>
             </span>
           </div>
@@ -9720,6 +9760,7 @@
             </div>
           </div>
           <div class="shortcut-picker-filters" data-shortcut-filters></div>
+          <div class="shortcut-picker-selected" data-shortcut-selected></div>
           <div class="shortcut-picker-list" data-shortcut-list>
             <p class="css-hint">正在读取桌面项目…</p>
           </div>
@@ -9764,6 +9805,9 @@
         if (badge) badge.textContent = String(index + 1);
         tile.classList.add('is-selected');
       });
+    const list = picker.querySelector('[data-shortcut-list]');
+    checked.slice().sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder))
+      .forEach((tile) => list?.appendChild(tile));
     tiles.forEach((tile) => {
       if (tile.querySelector('[data-shortcut-check]')?.checked) return;
       tile.dataset.pickOrder = '';
@@ -9774,7 +9818,20 @@
     const label = picker.querySelector('[data-shortcut-count]');
     if (label) {
       const shown = tiles.filter((tile) => !tile.hidden).length;
-      label.textContent = `已选 ${checked.length} / 显示 ${shown} / 共 ${tiles.length}`;
+      label.textContent = `已选 ${checked.length} 项 · 当前筛选 ${shown} 项 · 共 ${tiles.length} 项`;
+    }
+    const selectedList = picker.querySelector('[data-shortcut-selected]');
+    if (selectedList) {
+      selectedList.replaceChildren();
+      checked.slice().sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder)).forEach((tile) => {
+        const label = tile.querySelector('.shortcut-picker-name')?.textContent || tile.dataset.id;
+        const row = document.createElement('span');
+        row.className = 'shortcut-picker-selected-item';
+        row.textContent = `${tile.dataset.pickOrder}. ${label}`;
+        const up = document.createElement('button'); up.type = 'button'; up.textContent = '↑'; up.title = '上移'; up.dataset.shortcutMove = '-1';
+        const down = document.createElement('button'); down.type = 'button'; down.textContent = '↓'; down.title = '下移'; down.dataset.shortcutMove = '1';
+        row.dataset.id = tile.dataset.id; row.append(up, down); selectedList.append(row);
+      });
     }
   }
 
@@ -10536,6 +10593,13 @@
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.ok === false) throw new Error(data?.error || `HTTP ${res.status}`);
       progress?.update?.(`已打开：${item.label}`, 'ok', 1800);
+      // Explorer / 应用启动会让桌面宿主短暂失焦。完成启动后清除旧的
+      // 搜索词并恢复输入焦点，使键盘转发器重新绑定到桌面前台窗口。
+      const input = $('#desktopSearchInput');
+      if (input) {
+        input.value = '';
+        input.focus({ preventScroll: true });
+      }
     } catch (err) {
       progress?.close?.();
       toast(`打开失败：${err?.message || 'Native Host 没有响应'}`, 'err', 2600);
@@ -11251,6 +11315,21 @@
       }
       const shortcutPicker = e.target.closest('[data-shortcut-picker]');
       if (shortcutPicker) {
+        const moveButton = e.target.closest('[data-shortcut-move]');
+        if (moveButton) {
+          const ordered = $$('.shortcut-picker-tile', shortcutPicker)
+            .filter((tile) => tile.querySelector('[data-shortcut-check]')?.checked)
+            .sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder));
+          const row = moveButton.closest('.shortcut-picker-selected-item');
+          const index = ordered.findIndex((tile) => tile.dataset.id === row?.dataset.id);
+          const next = index + Number(moveButton.dataset.shortcutMove);
+          if (index >= 0 && next >= 0 && next < ordered.length) {
+            [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
+            ordered.forEach((tile, order) => { tile.dataset.pickOrder = String(order + 1); });
+            updateShortcutPickerCount(shortcutPicker);
+          }
+          return;
+        }
         if (e.target.closest('[data-shortcut-search-clear]')) {
           resetShortcutPickerSearch(shortcutPicker);
           return;

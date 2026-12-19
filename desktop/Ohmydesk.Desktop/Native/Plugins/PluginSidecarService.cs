@@ -358,6 +358,7 @@ public sealed class PluginSidecarService : IDisposable
         string path = "",
         string manifestFile = "plugin.manifest.json",
         JsonNode? attestation = null,
+        JsonNode? snapshot = null,
         CancellationToken cancellationToken = default)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(PluginSidecarService));
@@ -393,8 +394,9 @@ public sealed class PluginSidecarService : IDisposable
 
         try
         {
-            var archiveBytes = await DownloadStageArchiveAsync(repoName, refName, cancellationToken);
-            using var archive = new ZipArchive(new MemoryStream(archiveBytes, writable: false), ZipArchiveMode.Read);
+            using var archive = snapshot is JsonObject snapshotObject
+                ? BuildSnapshotArchive(snapshotObject, repoName, refName, relDir)
+                : new ZipArchive(new MemoryStream(await DownloadStageArchiveAsync(repoName, refName, cancellationToken), writable: false), ZipArchiveMode.Read);
 
             var wanted = relDir.Length > 0 ? $"{relDir}/{manifestRel}" : manifestRel;
             ZipArchiveEntry? manifestEntry = null;
@@ -639,6 +641,32 @@ public sealed class PluginSidecarService : IDisposable
         using var output = new MemoryStream();
         await CopyLimitedAsync(input, output, MaxStageArchiveBytes, cancellationToken);
         return output.ToArray();
+    }
+
+    private static ZipArchive BuildSnapshotArchive(JsonObject snapshot, string repo, string reference, string path)
+    {
+        if (!string.Equals(snapshot["repo"]?.GetValue<string>(), repo, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(snapshot["ref"]?.GetValue<string>(), reference, StringComparison.Ordinal))
+            throw new InvalidOperationException("Worker 插件快照与请求仓库或版本不匹配");
+        var stream = new MemoryStream();
+        using (var writer = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            if (snapshot["files"] is not JsonArray files) throw new InvalidOperationException("Worker 插件快照缺少 files");
+            foreach (var file in files.OfType<JsonObject>())
+            {
+                var name = file["path"]?.GetValue<string>() ?? "";
+                if (path.Length > 0 && name.StartsWith(path + "/", StringComparison.Ordinal)) name = name[(path.Length + 1)..];
+                if (name.Length == 0 || name.StartsWith('/') || name.Contains('\\') || name.Split('/').Any(part => part is "" or "." or ".."))
+                    throw new InvalidOperationException("Worker 插件快照包含非法文件路径");
+                var content = file["text"]?.GetValue<string>() ?? "";
+                var entry = writer.CreateEntry($"snapshot/{name}", CompressionLevel.Optimal);
+                using var output = entry.Open();
+                var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+                output.Write(bytes, 0, bytes.Length);
+            }
+        }
+        stream.Position = 0;
+        return new ZipArchive(stream, ZipArchiveMode.Read);
     }
 
     private static async Task<byte[]> ReadLimitedAsync(Stream input, long limit, CancellationToken cancellationToken)

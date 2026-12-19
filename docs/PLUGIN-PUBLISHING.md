@@ -1,6 +1,6 @@
 # 发布第三方插件（Ohmydesk）
 
-Ohmydesk 是独立的 Windows 桌面宿主，插件不需要依赖外部壁纸宿主或伴生进程。第三方插件仍然独立成仓库，主仓库只维护 `static/plugins/plugins.json` 注册表。
+Ohmydesk 是独立的 Windows 桌面宿主，插件不需要依赖外部壁纸宿主或伴生进程。内置插件随客户端发布，不进入 Worker 商店目录。第三方插件使用独立仓库，由 Trust Worker 首次签名时绑定仓库身份并发布到公开目录。
 
 ## 1. 从模板创建仓库
 
@@ -81,14 +81,20 @@ npm run registry:entry -- --repo your-name/my-clock
 
 脚本会读取 `plugin.manifest.json` 做基本校验；已移除的旧版 `weapi` 字段会被拒绝。声明 `nativeHost` 时只保留实际用到的 Native Host op。
 
-## 6. 提交注册表 PR
+## 6. 首次登记插件
 
-1. Fork 主仓库。
-2. 把上面的条目追加到 `static/plugins/plugins.json` 的 `plugins` 数组。
-3. PR 只允许改这一个文件，且只新增或删除一条。
-4. CI 通过、维护者 review 后合并。
+1. 维护者通过 `POST /v1/admin/plugins/register` 预登记 `plugin_id` 和仓库地址。PowerShell 管理员示例：
 
-之后用户打开「设置 → 插件」就能看到。以后发版只需改代码、升 `version`、打新 tag，不需要再改注册表。
+   ```powershell
+   $adminToken = Read-Host 'Worker ADMIN_TOKEN' -AsSecureString
+   $credential = [System.Net.NetworkCredential]::new('', $adminToken)
+   $headers = @{ Authorization = "Bearer $($credential.Password)" }
+   Invoke-RestMethod -Method Post -Uri 'https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/admin/plugins/register' -Headers $headers -ContentType 'application/json' -Body '{"plugin_id":"my-clock","repo":"your-name/my-clock"}'
+   Remove-Variable adminToken, credential, headers
+   ```
+2. 将模板 workflow 保存为默认分支上的 `.github/workflows/ohmydesk-plugin-trust.yml`。Action 使用 GitHub Actions OIDC。Worker 核对 JWT 签名、audience、仓库、tag 和 workflow 路径，并检查该仓库已绑定此 plugin_id。
+3. 如需 token 模式，管理员额外预登记开发者生成的高熵 token 摘要，开发者把原 token 放入仓库 Secret `OHMYDESK_TRUST_TOKEN`。首次签名匹配后消费 claim，后续请求必须使用相同 token。
+4. 设置仓库变量 `OHMYDESK_TRUST_URL`、`OHMYDESK_PLUGIN_ID` 并推送与 manifest 版本一致的 `vX.Y.Z` tag。审查通过后插件进入 Worker 目录，并在配置 `CATALOG_GITHUB_TOKEN` 时同步到主仓库索引。
 
 ## 7. 更新与删除
 
