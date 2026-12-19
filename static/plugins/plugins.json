@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "Ohmydesk Desktop 插件注册表",
-  "updated": "2026-12-17",
+  "updated": "2026-12-19",
   "spec": "https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
