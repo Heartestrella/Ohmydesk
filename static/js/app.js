@@ -1344,6 +1344,9 @@
 
   async function loadManifestForEntry(entry) {
     if (!entry || !entry.url) throw new Error('插件条目缺少 url');
+    if (entry.manifestData && entry.manifestData.id === entry.id && entry.manifestData.version === entry.version) {
+      return entry.manifestData;
+    }
     return loadPluginManifest(entry.url, {
       pluginId: entry.id || '',
       pluginVersion: entry.version || '',
@@ -7269,6 +7272,7 @@
       pinned.snapshotUrl = `https://ohmydesk-plugin-trust.beefirm-top.workers.dev/v1/plugins/${encodeURIComponent(manifest.id)}/${encodeURIComponent(resolvedRef)}`;
       return {
         ...pinned,
+        manifestData: manifest,
         id: manifest.id,
         name: manifest.name,
         description: manifest.description || '',
@@ -8029,6 +8033,8 @@
     },
   });
 
+  let pluginInstallDialogSequence = 0;
+
   async function confirmPluginInstall(entry, manifest, previousPermissions = null, isUpdate = false) {
     const warnings = PluginSecurity ? PluginSecurity.manifestWarnings(manifest) : [];
     const description = String(entry.description || manifest.description || '').trim();
@@ -8052,30 +8058,44 @@
         ? '只安装你信任来源的插件。'
         : '安装后会写入当前页面配置；插件代码将在 Web Worker 中按声明权限运行。',
     ];
-    const [readme, trustResult] = await Promise.all([
-      loadPluginReadme(entry, manifest),
-      loadPluginTrustResult(entry, manifest).catch((err) => pluginTrustError(err?.message || err)),
-    ]);
-    const trustHtml = pluginTrustCardHtml(trustResult);
-    const readmeHtml = readme && window.OhmydeskReadme
-      ? `<div class="plugin-readme-box">
-          <div class="plugin-readme-head">
-            <span>插件说明</span>
-            <em>README.md</em>
-          </div>
-          <div class="plugin-readme">${window.OhmydeskReadme.renderReadmeHtml(readme.text)}</div>
-        </div>`
-      : '';
-    const extraHtml = `${trustHtml}${readmeHtml}`;
-    return shellConfirm(lines.join('\n'), {
+    const confirmPromise = shellConfirm(lines.join('\n'), {
       title: `${isUpdate ? '更新' : '安装'}「${entry.name}」`,
       okText: isUpdate ? '更新' : '安装',
       cancelText: '取消',
       danger: manifest.risk === 'high' || delta.length > 0,
       leadHtml,
-      extraHtml,
-      wide: Boolean(readme),
+      extraHtml: '',
+      wide: false,
     });
+    const modal = $('#ghConfirm');
+    const extra = $('#ghConfirmExtra');
+    if (!modal || !extra) return confirmPromise;
+
+    const dialogId = String(++pluginInstallDialogSequence);
+    modal.dataset.pluginInstallDialogId = dialogId;
+    void Promise.all([
+      loadPluginReadme(entry, manifest),
+      loadPluginTrustResult(entry, manifest).catch((err) => pluginTrustError(err?.message || err)),
+    ]).then(([readme, trustResult]) => {
+      if (modal.hidden || modal.dataset.pluginInstallDialogId !== dialogId) return;
+      const trustHtml = pluginTrustCardHtml(trustResult);
+      const readmeHtml = readme && window.OhmydeskReadme
+        ? `<div class="plugin-readme-box">
+            <div class="plugin-readme-head">
+              <span>插件说明</span>
+              <em>README.md</em>
+            </div>
+            <div class="plugin-readme">${window.OhmydeskReadme.renderReadmeHtml(readme.text)}</div>
+          </div>`
+        : '';
+      const extraHtml = `${trustHtml}${readmeHtml}`;
+      extra.innerHTML = PluginSecurity && typeof PluginSecurity.sanitizeHtml === 'function'
+        ? PluginSecurity.sanitizeHtml(extraHtml)
+        : extraHtml;
+      extra.hidden = !extraHtml;
+      modal.classList.toggle('gh-confirm-wide', Boolean(extraHtml));
+    }).catch(() => {});
+    return confirmPromise;
   }
 
   function pluginMatchesSearch(entry, query) {
