@@ -7230,11 +7230,34 @@
     return Boolean(entry && typeof entry === 'object' && (entry.source === 'repo' || (!entry.source && entry.repo)));
   }
 
+  async function loadRepoManifest(entry, base) {
+    if (base.snapshotUrl) {
+      try {
+        const snapshot = await fetchPluginTrust(base.snapshotUrl, 7000);
+        const prefix = String(snapshot.path || '').replace(/^\/+|\/+$/g, '');
+        const manifestPath = prefix ? `${prefix}/plugin.manifest.json` : 'plugin.manifest.json';
+        const file = snapshot.files?.find((item) => item.path === manifestPath);
+        if (!file || typeof file.text !== 'string') throw new Error('Worker snapshot 缺少 plugin.manifest.json');
+        const raw = JSON.parse(file.text);
+        const manifest = PluginSecurity.normalizeManifest(raw, {
+          id: entry.id || '',
+          version: entry.version || '',
+        });
+        if (!snapshot.ref || manifest.id !== entry.id) throw new Error('Worker snapshot manifest 身份不匹配');
+        manifest.resolvedRef = String(snapshot.ref);
+        manifest.resolvedRefType = 'version';
+        manifest.manifestUrl = base.manifestUrl;
+        return manifest;
+      } catch (_) { /* GitHub CDN is the fallback source */ }
+    }
+    return loadPluginManifest(base.url, { manifestUrl: base.manifestUrl });
+  }
+
   async function hydrateRepoEntry(entry) {
     const base = registryEntryToStore(entry);
     if (!base) return null;
     try {
-      const manifest = await loadPluginManifest(base.url, { manifestUrl: base.manifestUrl });
+      const manifest = await loadRepoManifest(entry, base);
       const resolvedRef = String(manifest.resolvedRef || '').trim();
       const resolvedType = String(manifest.resolvedRefType || '').trim();
       // @latest 只有在仓库打了 tag 时才会解析成 version；HEAD/branch 说明还没发版。
