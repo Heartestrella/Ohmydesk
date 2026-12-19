@@ -962,7 +962,6 @@
       "path": "",
       "entry": "plugin.js",
       "manifest": "plugin.manifest.json",
-      "version": "0.2.0",
       "name": "外设电量",
       "description": "读取蓝牙 / HID 外设电量：插件自带 Python sidecar，支持 BLE GATT、2.4G 接收器与有线外设的厂商 HID 协议",
       "author": "Ohmydesk",
