@@ -174,6 +174,60 @@ rg -n "0\.8\.0" package.json static desktop docs
 
 不要用全局替换把历史版本号一起改掉；只改当前版本声明和构建入口。
 
+### 4.4 插件开发、首次上传与验收
+
+先确认插件属于哪条发布路径。内置插件随客户端发布，使用 `source: bundled` 和仓库内相对路径，不登记到 Trust Worker。第三方插件放在独立的公开 GitHub 仓库，商店只保存 `source: repo`、`repo` 等目录信息。不要把第三方插件代码复制到 `static/plugins/`。
+
+#### 开发与本地验证
+
+新建第三方插件时，从 [Plugin-Template](https://github.com/Heartestrella/Plugin-Template) 创建独立仓库。插件逻辑放在 `plugin.js`，权限与设置声明放在 `plugin.manifest.json`。`manifest.id` 必须全局唯一，`manifest.version` 必须与发布 tag 的版本一致。使用宿主 `ctx` API 访问网络、存储和 Native Host 能力。若声明 Python `sidecar`，将入口和依赖放在仓库内，并在安装提示中按高风险插件处理。
+
+在插件仓库根目录运行：
+
+```bash
+npm run check
+npm run security:scan
+npm test
+```
+
+确认入口、权限、设置、返回数据和 sidecar 路径符合 [PLUGIN-SPEC.md](PLUGIN-SPEC.md)。检查只报告的 sidecar 风险提示是否与插件功能相符。
+
+#### 首次登记与上传
+
+维护者先调用 Worker 的 `POST /v1/admin/plugins/register`，以 `plugin_id` 和 `owner/repo` 绑定插件身份。该接口读取并记录 GitHub repository ID 与 owner ID，防止同名仓库或 fork 抢占插件身份。管理员请求示例和 token claim 模式见 [PLUGIN-PUBLISHING.md](PLUGIN-PUBLISHING.md)。
+
+开发者在默认分支保留模板 workflow `.github/workflows/ohmydesk-plugin-trust.yml`，并设置仓库变量 `OHMYDESK_TRUST_URL` 与 `OHMYDESK_PLUGIN_ID`。模板使用 GitHub Actions OIDC，不需要共享的 Worker `ACTION_TOKEN`。Worker 会验证 GitHub JWT 签名、audience、仓库名与 numeric ID、tag ref 和 workflow 路径，再核对 tag 中 manifest 的插件 ID。
+
+提交代码后发布稳定 tag。tag 必须符合 `vX.Y.Z`，并与 `plugin.manifest.json` 的版本一致。模板工作流在 tag push 时请求审查和签名。审查通过后 Worker 保存签名文件快照并更新公开第三方目录。需要人工审查时，由维护者通过管理接口审批该 review，再检查目录与凭证状态。
+
+Worker 自动将第三方目录镜像到主仓库 `static/plugins/plugins.json`。部署环境需要配置 `CATALOG_GITHUB_TOKEN`，其 GitHub 凭据至少需要该文件的内容写权限。瞬时同步失败后，维护者可用 `POST /v1/admin/plugins/catalog-sync` 重试。内置目录项会从主仓库保留，Worker 目录只提供第三方项。
+
+#### 验签与安装验收
+
+每次首次发布或调整安装链后，按顺序确认：
+
+1. `GET /v1/plugins` 能返回插件 ID、repo 和 tag。
+2. `GET /v1/plugins/<id>/<tag>` 返回该版本的运行文件快照。
+3. `GET /v1/attestations?repo=<owner/repo>&ref=<tag>` 返回签名凭证，subject 中的 repo、plugin ID、版本和 tag 与仓库一致。
+4. GitHub `static/plugins/plugins.json` 有对应 `source: repo` 条目，且 `repo` 指向正确仓库。
+5. 客户端优先从 Worker 读取第三方目录，并合并随包 `static/plugins/plugins.json` 中的内置条目。Worker 不可用时再读取 GitHub raw、jsDelivr；在线目录都不可用时回退随包索引，最后使用浏览器上次缓存的索引。安装时优先从 Worker snapshot stage，快照不可用时从固定 tag 的 GitHub 仓库归档 stage。确认返回 `trust.verified: true`、文件哈希通过且缓存入口指向同源 `/plugin-cache/<id>/`。
+
+Worker 快照不可用时，Native Host 通过固定 tag 下载 GitHub 仓库归档。带凭证但验签或文件哈希失败时，Native Host 必须拒绝落盘。sidecar 插件还要确认缓存 marker 写入成功，并在启动前重新验签。
+
+涉及 Worker、manifest 或客户端 staging 时，至少运行 Worker 测试、插件检查、sidecar staging 测试、客户端语法检查和桌面 Release 构建：
+
+```powershell
+Push-Location C:\Ohmydesk-plugin-trust
+npm test
+Pop-Location
+node scripts/check-plugins.mjs
+node scripts/test-plugin-sidecar.mjs
+node --check static/js/app.js
+dotnet build desktop\Ohmydesk.Desktop\Ohmydesk.Desktop.csproj -c Release
+```
+
+不要把 GitHub token、Worker 管理 token、签名私钥或完整 OIDC JWT 打进日志、插件仓库或客户端包。
+
 ## 5. 静态检查与构建
 
 ### 5.1 静态检查
