@@ -90,6 +90,26 @@ if (args.ElementAtOrDefault(0) == "--stage")
     return 0;
 }
 
+if (args.ElementAtOrDefault(0) == "--stage-snapshot")
+{
+    // Stage real Worker snapshot JSON through the same verifier used by the desktop host:
+    //   SidecarHarness --stage-snapshot <staticRoot> <pluginId> <owner/repo> <tag> <snapshot.json> <attestation.json>
+    var stageRoot = args.ElementAtOrDefault(1) ?? Path.Combine(Environment.CurrentDirectory, "static");
+    var stageId = args.ElementAtOrDefault(2) ?? "";
+    var stageRepo = args.ElementAtOrDefault(3) ?? "";
+    var stageRef = args.ElementAtOrDefault(4) ?? "";
+    var snapshotPath = args.ElementAtOrDefault(5) ?? "";
+    var envelopePath = args.ElementAtOrDefault(6) ?? "";
+    var snapshot = JsonNode.Parse(File.ReadAllText(snapshotPath))
+        ?? throw new InvalidOperationException("Worker snapshot JSON is empty");
+    var rawEnvelope = JsonNode.Parse(File.ReadAllText(envelopePath));
+    var envelope = rawEnvelope?["envelope"] ?? rawEnvelope;
+    using var stageService = new PluginSidecarService(stageRoot, log);
+    var staged = await stageService.StageAsync(stageId, stageRepo, stageRef, "", "plugin.manifest.json", envelope, snapshot);
+    Console.WriteLine($"staged     = {staged.ToJsonString()}");
+    return staged["trust"]?["verified"]?.GetValue<bool>() == true ? 0 : 2;
+}
+
 var staticRoot = args.ElementAtOrDefault(0) ?? Path.Combine(Environment.CurrentDirectory, "static");
 var pluginId = args.ElementAtOrDefault(1) ?? "sidecar-slow";
 var method = args.ElementAtOrDefault(2) ?? "ping";
