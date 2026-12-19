@@ -953,6 +953,25 @@
         "hideDone": false,
         "max": 8
       }
+    },
+    {
+      "id": "peripheral-battery",
+      "source": "repo",
+      "repo": "ohmydesk/ohmydesk_battery",
+      "ref": "v0.2.1",
+      "path": "",
+      "entry": "plugin.js",
+      "manifest": "plugin.manifest.json",
+      "name": "外设电量",
+      "description": "读取蓝牙 / HID 外设电量：插件自带 Python sidecar，支持 BLE GATT、2.4G 接收器与有线外设的厂商 HID 协议",
+      "author": "Ohmydesk",
+      "icon": "◈",
+      "tags": [
+        "系统与硬件",
+        "外设"
+      ],
+      "official": false,
+      "engine": "js"
     }
   ]
 }
