@@ -16,6 +16,8 @@ namespace Ohmydesk.Desktop.Views;
 internal sealed class NativeDesktopShell : IDesktopOverlay
 {
     private const string ClassName = "OhmydeskDesktop.Surface";
+    private const int PauseFallbackMs = 2000;
+    private const int PauseLocationDebounceMs = 90;
 
     private const int WS_POPUP = unchecked((int)0x80000000);
     private const int WS_CHILD = 0x40000000;
@@ -35,7 +37,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private readonly NativeHostService _host;
     private readonly DesktopLayer _layer;
     private readonly DispatcherTimer _watchdog;
+    private readonly Dispatcher _dispatcher;
     private readonly List<System.Windows.Rect> _hitRegions = new();
+    private readonly List<IntPtr> _winEventHooks = new();
+    private DispatcherTimer? _pauseDebounce;
+    private Win32.WinEventDelegate? _winEventProc;
+    private PauseReason _pauseReason = PauseReason.None;
+    private bool _pauseEvalQueued;
 
     private IntPtr _hwnd;
     private IntPtr _parent;
@@ -50,7 +58,6 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private bool _closing;
     private bool _webViewReady;
     private bool _paused;
-    private bool _pauseTransition;
     private bool _manualHidden;
 
     public event EventHandler? Lost;
@@ -63,6 +70,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         _host = host;
         _layer = layer;
         CurrentLayer = layer;
+        _dispatcher = Dispatcher.CurrentDispatcher;
 
         _watchdog = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
         _watchdog.Tick += (_, _) => OnWatchdogTick();
@@ -70,6 +78,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
         _keyboardGuard = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
         _keyboardGuard.Tick += (_, _) => OnKeyboardGuardTick();
+
+        _pauseDebounce = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(PauseLocationDebounceMs) };
+        _pauseDebounce.Tick += (_, _) =>
+        {
+            _pauseDebounce?.Stop();
+            EvaluatePause();
+        };
     }
 
     public void Show()
@@ -83,7 +98,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
 
         _ = InitializeWebViewAsync();
-        _ = EvaluatePauseAsync();
+        EvaluatePause();
     }
 
     public void ToggleForcedVisibility()
@@ -98,7 +113,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         {
             _manualHidden = false;
             NativeMethods.ShowWindow(_hwnd, 5);
-            _ = EvaluatePauseAsync();
+            EvaluatePause();
         }
     }
 
@@ -108,6 +123,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         _watchdog.Stop();
         _pauseWatch?.Stop();
         _pauseWatch = null;
+        _pauseDebounce?.Stop();
+        _pauseDebounce = null;
+        UninstallPauseHooks();
         _keyboardGuard?.Stop();
         _keyboard?.Dispose();
         _keyboard = null;
@@ -277,71 +295,153 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
     private void StartPauseWatch()
     {
+        // 前台/最小化/位置变化由 WinEvent 钩子即时触发；定时器只作为低频兜底，
+        // 覆盖钩子漏报或设置项在运行中变更的情况。
         _pauseWatch ??= new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(700)
+            Interval = TimeSpan.FromMilliseconds(PauseFallbackMs)
         };
         _pauseWatch.Tick -= OnPauseWatchTick;
         _pauseWatch.Tick += OnPauseWatchTick;
         _pauseWatch.Start();
-        _ = EvaluatePauseAsync();
+        InstallPauseHooks();
+        EvaluatePause();
     }
 
-    private async void OnPauseWatchTick(object? sender, EventArgs e)
-        => await EvaluatePauseAsync();
+    private void OnPauseWatchTick(object? sender, EventArgs e)
+        => EvaluatePause();
 
-    private async Task EvaluatePauseAsync()
+    private void InstallPauseHooks()
+    {
+        if (_winEventHooks.Count > 0) return;
+        _winEventProc ??= OnWinEvent;
+
+        void Hook(uint eventMin, uint eventMax)
+        {
+            var hook = Win32.SetWinEventHook(
+                eventMin, eventMax, IntPtr.Zero, _winEventProc, 0, 0,
+                Win32.WINEVENT_OUTOFCONTEXT | Win32.WINEVENT_SKIPOWNPROCESS);
+            if (hook != IntPtr.Zero) _winEventHooks.Add(hook);
+        }
+
+        Hook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND);
+        Hook(Win32.EVENT_SYSTEM_MINIMIZESTART, Win32.EVENT_SYSTEM_MINIMIZEEND);
+        Hook(Win32.EVENT_SYSTEM_MOVESIZEEND, Win32.EVENT_SYSTEM_MOVESIZEEND);
+        Hook(Win32.EVENT_OBJECT_LOCATIONCHANGE, Win32.EVENT_OBJECT_LOCATIONCHANGE);
+        Hook(Win32.EVENT_OBJECT_CLOAKED, Win32.EVENT_OBJECT_UNCLOAKED);
+        if (_winEventHooks.Count == 0)
+            DesktopLog.Write("pause hooks unavailable, using fallback timer");
+    }
+
+    private void UninstallPauseHooks()
+    {
+        foreach (var hook in _winEventHooks)
+        {
+            try { Win32.UnhookWinEvent(hook); } catch { }
+        }
+        _winEventHooks.Clear();
+        _winEventProc = null;
+    }
+
+    private void OnWinEvent(
+        IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild,
+        uint dwEventThread, uint dwmsEventTime)
+    {
+        if (_closing || _manualHidden || _core is null || _controller is null) return;
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                OnWinEvent(hook, eventType, hwnd, idObject, idChild, dwEventThread, dwmsEventTime)));
+            return;
+        }
+
+        if (eventType == Win32.EVENT_SYSTEM_FOREGROUND)
+        {
+            RequestImmediatePauseEvaluation();
+            return;
+        }
+
+        if (eventType == Win32.EVENT_SYSTEM_MINIMIZESTART ||
+            eventType == Win32.EVENT_SYSTEM_MINIMIZEEND ||
+            eventType == Win32.EVENT_SYSTEM_MOVESIZEEND)
+        {
+            RequestImmediatePauseEvaluation();
+            return;
+        }
+
+        if (eventType == Win32.EVENT_OBJECT_LOCATIONCHANGE ||
+            eventType == Win32.EVENT_OBJECT_CLOAKED ||
+            eventType == Win32.EVENT_OBJECT_UNCLOAKED)
+        {
+            // 只关心顶层窗口自身的位置/尺寸/显隐变化；拖动窗口期间事件密集，合并后再判断。
+            if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+            if (Win32.GetParent(hwnd) != IntPtr.Zero) return;
+            if (_pauseDebounce is null)
+            {
+                RequestImmediatePauseEvaluation();
+                return;
+            }
+            _pauseDebounce.Stop();
+            _pauseDebounce.Start();
+        }
+    }
+
+    private void RequestImmediatePauseEvaluation()
+    {
+        if (_closing || _pauseEvalQueued) return;
+        _pauseEvalQueued = true;
+        _dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            _pauseEvalQueued = false;
+            EvaluatePause();
+        }));
+    }
+
+    private void EvaluatePause()
     {
         if (_closing || _manualHidden || _core is null || _controller is null) return;
 
         var reason = PauseDetector.Evaluate(_hwnd, _host.AutoPause);
         if (reason == PauseReason.None)
         {
-            if (_paused) await ResumeAsync();
+            if (_paused) Resume();
             return;
         }
 
-        if (!_paused) await PauseAsync(reason);
+        if (!_paused) Pause(reason);
     }
 
-    private async Task PauseAsync(PauseReason reason)
+    private void Pause(PauseReason reason)
     {
-        if (_paused || _pauseTransition || _closing || _controller is null || _core is null) return;
-        _pauseTransition = true;
+        if (_paused || _closing || _controller is null || _core is null) return;
         _paused = true;
+        _pauseReason = reason;
         try
         {
             DesktopLog.Write($"desktop pause -> {reason}");
 
-            // TrySuspendAsync 要求控制器不可见，否则会抛 ERROR_INVALID_STATE。
-            // IsVisible=false 本身就会让 WebView 透明并停止渲染；挂起再冻结脚本/动画。
-            _controller.IsVisible = false;
+            // 不隐藏 WebView2 控制器、不调用 TrySuspendAsync：两者都会销毁/挂起
+            // 渲染表面，Win+D 返回桌面时出现 WebView 消失再重现的空白闪烁和恢复延迟。
+            // 改为保持控制器可见，通过页面消息暂停动画、歌词刷新与组件/插件轮询。
+            SendPauseState(true, reason);
             var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
             if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 0);
-            var suspended = await _core.TrySuspendAsync();
-            DesktopLog.Write($"desktop pause applied -> {reason} suspended={suspended}");
+            DesktopLog.Write($"desktop pause applied -> {reason} pagePaused=True suspended=False");
         }
         catch (Exception ex)
         {
             DesktopLog.Write($"desktop pause failed -> {reason}: {ex.GetType().Name} {ex.Message}");
         }
-        finally
-        {
-            _pauseTransition = false;
-        }
     }
 
-    private Task ResumeAsync()
+    private void Resume()
     {
-        if (!_paused || _pauseTransition || _closing || _controller is null || _core is null)
-            return Task.CompletedTask;
-
-        _pauseTransition = true;
+        if (!_paused || _closing || _controller is null || _core is null) return;
         _paused = false;
+        _pauseReason = PauseReason.None;
         try
         {
-            _core.Resume();
-            _controller.IsVisible = true;
+            SendPauseState(false, PauseReason.None);
             var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
             if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 5);
             DesktopLog.Write("desktop resume");
@@ -350,12 +450,26 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         {
             DesktopLog.Write($"desktop resume failed: {ex.GetType().Name} {ex.Message}");
         }
-        finally
-        {
-            _pauseTransition = false;
-        }
+    }
 
-        return Task.CompletedTask;
+    private void SendPauseState(bool paused, PauseReason reason)
+    {
+        var core = _core;
+        if (core is null) return;
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "ohmydesk.pause",
+            paused,
+            reason = reason.ToString()
+        });
+        try
+        {
+            core.PostWebMessageAsJson(payload);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"pause message failed: {ex.GetType().Name} {ex.Message}");
+        }
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -367,6 +481,16 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             if (!root.TryGetProperty("type", out var typeElement)) return;
 
             var kind = typeElement.GetString();
+            if (kind == "ohmydesk.ready")
+            {
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_closing) return;
+                    SendPauseState(_paused, _paused ? _pauseReason : PauseReason.None);
+                });
+                return;
+            }
+
             if (kind == "ohmydesk.capture")
             {
                 var active = root.TryGetProperty("active", out var v) && v.ValueKind == JsonValueKind.True;

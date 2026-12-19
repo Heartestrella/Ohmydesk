@@ -167,6 +167,7 @@
     config: null,
     presets: [],
     timers: new Map(),
+    timerDue: new Map(),
     editing: false,
     cssLoaded: false,
     modal: null,
@@ -206,6 +207,61 @@
     alarmAudio: null,
     windowZ: 40,
   };
+
+  // =========================================================
+  // 宿主自动暂停：WebView2 控制器保持可见，页面收到消息后
+  // 只冻结高频动画、歌词刷新与组件/插件轮询，恢复时不重建渲染表面。
+  // =========================================================
+  let autoPaused = false;
+  let autoPauseReason = '';
+  let autoPauseReady = false;
+  const autoPauseListeners = new Set();
+  window.__ohmydeskAutoPaused = false;
+
+  function isAutoPaused() {
+    return autoPaused;
+  }
+
+  function subscribeAutoPause(fn) {
+    autoPauseListeners.add(fn);
+    return () => autoPauseListeners.delete(fn);
+  }
+
+  function setAutoPaused(paused, reason) {
+    const next = Boolean(paused);
+    const nextReason = String(reason || '');
+    if (autoPaused === next) {
+      autoPauseReason = nextReason;
+      return;
+    }
+    autoPaused = next;
+    autoPauseReason = nextReason;
+    window.__ohmydeskAutoPaused = next;
+    if (document.documentElement) {
+      document.documentElement.dataset.ohmydeskPaused = next ? '1' : '';
+    }
+    autoPauseListeners.forEach((fn) => {
+      try { fn(next, nextReason); } catch (_) { /* ignore */ }
+    });
+    try {
+      window.dispatchEvent(new CustomEvent('ohmydesk:autopause', {
+        detail: { paused: next, reason: nextReason },
+      }));
+    } catch (_) { /* ignore */ }
+    if (autoPauseReady) applyAutoPauseState();
+  }
+
+  const hostWebView = window.chrome && window.chrome.webview;
+  if (hostWebView && typeof hostWebView.addEventListener === 'function') {
+    hostWebView.addEventListener('message', (event) => {
+      const data = event && event.data;
+      if (!data || typeof data !== 'object' || data.type !== 'ohmydesk.pause') return;
+      setAutoPaused(Boolean(data.paused), data.reason || '');
+    });
+    try {
+      hostWebView.postMessage({ type: 'ohmydesk.ready' });
+    } catch (_) { /* ignore */ }
+  }
 
   // 组件窗口的 z-index 天花板。拖动会把 z 一直往上加并写进配置，历史配置里可能
   // 已经超过标题栏的 9999；一旦越过，Ctrl+K 搜索面板就会被卡片盖住且点不到。
@@ -1189,7 +1245,7 @@
 
   function measureFps(ms = 450) {
     return new Promise((resolve) => {
-      if (document.hidden || typeof requestAnimationFrame !== 'function') {
+      if (document.hidden || autoPaused || typeof requestAnimationFrame !== 'function') {
         resolve(null);
         return;
       }
@@ -2493,6 +2549,8 @@
       window.addEventListener('visibilitychange', onVisibility);
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+      autoPauseReady = true;
+      if (autoPaused) applyAutoPauseState();
       document.documentElement.dataset.ohmydeskBooted = '1';
       startNativeHostStatusPolling();
     } catch (err) {
@@ -2516,7 +2574,7 @@
     }
     revealIdle();
     resetIdleTimer();
-    (state.config?.widgets || []).forEach((w) => loadWidget(w));
+    if (!autoPaused) (state.config?.widgets || []).forEach((w) => loadWidget(w));
   }
 
   function onSchemeChange() {
@@ -4124,6 +4182,7 @@
   let clockTimer = null;
 
   function startClock() {
+    if (autoPaused) return;
     tick();
     clearInterval(clockTimer);
     clockTimer = setInterval(tick, 1000);
@@ -4211,6 +4270,56 @@
   function clearTimers() {
     for (const t of state.timers.values()) clearTimeout(t);
     state.timers.clear();
+    state.timerDue.clear();
+  }
+
+  function suspendAutoPauseTimers() {
+    if (clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+    // 保留 timerDue，恢复时只立即补刷已经到期的组件，未到期继续按原定时间等待。
+    for (const t of state.timers.values()) clearTimeout(t);
+    state.timers.clear();
+    for (const st of players.values()) {
+      if (st.progressRaf) {
+        cancelAnimationFrame(st.progressRaf);
+        st.progressRaf = 0;
+      }
+    }
+  }
+
+  function resumeAutoPauseTimers() {
+    startClock();
+    const widgets = state.config?.widgets || [];
+    const now = Date.now();
+    const due = [];
+    for (const w of widgets) {
+      if (isPluginDisabled(w)) continue;
+      const dueAt = state.timerDue.get(w.id);
+      if (dueAt == null) continue;
+      if (dueAt <= now) due.push(w);
+      else armWidgetTimer(w, dueAt - now);
+    }
+    if (due.length) {
+      // 先让桌面恢复可见与可交互，下一拍再补刷暂停期间到期的数据。
+      setTimeout(() => {
+        if (!autoPaused) due.forEach((w) => { if (!isPluginDisabled(w)) loadWidget(w); });
+      }, 0);
+    }
+    for (const st of players.values()) {
+      if (st.audio && !st.audio.paused) {
+        syncProgress(st);
+        startProgressLoop(st);
+      }
+    }
+    window.__ohmydeskReportHitRegions?.();
+  }
+
+  function applyAutoPauseState() {
+    if (!autoPauseReady) return;
+    if (autoPaused) suspendAutoPauseTimers();
+    else resumeAutoPauseTimers();
   }
 
   function presetOf(type) {
@@ -4393,8 +4502,28 @@
     schedule(w, Date.now() - startedAt);
   }
 
+  function armWidgetTimer(w, delay) {
+    clearTimeout(state.timers.get(w.id));
+    const timer = setTimeout(() => {
+      state.timers.delete(w.id);
+      if (autoPaused) return;
+      if (document.hidden) {
+        state.timerDue.set(w.id, Date.now() + 60000);
+        const hiddenTimer = setTimeout(() => {
+          state.timers.delete(w.id);
+          if (!autoPaused) loadWidget(w);
+        }, 60000);
+        state.timers.set(w.id, hiddenTimer);
+        return;
+      }
+      loadWidget(w);
+    }, Math.max(0, delay));
+    state.timers.set(w.id, timer);
+  }
+
   function schedule(w, elapsedMs = 0) {
     clearTimeout(state.timers.get(w.id));
+    state.timers.delete(w.id);
     const preset = presetOf(w.type);
     let sec = Number(w.options?.refresh) || preset?.defaultTtl || 300;
     const minSec = Number(preset?.minTtl) > 0 ? Number(preset.minTtl) : 5;
@@ -4404,14 +4533,9 @@
     // 从本次探测开始计时 短间隔组件的探测耗时不会把周期整体拖长
     const jitter = Math.min(1200, period * 0.1);
     const delay = Math.max(0, period - Math.max(0, Number(elapsedMs) || 0)) + Math.random() * jitter;
-    const timer = setTimeout(() => {
-      if (document.hidden) {
-        state.timers.set(w.id, setTimeout(() => loadWidget(w), 60000));
-        return;
-      }
-      loadWidget(w);
-    }, delay);
-    state.timers.set(w.id, timer);
+    state.timerDue.set(w.id, Date.now() + delay);
+    if (autoPaused) return;
+    armWidgetTimer(w, delay);
   }
 
   function renderByType(w, data) {
@@ -6389,10 +6513,10 @@
   }
 
   function startProgressLoop(st) {
-    if (!st || st.progressRaf) return;
+    if (!st || st.progressRaf || autoPaused) return;
     const tick = () => {
       st.progressRaf = 0;
-      if (!st.audio || st.audio.paused) return;
+      if (!st.audio || st.audio.paused || autoPaused) return;
       syncProgress(st);
       st.progressRaf = requestAnimationFrame(tick);
     };
@@ -6730,18 +6854,26 @@
       glideToTop(top);
     };
 
+    const stopGlideAndLoop = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (glideRaf) cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
+    };
     const tick = () => {
       raf = 0;
+      if (autoPaused) return;
       const panel = box.closest('[data-pd-lyrics]');
       if (disposed || !box.isConnected || (panel && panel.hidden)) return;
       scrollToActive(false);
       if (!st.audio.paused) raf = requestAnimationFrame(tick);
     };
     const start = () => {
-      if (disposed || raf) return;
+      if (disposed || raf || autoPaused) return;
       raf = requestAnimationFrame(tick);
     };
     const onTime = () => {
+      if (autoPaused) return;
       const now = performance.now();
       if (now - lastDriveAt < 80) return;
       lastDriveAt = now;
@@ -6780,11 +6912,21 @@
       resizeObserver = new ResizeObserver(() => scrollToActive(true));
       resizeObserver.observe(box);
     }
+    const unsubscribePause = subscribeAutoPause((paused) => {
+      if (disposed) return;
+      if (paused) {
+        stopGlideAndLoop();
+        return;
+      }
+      scrollToActive(true);
+      if (!st.audio.paused) start();
+    });
     scrollToActive(true);
     start();
     const cleanup = () => {
       if (disposed) return;
       disposed = true;
+      unsubscribePause();
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       if (glideRaf) cancelAnimationFrame(glideRaf);
@@ -7662,7 +7804,7 @@
     if (window.__OHMYDESK_NATIVE__?.standalone) return;
     if (state.pluginSyncTimer) return;
     state.pluginSyncTimer = window.setInterval(async () => {
-      if (document.visibilityState !== 'visible' || state.editing) return;
+      if (autoPaused || document.visibilityState !== 'visible' || state.editing) return;
       const serverState = await syncPluginsWithNativeHost({ apply: false });
       if (!serverState) return;
       const installed = await applyNativeHostPendingPlugins(serverState);

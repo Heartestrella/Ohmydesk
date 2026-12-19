@@ -122,3 +122,10 @@ html.desktop-overlay .grid > * {
 html.desktop-overlay .toast-wrap {
   pointer-events: none;
 }
+
+/* 宿主自动暂停期间冻结 CSS 动画（跑马灯、脉冲、歌词入场等），恢复后从原进度继续。 */
+html.desktop-overlay[data-ohmydesk-paused="1"] *,
+html.desktop-overlay[data-ohmydesk-paused="1"] *::before,
+html.desktop-overlay[data-ohmydesk-paused="1"] *::after {
+  animation-play-state: paused !important;
+}

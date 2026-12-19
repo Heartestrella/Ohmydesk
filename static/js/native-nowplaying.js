@@ -51,6 +51,10 @@
     },
     config: { independent: true, ambient: true, ambientSeconds: 10, bilingual: true },
     ambientTimer: 0,
+    paused: false,
+    pauseStartedAt: 0,
+    pollTimer: 0,
+    renderTimer: 0,
     busy: false,
     failures: 0,
     seekGuardUntil: 0,
@@ -461,7 +465,7 @@
 
   function karaokeTick() {
     state.karaokeRaf = 0;
-    if (!card || card.hidden) return;
+    if (state.paused || !card || card.hidden) return;
     // 播放中用每帧位置比一次行号，换行滚动不会拖到下一次 1s 轮询才发生
     if (state.lyrics.status === 'ready' && state.lyrics.lines.length &&
         lyricIndex(state.lyrics.lines, currentPosition()) !== state.lyricIndex) {
@@ -474,6 +478,7 @@
   }
 
   function ensureKaraokeLoop() {
+    if (state.paused) return;
     if (!state.karaokeRaf) {
       state.karaokeRaf = window.requestAnimationFrame(karaokeTick);
     }
@@ -600,6 +605,7 @@
   function ambientAvailable() {
     return state.config.ambient &&
       Boolean(state.media.title) &&
+      !state.paused &&
       !document.hidden;
   }
 
@@ -879,7 +885,8 @@
     }
 
     state.media = next;
-    state.statusAt = performance.now();
+    // 暂停期间收到的在途响应固定到暂停起点，恢复时按暂停时长平移时钟，歌词不会跳。
+    state.statusAt = state.paused ? state.pauseStartedAt : performance.now();
     state.failures = 0;
 
     var key = nextKey;
@@ -894,8 +901,8 @@
     maybeRetryLyrics();
   }
 
-  async function poll() {
-    if (state.busy) return;
+  async function poll(force) {
+    if (state.busy || (state.paused && !force)) return;
     state.busy = true;
     try {
       var res = await fetch('/media/status', { cache: 'no-store' });
@@ -957,10 +964,68 @@
     });
   }
 
+  function startPollingTimers() {
+    if (state.paused) return;
+    if (!state.pollTimer) state.pollTimer = window.setInterval(function () { poll(); }, 1000);
+    if (!state.renderTimer) {
+      state.renderTimer = window.setInterval(function () {
+        if (!state.paused && !card.hidden) {
+          renderLyrics();
+          renderProgress();
+          ensureKaraokeLoop();
+        }
+      }, 250);
+    }
+  }
+
+  function stopPollingTimers() {
+    if (state.pollTimer) { window.clearInterval(state.pollTimer); state.pollTimer = 0; }
+    if (state.renderTimer) { window.clearInterval(state.renderTimer); state.renderTimer = 0; }
+  }
+
+  function enterPause() {
+    if (state.paused) return;
+    state.paused = true;
+    state.pauseStartedAt = performance.now();
+    stopPollingTimers();
+    if (state.karaokeRaf) { window.cancelAnimationFrame(state.karaokeRaf); state.karaokeRaf = 0; }
+    // 正在换行滚动时先落到目标行，避免定时器被清掉后 pendingLines 卡住。
+    finishRoll();
+    clearAmbient();
+    body.classList.remove('lyrics-ambient');
+  }
+
+  function leavePause() {
+    if (!state.paused) return;
+    state.paused = false;
+    var delta = performance.now() - state.pauseStartedAt;
+    state.pauseStartedAt = 0;
+    if (state.statusAt) state.statusAt += delta;
+    if (state.seekGuardUntil) state.seekGuardUntil += delta;
+    startPollingTimers();
+    poll();
+    refreshAmbient();
+    render();
+    if (card && !card.hidden) ensureKaraokeLoop();
+  }
+
+  function bindPauseEvents() {
+    window.addEventListener('ohmydesk:autopause', function (event) {
+      var detail = event && event.detail || {};
+      if (detail.paused) enterPause();
+      else leavePause();
+    });
+    if (window.__ohmydeskAutoPaused) {
+      state.paused = true;
+      state.pauseStartedAt = performance.now();
+    }
+  }
+
   function init() {
     buildUi();
     applyLyricsConfig(readLyricsConfig());
     bindControls();
+    bindPauseEvents();
 
     ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (name) {
       window.addEventListener(name, noteActivity, { passive: true, capture: true });
@@ -979,15 +1044,13 @@
       if (event.key === CONFIG_KEY) applyLyricsConfig(readLyricsConfig());
     });
 
+    if (state.paused) {
+      // 启动时宿主已处于最大化暂停：只拉一次当前媒体状态，不启动轮询/rAF。
+      poll(true);
+      return;
+    }
     poll();
-    window.setInterval(poll, 1000);
-    window.setInterval(function () {
-      if (!card.hidden) {
-        renderLyrics();
-        renderProgress();
-        ensureKaraokeLoop();
-      }
-    }, 250);
+    startPollingTimers();
   }
 
   if (document.readyState === 'loading') {
