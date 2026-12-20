@@ -631,7 +631,7 @@
         { key: 'showDisk', label: '显示系统盘占用', type: 'switch', default: true },
         { key: 'showUptime', label: '显示运行时长', type: 'switch', default: true },
         { key: 'showFps', label: '显示渲染帧率', type: 'switch', default: true },
-        { key: 'refresh', label: '探测间隔（秒）', type: 'number', default: 2, hint: 'CPU 内存 磁盘与帧率的采样周期 最小 1 秒' },
+        { key: 'refresh', label: '探测间隔（秒）', type: 'number', default: 2, hint: 'CPU 内存 磁盘与帧率的采样周期 最小 1 秒；曲线窗口固定 60 个采样格' },
       ],
       defaultOptions: {
         refresh: 2,
@@ -4486,14 +4486,20 @@
     setDot(dot, 'loading');
     try {
       const data = await fetchWidgetData(w, force);
-      body.innerHTML = renderByType(w, data);
-      bindPlayers(body);
-      bindPluginActions(body);
-      bindShortcutIconReorder(body, w);
-      bindPluginUploads(body, w);
+      // 性能监控：结构没变时原地更新数据，曲线由逐帧控制器平滑滚动，不重建节点
+      if (!(w.type === 'runtime' && updateRuntimeWidget(body, w, data))) {
+        disposeRuntimeWidget(body);
+        body.innerHTML = renderByType(w, data);
+        bindPlayers(body);
+        bindPluginActions(body);
+        bindShortcutIconReorder(body, w);
+        bindPluginUploads(body, w);
+        if (w.type === 'runtime') mountRuntimeWidget(body, w, data);
+      }
       markCardOpenUrl(card, data, w);
       setDot(dot, 'ok');
     } catch (err) {
+      disposeRuntimeWidget(body);
       body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
       setDot(dot, 'err');
     }
@@ -4694,34 +4700,6 @@
       <path class="spark-area" d="${area}"/>
       <path class="spark-line" d="${line}"/>
     </svg>`;
-  }
-
-  // 多指标共用一个坐标系：百分比指标按 0–100，FPS 按自己的峰值量程。
-  function multilineChart(hist, series, height = 76) {
-    const w = 300;
-    const h = Math.max(48, Number(height) || 76);
-    const padX = 3;
-    const padY = 4;
-    const n = Math.max(1, hist.length);
-    const xAt = n === 1 ? (() => w / 2) : (i) => padX + i * (w - padX * 2) / (n - 1);
-    const yAt = (value, max) => {
-      const top = Math.max(1, Number(max) || 100);
-      const p = clamp(Number(value) || 0, 0, top) / top;
-      return h - padY - p * (h - padY * 2);
-    };
-    const grid = [0.25, 0.5, 0.75].map((p) => {
-      const y = (h - padY - p * (h - padY * 2)).toFixed(1);
-      return `<line class="spark-grid" x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}"/>`;
-    }).join('');
-    const lines = series.map((s) => {
-      const pts = hist.map((sample, i) => `${xAt(i).toFixed(1)},${yAt(sample[s.key], s.max).toFixed(1)}`);
-      if (!pts.length) return '';
-      const d = `M${pts[0]}${pts.slice(1).map((p) => `L${p}`).join('')}`;
-      const last = pts[pts.length - 1].split(',');
-      return `<path class="perf-mixed-line" style="--spark:${s.color}" d="${d}"></path>
-        <circle class="perf-mixed-dot" style="--spark:${s.color}" cx="${last[0]}" cy="${last[1]}" r="2.4"></circle>`;
-    }).join('');
-    return `<svg class="perf-mixed-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${grid}${lines}</svg>`;
   }
 
   function spanLabel(hist) {
@@ -5932,9 +5910,60 @@
       </div>`;
   }
 
+// =========================================================
+  // 性能监控 · 平滑曲线
+  // 参考 Argus（Ray-lea/Argus）的性能页图表：
+  //   · 时间轴窗口 + 滚动时钟：窗口右沿 = min(now - lag, 最新采样)，
+  //     显示延迟 lag = 2 个采样周期 + 250ms，新采样从右沿外侧滑入，不会一格一格跳
+  //   · 单调三次 Hermite（PCHIP 权重）插值，采样点之间是连续曲线，没有折角
+  //   · 每帧只平移已绘制的几何，新采样到来才重画路径
+  //   · FPS 量程与读数都做缓动，不瞬切
+  // =========================================================
   const runtimeHistories = new Map();
+  const runtimeScaleStates = new Map();
   const RUNTIME_HISTORY_LIMIT = 120;
-  const RUNTIME_SAMPLE_INTERVAL = 1;
+  const RUNTIME_WINDOW_SAMPLES = 60;   // 窗口内采样格数（Argus chartSamples）
+  const RUNTIME_LAG_INTERVALS = 2;     // 显示延迟：2 个采样周期（Argus chartLagIntervals）
+  const RUNTIME_LAG_SLACK_MS = 250;    // 额外缓冲（Argus chartLagSlackMs）
+  const RUNTIME_RESCALE_MS = 420;      // 量程与读数缓动时长（Argus rescale）
+  const RUNTIME_MIXED_W = 300;
+  const RUNTIME_MIXED_H = 70;
+  const RUNTIME_MIXED_PAD_Y = 5;
+  const RUNTIME_SPARK_W = 200;
+  const RUNTIME_SPARK_H = 24;
+  const RUNTIME_SPARK_PAD_Y = 2.5;
+
+  // 逻辑时钟：自动暂停 / 页面隐藏期间冻结，恢复后从原位置继续滚动，
+  // 不会因为暂停时长把整段曲线一下甩到左边。采样时间戳与窗口右沿都以它为准。
+  let runtimeClockOffset = 0;
+  let runtimeClockFrozenAt = 0;
+  let runtimeClockFrozen = false;
+  function runtimeClockNow() {
+    return runtimeClockFrozen ? runtimeClockFrozenAt : Date.now() - runtimeClockOffset;
+  }
+  function runtimeClockSetFrozen(frozen) {
+    const next = Boolean(frozen);
+    if (next === runtimeClockFrozen) return;
+    if (next) {
+      runtimeClockFrozenAt = Date.now() - runtimeClockOffset;
+      runtimeClockFrozen = true;
+    } else {
+      runtimeClockOffset = Date.now() - runtimeClockFrozenAt;
+      runtimeClockFrozen = false;
+    }
+  }
+  const runtimePauseHold = { auto: false, hidden: false };
+  function runtimeSyncPauseHold() {
+    runtimeClockSetFrozen(runtimePauseHold.auto || runtimePauseHold.hidden);
+  }
+  subscribeAutoPause((paused) => {
+    runtimePauseHold.auto = Boolean(paused);
+    runtimeSyncPauseHold();
+  });
+  document.addEventListener('visibilitychange', () => {
+    runtimePauseHold.hidden = Boolean(document.hidden);
+    runtimeSyncPauseHold();
+  });
 
   function runtimeNumber(value, max = 100) {
     if (value === null || value === undefined || value === '') return null;
@@ -5943,11 +5972,29 @@
     return clamp(n, 0, max);
   }
 
+  function runtimeIntervalMs(w) {
+    return runtimeRefreshSec(w?.options?.refresh) * 1000;
+  }
+
+  function runtimeSpanMs(w) {
+    return (RUNTIME_WINDOW_SAMPLES - 1) * runtimeIntervalMs(w);
+  }
+
+  function runtimeWindowLabel(w) {
+    const sec = Math.round((RUNTIME_WINDOW_SAMPLES * runtimeIntervalMs(w)) / 1000);
+    if (sec >= 120) {
+      const min = sec / 60;
+      return `-${Number.isInteger(min) ? min : min.toFixed(1)} 分钟`;
+    }
+    return `-${sec} 秒`;
+  }
+
   // 只在采样时记录，不依赖渲染次数；数值条模式也保留历史，
   // 用户切到曲线图时不会从空白开始。
   function recordRuntimeSample(w, d, has) {
     const key = String(w?.id || 'runtime');
-    const now = Math.floor(Date.now() / 1000);
+    const interval = runtimeIntervalMs(w);
+    const now = runtimeClockNow();
     const fps = runtimeNumber(d?.fps, 1000);
     const sample = {
       t: now,
@@ -5962,9 +6009,8 @@
       runtimeHistories.set(key, hist);
     }
     const last = hist[hist.length - 1];
-    // 桌面宿主会以约 0.45s 的频率推送 sysinfo；这里按秒取样，
-    // 既避免曲线在 2 分钟内被同一秒的重复采样撑满，也保证时间轴连续。
-    if (last && now - last.t < RUNTIME_SAMPLE_INTERVAL) {
+    // 同一时刻的重复探测（手动刷新等）覆盖最后一个采样，不产生重复点
+    if (last && now - last.t < Math.min(500, interval * 0.5)) {
       sample.t = last.t;
       hist[hist.length - 1] = sample;
     } else {
@@ -6025,10 +6071,130 @@
     return String(Math.round(Number(sec) * 10) / 10);
   }
 
-  function runtimeFootHtml(foot, refresh) {
-    if (!foot.length) return '';
-    const tail = foot.slice(1).join(' · ') || `每 ${fmtRefreshSec(refresh)}s 刷新`;
-    return `<div class="perf-curve-foot"><span>${esc(foot[0])}</span><span>${esc(tail)}</span></div>`;
+  function runtimeFootParts(d, w, has, fps) {
+    const foot = runtimeFoot(d, w, has, fps);
+    if (!foot.length) return null;
+    return {
+      main: foot[0],
+      side: foot.slice(1).join(' · ') || `每 ${fmtRefreshSec(runtimeRefreshSec(w?.options?.refresh))}s 刷新`,
+    };
+  }
+
+  function runtimeFootHtml(parts) {
+    if (!parts) return '';
+    return `<div class="perf-curve-foot" data-runtime-foot><span data-runtime-foot-main>${esc(parts.main)}</span><span data-runtime-foot-side>${esc(parts.side)}</span></div>`;
+  }
+
+  // 窗口右沿（毫秒时间戳）——Argus Clock::end 的等价实现。
+  // 稳态下 end = now - lag；数据断流时 end 停在最新采样上，不会滑进空白。
+  // 刚启动时先按「1 个采样周期 + 缓冲」的延迟起步：延迟不小于采样周期，
+  // 窗口就不会被最新采样截停而出现一格一格的跳动；之后再平滑过渡到完整延迟。
+  function runtimeWindowEndMs(w, hist, now) {
+    if (!hist || !hist.length) return 0;
+    const interval = runtimeIntervalMs(w);
+    const lag = RUNTIME_LAG_INTERVALS * interval + RUNTIME_LAG_SLACK_MS;
+    const base = Math.min(lag, interval + RUNTIME_LAG_SLACK_MS);
+    const latest = hist[hist.length - 1].t;
+    const first = hist[0].t;
+    const rampMs = Math.max(500, (lag - base) * 3);
+    const warm = base === lag ? 1 : clamp((now - first - interval) / rampMs, 0, 1);
+    const lagEff = base + (lag - base) * warm;
+    return Math.min(now - lagEff, latest);
+  }
+
+  function runtimeCoord(value) {
+    return String(Math.round(Number(value) * 100) / 100);
+  }
+
+  function runtimeCurveSlope(a, b) {
+    const span = Math.max(b.x - a.x, 1e-4);
+    return { span, value: (b.y - a.y) / span };
+  }
+
+  // Argus curve_tangents 的等价实现：PCHIP 加权调和平均，
+  // 相邻斜率异号（局部极值）时切线为 0，段内不会超调。
+  function runtimeCurveTangent(prev, next) {
+    if (prev.value * next.value <= 0) return 0;
+    const wNext = 2 * next.span + prev.span;
+    const wPrev = next.span + 2 * prev.span;
+    return (wNext + wPrev) / (wNext / next.value + wPrev / prev.value);
+  }
+
+  // 单调三次 Hermite 样条的 SVG 路径（等价于带切线权重的分段三次贝塞尔）
+  function runtimeCurvePath(pts) {
+    const n = pts.length;
+    if (n < 2) return '';
+    const slopes = new Array(n - 1);
+    for (let i = 0; i < n - 1; i++) slopes[i] = runtimeCurveSlope(pts[i], pts[i + 1]);
+    let d = `M${runtimeCoord(pts[0].x)},${runtimeCoord(pts[0].y)}`;
+    let prevRight = slopes[0].value;
+    for (let i = 0; i < n - 1; i++) {
+      const slope = slopes[i];
+      const left = prevRight;
+      const right = i + 1 < n - 1 ? runtimeCurveTangent(slope, slopes[i + 1]) : slope.value;
+      prevRight = right;
+      const third = (pts[i + 1].x - pts[i].x) / 3;
+      const low = Math.min(pts[i].y, pts[i + 1].y);
+      const high = Math.max(pts[i].y, pts[i + 1].y);
+      const c1x = pts[i].x + third;
+      const c1y = clamp(pts[i].y + left * third, low, high);
+      const c2x = pts[i + 1].x - third;
+      const c2y = clamp(pts[i + 1].y - right * third, low, high);
+      d += ` C${runtimeCoord(c1x)},${runtimeCoord(c1y)} ${runtimeCoord(c2x)},${runtimeCoord(c2y)} ${runtimeCoord(pts[i + 1].x)},${runtimeCoord(pts[i + 1].y)}`;
+    }
+    return d;
+  }
+
+  // 单条序列以 geomEnd 为右沿的几何（含左沿外一个采样，保证曲线从边界连续进画）。
+  // 点为 null 的采样处断线，不把缺失值画成 0。
+  function runtimeSeriesGeometry(hist, spec, geomEnd) {
+    const max = Math.max(1, Number(spec.max) || 100);
+    const w = spec.w;
+    const h = spec.h;
+    const padY = spec.padY;
+    const span = spec.spanMs;
+    // 几何需要覆盖左沿外一段：可见右沿比最新采样滞后 lag（Argus 的显示延迟），
+    // 左沿最多退到 geomEnd - span - lag，再多取一格让曲线从左边界连续进入。
+    const lookback = RUNTIME_LAG_INTERVALS * spec.intervalMs + RUNTIME_LAG_SLACK_MS;
+    const fromT = geomEnd - span - lookback - spec.intervalMs;
+    const xOf = (t) => ((t - (geomEnd - span)) / span) * w;
+    const yOf = (v) => padY + (1 - clamp(Number(v) || 0, 0, max) / max) * (h - padY * 2);
+    let line = '';
+    let fill = '';
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const d = runtimeCurvePath(run);
+        const first = run[0];
+        const last = run[run.length - 1];
+        line += `${d} `;
+        fill += `${d} L${runtimeCoord(last.x)},${runtimeCoord(h)} L${runtimeCoord(first.x)},${runtimeCoord(h)} Z `;
+      }
+      run = [];
+    };
+    for (let i = 0; i < hist.length; i++) {
+      const sample = hist[i];
+      if (sample.t < fromT || sample.t > geomEnd) continue;
+      const value = sample[spec.key];
+      if (value === null || value === undefined) {
+        flush();
+        continue;
+      }
+      run.push({ x: xOf(sample.t), y: yOf(value) });
+    }
+    flush();
+    return { line: line.trim(), fill: fill.trim() };
+  }
+
+  function runtimeFpsTarget(hist, end, span) {
+    const start = end - span;
+    let peak = 0;
+    for (let i = 0; i < hist.length; i++) {
+      const s = hist[i];
+      if (s.t < start || s.t > end) continue;
+      if (s.fps !== null && s.fps !== undefined && s.fps > peak) peak = s.fps;
+    }
+    return Math.max(60, Math.ceil(peak / 30) * 30);
   }
 
   function renderRuntimeCurves(d, w, hist, refresh) {
@@ -6040,21 +6206,40 @@
         : '<div class="empty">Native Host 未连接；请重新启动 Ohmydesk Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps')?.value || 0;
-    const foot = runtimeFoot(d, w, has, fps);
+    const foot = runtimeFootParts(d, w, has, fps);
+    const spanMs = runtimeSpanMs(w);
+    const intervalMs = runtimeIntervalMs(w);
+    const geomEnd = hist.length ? hist[hist.length - 1].t : 0;
+    const end = runtimeWindowEndMs(w, hist, runtimeClockNow());
+    const tx = geomEnd && spanMs ? ((geomEnd - end) / spanMs) * RUNTIME_SPARK_W : 0;
+    const y1 = runtimeCoord(RUNTIME_SPARK_PAD_Y + (1 - 0.33) * (RUNTIME_SPARK_H - RUNTIME_SPARK_PAD_Y * 2));
+    const y2 = runtimeCoord(RUNTIME_SPARK_PAD_Y + (1 - 0.66) * (RUNTIME_SPARK_H - RUNTIME_SPARK_PAD_Y * 2));
 
     return `
-      <div class="perf-curves">
-        <div class="perf-curve-head"><span>实时曲线</span><span>${hist.length} 点</span></div>
+      <div class="perf-curves" data-runtime-root data-runtime-mode="curves">
         <div class="sys-graph">
-          ${rows.map((row) => `
-            <div class="spark-cell" style="--spark:${row.color}">
+          ${rows.map((row) => {
+            const geo = runtimeSeriesGeometry(hist, {
+              key: row.key, max: row.max, w: RUNTIME_SPARK_W, h: RUNTIME_SPARK_H,
+              padY: RUNTIME_SPARK_PAD_Y, spanMs, intervalMs,
+            }, geomEnd);
+            return `
+            <div class="spark-cell" style="--spark:${row.color}" data-runtime-series="${row.key}">
               <span class="spark-name">${row.name}</span>
-              ${sparkline(hist, row.key, row.max, 28)}
-              <span class="spark-val">${esc(row.text)}</span>
-            </div>`).join('')}
+              <svg class="spark" viewBox="0 0 ${RUNTIME_SPARK_W} ${RUNTIME_SPARK_H}" preserveAspectRatio="none" aria-hidden="true">
+                <line class="spark-grid" x1="0" y1="${y1}" x2="${RUNTIME_SPARK_W}" y2="${y1}"/>
+                <line class="spark-grid" x1="0" y1="${y2}" x2="${RUNTIME_SPARK_W}" y2="${y2}"/>
+                <g data-runtime-plot transform="translate(${runtimeCoord(tx)},0)">
+                  <path class="spark-area" d="${geo.fill}"></path>
+                  <path class="spark-line" d="${geo.line}"></path>
+                </g>
+              </svg>
+              <span class="spark-val" data-runtime-val="${row.key}">${esc(row.text)}</span>
+            </div>`;
+          }).join('')}
         </div>
-        <div class="spark-axis"><span>${esc(spanLabel(hist))}</span><span>现在</span></div>
-        ${runtimeFootHtml(foot, refresh)}
+        <div class="spark-axis"><span>${esc(runtimeWindowLabel(w))}</span><span>现在</span></div>
+        ${runtimeFootHtml(foot)}
       </div>`;
   }
 
@@ -6067,24 +6252,43 @@
         : '<div class="empty">Native Host 未连接；请重新启动 Ohmydesk Desktop</div>';
     }
     const fps = rows.find((row) => row.key === 'fps');
-    const hasPercent = rows.some((row) => row.key !== 'fps');
-    const foot = runtimeFoot(d, w, has, fps?.value || 0);
+    const foot = runtimeFootParts(d, w, has, fps?.value || 0);
+    const spanMs = runtimeSpanMs(w);
+    const intervalMs = runtimeIntervalMs(w);
+    const geomEnd = hist.length ? hist[hist.length - 1].t : 0;
+    const end = runtimeWindowEndMs(w, hist, runtimeClockNow());
+    const tx = geomEnd && spanMs ? ((geomEnd - end) / spanMs) * RUNTIME_MIXED_W : 0;
+    const grid = [0.25, 0.5, 0.75].map((p) => {
+      const y = runtimeCoord(RUNTIME_MIXED_PAD_Y + (1 - p) * (RUNTIME_MIXED_H - RUNTIME_MIXED_PAD_Y * 2));
+      return `<line class="spark-grid" x1="0" y1="${y}" x2="${RUNTIME_MIXED_W}" y2="${y}"/>`;
+    }).join('');
+    const geo = {};
+    rows.forEach((row) => {
+      geo[row.key] = runtimeSeriesGeometry(hist, {
+        key: row.key, max: row.max, w: RUNTIME_MIXED_W, h: RUNTIME_MIXED_H,
+        padY: RUNTIME_MIXED_PAD_Y, spanMs, intervalMs,
+      }, geomEnd);
+    });
 
     return `
-      <div class="perf-curves perf-mixed">
-        <div class="perf-curve-head"><span>混合曲线</span><span>${hist.length} 点</span></div>
-        <div class="perf-mixed-scale">
-          <span>${hasPercent ? 'CPU/内存/磁盘 0–100%' : '仅帧率'}</span>
-          <span>${fps ? `FPS 0–${fps.max}` : '仅百分比'}</span>
+      <div class="perf-curves perf-mixed" data-runtime-root data-runtime-mode="mixed">
+        <div class="perf-mixed-chart">
+          <svg class="perf-mixed-svg" viewBox="0 0 ${RUNTIME_MIXED_W} ${RUNTIME_MIXED_H}" preserveAspectRatio="none" aria-hidden="true">
+            ${grid}
+            <g data-runtime-plot transform="translate(${runtimeCoord(tx)},0)">
+              ${rows.map((row) => `<path class="perf-mixed-fill" data-runtime-fill="${row.key}" style="--spark:${row.color}" d="${geo[row.key].fill}"></path>`).join('')}
+              ${rows.map((row) => `<path class="perf-mixed-line" data-runtime-line="${row.key}" style="--spark:${row.color}" d="${geo[row.key].line}"></path>`).join('')}
+            </g>
+          </svg>
         </div>
-        <div class="perf-mixed-chart">${multilineChart(hist, rows, 70)}</div>
+        <div class="perf-mixed-axis"><span>${esc(runtimeWindowLabel(w))}</span><span>现在</span></div>
         <div class="perf-mixed-legend">
           ${rows.map((row) => `
             <span class="perf-mixed-item" style="--spark:${row.color}" title="${esc(row.name)} ${esc(row.text)}">
-              <i class="perf-mixed-swatch"></i><span>${esc(row.name)}</span><b>${esc(row.text)}</b>
+              <i class="perf-mixed-swatch"></i><span>${esc(row.name)}</span><b data-runtime-val="${row.key}">${esc(row.text)}</b>
             </span>`).join('')}
         </div>
-        ${runtimeFootHtml(foot, refresh)}
+        ${runtimeFootHtml(foot)}
       </div>`;
   }
 
@@ -6109,33 +6313,33 @@
       const value = has ? pct(d.cpuPercent) : 0;
       items.push(`
         <div class="perf-item">
-          <div class="perf-head"><span class="perf-label">${icon('cpu')} CPU</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
-          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? '处理器总占用' : 'Native Host 未连接'}</div>
+          <div class="perf-head"><span class="perf-label">${icon('cpu')} CPU</span><b data-runtime-val="cpu">${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" data-runtime-bar="cpu" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta" data-runtime-meta="cpu">${has ? '处理器总占用' : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showMemory')) {
       const value = has ? pct(d.memPercent) : 0;
       items.push(`
         <div class="perf-item">
-          <div class="perf-head"><span class="perf-label">${icon('memory')} 内存</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
-          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'Native Host 未连接'}</div>
+          <div class="perf-head"><span class="perf-label">${icon('memory')} 内存</span><b data-runtime-val="mem">${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 85 ? ' is-hot' : value >= 65 ? ' is-warm' : ''}" data-runtime-bar="mem" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta" data-runtime-meta="mem">${has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showDisk')) {
       const value = has ? pct(d.diskPercent) : 0;
       items.push(`
         <div class="perf-item">
-          <div class="perf-head"><span class="perf-label">${icon('disk')} 系统盘</span><b>${has ? `${value.toFixed(1)}%` : '--'}</b></div>
-          <div class="perf-track"><i class="perf-bar${value >= 90 ? ' is-hot' : value >= 75 ? ' is-warm' : ''}" style="width:${has ? value : 0}%"></i></div>
-          <div class="perf-meta">${has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'Native Host 未连接'}</div>
+          <div class="perf-head"><span class="perf-label">${icon('disk')} 系统盘</span><b data-runtime-val="disk">${has ? `${value.toFixed(1)}%` : '--'}</b></div>
+          <div class="perf-track"><i class="perf-bar${value >= 90 ? ' is-hot' : value >= 75 ? ' is-warm' : ''}" data-runtime-bar="disk" style="width:${has ? value : 0}%"></i></div>
+          <div class="perf-meta" data-runtime-meta="disk">${has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'Native Host 未连接'}</div>
         </div>`);
     }
     if (show('showUptime')) {
       items.push(`
         <div class="perf-item perf-plain">
-          <div class="perf-head"><span class="perf-label">${icon('clock')} 运行时长</span><b>${has ? esc(fmtUptime(d.uptimeSeconds)) : '--'}</b></div>
+          <div class="perf-head"><span class="perf-label">${icon('clock')} 运行时长</span><b data-runtime-val="uptime">${has ? esc(fmtUptime(d.uptimeSeconds)) : '--'}</b></div>
           <div class="perf-meta">${has ? 'Windows 启动至今' : 'Native Host 未连接'}</div>
         </div>`);
     }
@@ -6143,15 +6347,335 @@
       const fps = Number(d?.fps);
       items.push(`
         <div class="perf-item perf-plain">
-          <div class="perf-head"><span class="perf-label">${icon('activity')} 渲染帧率</span><b>${Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} FPS` : '--'}</b></div>
+          <div class="perf-head"><span class="perf-label">${icon('activity')} 渲染帧率</span><b data-runtime-val="fps">${Number.isFinite(fps) && fps > 0 ? `${Math.round(fps)} FPS` : '--'}</b></div>
           <div class="perf-meta">${d?.fpsFromHost ? '桌面宿主渲染' : '页面帧率采样'}</div>
         </div>`);
     }
 
     if (!items.length) return '<div class="empty">在组件设置里开启至少一项性能指标</div>';
     return `
-      <div class="perf-grid">${items.join('')}</div>
-      <div class="data-foot"><span>${esc(d?.note || '')}</span><span>每 ${fmtRefreshSec(refresh)}s 刷新</span></div>`;
+      <div class="perf-grid" data-runtime-root data-runtime-mode="bars">${items.join('')}</div>
+      <div class="data-foot" data-runtime-foot><span data-runtime-foot-main>${esc(d?.note || '')}</span><span data-runtime-foot-side>每 ${fmtRefreshSec(refresh)}s 刷新</span></div>`;
+  }
+
+  // ---------------- 平滑曲线的逐帧控制器 ----------------
+
+  function runtimeViewSignature(w, d) {
+    const o = w?.options || {};
+    const has = Boolean(d && d.supported);
+    const refresh = runtimeRefreshSec(o.refresh);
+    const mode = o.display === 'curves' ? 'curves' : (o.display === 'mixed' ? 'mixed' : 'bars');
+    if (mode === 'bars') {
+      return ['bars', refresh, has ? 1 : 0,
+        o.showCpu !== false ? 1 : 0, o.showMemory !== false ? 1 : 0, o.showDisk !== false ? 1 : 0,
+        o.showUptime !== false ? 1 : 0, o.showFps !== false ? 1 : 0].join('|');
+    }
+    const hist = runtimeHistories.get(String(w?.id || 'runtime')) || [];
+    const keys = runtimeSeries(d, w, hist).map((row) => row.key).join(',');
+    return [mode, refresh, has ? 1 : 0, keys].join('|');
+  }
+
+  function runtimeSetText(el, text) {
+    const next = String(text);
+    if (el.__runtimeText === next) return;
+    el.__runtimeText = next;
+    el.textContent = next;
+  }
+
+  function runtimeSetTween(ctrl, key, target, now, snap = false) {
+    const t = target === null || target === undefined || !Number.isFinite(Number(target)) ? null : Number(target);
+    let tw = ctrl.tweens.get(key);
+    if (!tw) {
+      tw = { shown: t, from: t, to: t, t0: now, dur: 0 };
+      ctrl.tweens.set(key, tw);
+      return;
+    }
+    if (tw.to === t) return;
+    if (snap || tw.shown === null || tw.shown === undefined || t === null) {
+      tw.shown = t;
+      tw.from = t;
+      tw.to = t;
+      tw.t0 = now;
+      tw.dur = 0;
+      return;
+    }
+    tw.from = tw.shown;
+    tw.to = t;
+    tw.t0 = now;
+    tw.dur = RUNTIME_RESCALE_MS;
+  }
+
+  function runtimeTweenValue(ctrl, key, now) {
+    const tw = ctrl.tweens.get(key);
+    if (!tw) return null;
+    if (tw.to === null || tw.to === undefined) return null;
+    if (tw.dur <= 0) {
+      tw.shown = tw.to;
+      return tw.shown;
+    }
+    const p = clamp((now - tw.t0) / tw.dur, 0, 1);
+    tw.shown = p >= 1 ? tw.to : tw.from + (tw.to - tw.from) * (1 - Math.pow(1 - p, 3));
+    return tw.shown;
+  }
+
+  function runtimePaintNumbers(ctrl, now) {
+    if (ctrl.mode === 'bars') {
+      for (const key of ['cpu', 'mem', 'disk', 'fps']) {
+        const v = runtimeTweenValue(ctrl, key, now);
+        const el = ctrl.valEls[key];
+        if (el) runtimeSetText(el, v === null ? '--' : (key === 'fps' ? `${Math.round(v)} FPS` : `${v.toFixed(1)}%`));
+        const bar = ctrl.barViews[key];
+        if (!bar) continue;
+        bar.style.width = v === null ? '0%' : `${clamp(v, 0, 100)}%`;
+        const hot = key === 'disk' ? 90 : 85;
+        const warm = key === 'disk' ? 75 : 65;
+        bar.classList.toggle('is-hot', v !== null && v >= hot);
+        bar.classList.toggle('is-warm', v !== null && v >= warm && v < hot);
+      }
+      return;
+    }
+    for (const s of ctrl.series) {
+      const el = ctrl.valEls[s.key];
+      if (!el) continue;
+      const v = runtimeTweenValue(ctrl, s.key, now);
+      runtimeSetText(el, v === null ? '--' : (s.key === 'fps' ? `${Math.round(v)} FPS` : `${v.toFixed(1)}%`));
+    }
+  }
+
+  function runtimeApplyFoot(ctrl) {
+    const foot = ctrl.body.querySelector('[data-runtime-foot]');
+    if (!foot) return;
+    const d = ctrl.data;
+    const has = Boolean(d && d.supported);
+    const mainEl = foot.querySelector('[data-runtime-foot-main]');
+    const sideEl = foot.querySelector('[data-runtime-foot-side]');
+    const refresh = runtimeRefreshSec(ctrl.w?.options?.refresh);
+    if (ctrl.mode === 'bars') {
+      if (mainEl) runtimeSetText(mainEl, d?.note || '');
+      if (sideEl) runtimeSetText(sideEl, `每 ${fmtRefreshSec(refresh)}s 刷新`);
+      return;
+    }
+    const fps = runtimeNumber(d?.fps, 1000) || 0;
+    const parts = runtimeFootParts(d, ctrl.w, has, fps);
+    if (!parts) {
+      foot.hidden = true;
+      return;
+    }
+    foot.hidden = false;
+    if (mainEl) runtimeSetText(mainEl, parts.main);
+    if (sideEl) runtimeSetText(sideEl, parts.side);
+  }
+
+  function runtimeApplyData(ctrl, d, snap = false) {
+    ctrl.data = d;
+    const w = ctrl.w;
+    const has = Boolean(d && d.supported);
+    const now = performance.now();
+    if (ctrl.mode === 'bars') {
+      runtimeSetTween(ctrl, 'cpu', has ? clamp(Number(d.cpuPercent) || 0, 0, 100) : null, now, snap);
+      runtimeSetTween(ctrl, 'mem', has ? clamp(Number(d.memPercent) || 0, 0, 100) : null, now, snap);
+      runtimeSetTween(ctrl, 'disk', has ? clamp(Number(d.diskPercent) || 0, 0, 100) : null, now, snap);
+      const fps = Number(d?.fps);
+      runtimeSetTween(ctrl, 'fps', Number.isFinite(fps) && fps > 0 ? fps : null, now, snap);
+      if (ctrl.valEls.uptime) runtimeSetText(ctrl.valEls.uptime, has ? fmtUptime(d.uptimeSeconds) : '--');
+      if (ctrl.metaEls.cpu) runtimeSetText(ctrl.metaEls.cpu, has ? '处理器总占用' : 'Native Host 未连接');
+      if (ctrl.metaEls.mem) runtimeSetText(ctrl.metaEls.mem, has ? `${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}` : 'Native Host 未连接');
+      if (ctrl.metaEls.disk) runtimeSetText(ctrl.metaEls.disk, has ? `${fmtBytes(d.diskFree)} 可用 / ${fmtBytes(d.diskTotal)}` : 'Native Host 未连接');
+    } else {
+      const rows = runtimeSeries(d, w, ctrl.hist);
+      for (const row of rows) runtimeSetTween(ctrl, row.key, Number(row.value) || 0, now, snap);
+    }
+    runtimeApplyFoot(ctrl);
+    if (snap) runtimePaintNumbers(ctrl, now);
+  }
+
+  function runtimeRebuildGeometry(ctrl) {
+    const hist = ctrl.hist;
+    const geomEnd = ctrl.geomEnd;
+    for (const s of ctrl.series) {
+      const max = s.isFps ? Math.max(30, ctrl.fpsShown || 60) : 100;
+      const geo = runtimeSeriesGeometry(hist, {
+        key: s.key, max, w: s.w, h: s.h, padY: s.padY,
+        spanMs: ctrl.spanMs, intervalMs: ctrl.intervalMs,
+      }, geomEnd);
+      if (s.lineEl) s.lineEl.setAttribute('d', geo.line);
+      if (s.fillEl) s.fillEl.setAttribute('d', geo.fill);
+    }
+    ctrl.geomDirty = false;
+  }
+
+  function runtimePaint(ctrl, now) {
+    const hist = ctrl.hist;
+    if (!hist.length) return;
+    if (ctrl.mode === 'bars') {
+      runtimePaintNumbers(ctrl, now);
+      return;
+    }
+    const end = runtimeWindowEndMs(ctrl.w, hist, runtimeClockNow());
+    const latest = hist[hist.length - 1].t;
+    // 新采样到来才把几何重新锚定到最新采样；两次采样之间只平移已绘制的曲线。
+    if (latest !== ctrl.geomEnd) {
+      ctrl.geomEnd = latest;
+      ctrl.geomDirty = true;
+    }
+    if (ctrl.hasFps) {
+      const target = runtimeFpsTarget(hist, end, ctrl.spanMs);
+      let st = runtimeScaleStates.get(ctrl.key);
+      if (!st) {
+        st = { shown: ctrl.fpsShown || target, from: ctrl.fpsShown || target, to: ctrl.fpsShown || target, t0: now };
+        runtimeScaleStates.set(ctrl.key, st);
+      }
+      if (st.to !== target) {
+        st.from = st.shown;
+        st.to = target;
+        st.t0 = now;
+      }
+      const p = clamp((now - st.t0) / RUNTIME_RESCALE_MS, 0, 1);
+      const next = p >= 1 ? st.to : st.from * Math.pow(st.to / st.from, 1 - Math.pow(1 - p, 3));
+      st.shown = next;
+      if (Math.abs(next - ctrl.fpsShown) > 1e-3) {
+        ctrl.fpsShown = next;
+        ctrl.geomDirty = true;
+      }
+    }
+    if (ctrl.geomDirty) runtimeRebuildGeometry(ctrl);
+    const txFor = (w) => runtimeCoord(((ctrl.geomEnd - end) / ctrl.spanMs) * w);
+    for (const s of ctrl.series) {
+      if (s.plotEl) s.plotEl.setAttribute('transform', `translate(${txFor(s.w)},0)`);
+    }
+    runtimePaintNumbers(ctrl, now);
+  }
+
+  function createRuntimeController(body, root, w, data) {
+    const key = String(w?.id || 'runtime');
+    const hist = runtimeHistories.get(key) || [];
+    const mode = root.dataset.runtimeMode || 'bars';
+    const ctrl = {
+      key, body, root, w, data, hist, mode,
+      intervalMs: runtimeIntervalMs(w),
+      spanMs: runtimeSpanMs(w),
+      sig: runtimeViewSignature(w, data),
+      series: [], valEls: {}, barViews: {}, metaEls: {}, tweens: new Map(),
+      raf: 0, disposed: false, geomEnd: 0, geomDirty: true,
+      fpsShown: 60, hasFps: false,
+      autoPauseOff: null, visibilityHandler: null,
+    };
+
+    root.querySelectorAll('[data-runtime-val]').forEach((el) => {
+      if (el.dataset.runtimeVal) ctrl.valEls[el.dataset.runtimeVal] = el;
+    });
+    if (mode === 'bars') {
+      root.querySelectorAll('[data-runtime-bar]').forEach((el) => {
+        if (el.dataset.runtimeBar) ctrl.barViews[el.dataset.runtimeBar] = el;
+      });
+      root.querySelectorAll('[data-runtime-meta]').forEach((el) => {
+        if (el.dataset.runtimeMeta) ctrl.metaEls[el.dataset.runtimeMeta] = el;
+      });
+    } else {
+      const rows = runtimeSeries(data, w, hist);
+      const mixed = mode === 'mixed';
+      const plot = mixed ? root.querySelector('[data-runtime-plot]') : null;
+      ctrl.series = rows.map((row) => {
+        const cell = mixed ? null : root.querySelector(`[data-runtime-series="${row.key}"]`);
+        return {
+          key: row.key,
+          isFps: row.key === 'fps',
+          w: mixed ? RUNTIME_MIXED_W : RUNTIME_SPARK_W,
+          h: mixed ? RUNTIME_MIXED_H : RUNTIME_SPARK_H,
+          padY: mixed ? RUNTIME_MIXED_PAD_Y : RUNTIME_SPARK_PAD_Y,
+          plotEl: mixed ? plot : (cell ? cell.querySelector('[data-runtime-plot]') : null),
+          lineEl: mixed ? root.querySelector(`[data-runtime-line="${row.key}"]`) : (cell ? cell.querySelector('.spark-line') : null),
+          fillEl: mixed ? root.querySelector(`[data-runtime-fill="${row.key}"]`) : (cell ? cell.querySelector('.spark-area') : null),
+        };
+      });
+      const fpsRow = rows.find((row) => row.key === 'fps');
+      ctrl.hasFps = Boolean(fpsRow);
+      if (ctrl.hasFps) {
+        let st = runtimeScaleStates.get(key);
+        if (!st) {
+          st = { shown: fpsRow.max, from: fpsRow.max, to: fpsRow.max, t0: performance.now() };
+          runtimeScaleStates.set(key, st);
+        }
+        ctrl.fpsShown = st.shown;
+      }
+      ctrl.geomEnd = hist.length ? hist[hist.length - 1].t : 0;
+    }
+
+    const scheduleFrame = () => {
+      if (ctrl.disposed || ctrl.raf) return;
+      ctrl.raf = requestAnimationFrame(tick);
+    };
+
+    const tick = () => {
+      ctrl.raf = 0;
+      if (ctrl.disposed) return;
+      if (!body.isConnected || !root.isConnected || !body.contains(root)) {
+        ctrl.dispose();
+        return;
+      }
+      if (autoPaused) return;
+      runtimePaint(ctrl, performance.now());
+      scheduleFrame();
+    };
+
+    ctrl.dispose = () => {
+      if (ctrl.disposed) return;
+      ctrl.disposed = true;
+      if (ctrl.raf) {
+        cancelAnimationFrame(ctrl.raf);
+        ctrl.raf = 0;
+      }
+      if (ctrl.autoPauseOff) {
+        ctrl.autoPauseOff();
+        ctrl.autoPauseOff = null;
+      }
+      if (ctrl.visibilityHandler) {
+        document.removeEventListener('visibilitychange', ctrl.visibilityHandler);
+        ctrl.visibilityHandler = null;
+      }
+      if (body.__runtimeCtrl === ctrl) body.__runtimeCtrl = null;
+    };
+
+    ctrl.start = () => {
+      runtimeApplyData(ctrl, data, true);
+      ctrl.autoPauseOff = subscribeAutoPause((paused) => {
+        if (ctrl.disposed || paused) return;
+        ctrl.geomDirty = true;
+        scheduleFrame();
+      });
+      ctrl.visibilityHandler = () => { if (!document.hidden && !autoPaused) scheduleFrame(); };
+      document.addEventListener('visibilitychange', ctrl.visibilityHandler);
+      scheduleFrame();
+    };
+
+    return ctrl;
+  }
+
+  function disposeRuntimeWidget(body) {
+    const ctrl = body && body.__runtimeCtrl;
+    if (!ctrl) return;
+    body.__runtimeCtrl = null;
+    ctrl.dispose();
+  }
+
+  function updateRuntimeWidget(body, w, data) {
+    const ctrl = body && body.__runtimeCtrl;
+    if (!ctrl || ctrl.disposed) return false;
+    if (!body.contains(ctrl.root)) return false;
+    const has = Boolean(data && data.supported);
+    recordRuntimeSample(w, data, has);
+    if (runtimeViewSignature(w, data) !== ctrl.sig) return false;
+    runtimeApplyData(ctrl, data);
+    return true;
+  }
+
+  function mountRuntimeWidget(body, w, data) {
+    disposeRuntimeWidget(body);
+    const root = body.querySelector('[data-runtime-root]');
+    if (!root) return;
+    const ctrl = createRuntimeController(body, root, w, data);
+    body.__runtimeCtrl = ctrl;
+    ctrl.start();
   }
 
   // =========================================================
