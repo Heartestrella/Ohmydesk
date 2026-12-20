@@ -10498,6 +10498,31 @@
       </label>`;
   }
 
+  function orderShortcutPickerTiles(picker) {
+    const list = picker?.querySelector('[data-shortcut-list]');
+    if (!list) return;
+    const tiles = $$('.shortcut-picker-tile', list);
+    if (!tiles.length) return;
+    const baseOrder = picker._shortcutOrder || new Map();
+    const selected = [];
+    const rest = [];
+    tiles.forEach((tile, index) => {
+      if (tile.querySelector('[data-shortcut-check]')?.checked) {
+        selected.push(tile);
+      } else {
+        const ranked = baseOrder.get(tile.dataset.id);
+        rest.push({ tile, rank: Number.isFinite(ranked) ? ranked : index });
+      }
+    });
+    selected.sort((a, b) => (Number(a.dataset.pickOrder) || 0) - (Number(b.dataset.pickOrder) || 0));
+    rest.sort((a, b) => a.rank - b.rank);
+    const ordered = selected.concat(rest.map((entry) => entry.tile));
+    if (tiles.every((tile, index) => tile === ordered[index])) return;
+    const fragment = document.createDocumentFragment();
+    ordered.forEach((tile) => fragment.appendChild(tile));
+    list.appendChild(fragment);
+  }
+
   function updateShortcutPickerCount(picker) {
     if (!picker) return;
     const tiles = $$('.shortcut-picker-tile', picker);
@@ -10514,9 +10539,7 @@
         if (badge) badge.textContent = String(index + 1);
         tile.classList.add('is-selected');
       });
-    const list = picker.querySelector('[data-shortcut-list]');
-    checked.slice().sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder))
-      .forEach((tile) => list?.appendChild(tile));
+    orderShortcutPickerTiles(picker);
     tiles.forEach((tile) => {
       if (tile.querySelector('[data-shortcut-check]')?.checked) return;
       tile.dataset.pickOrder = '';
@@ -10602,6 +10625,7 @@
     const byId = new Map(items.map((item) => [String(item.id), item]));
     picker._shortcutItems = items;
     picker._shortcutById = byId;
+    picker._shortcutOrder = new Map(items.map((item, index) => [String(item.id), index]));
     if (!items.length) {
       list.innerHTML = '<p class="css-hint">没有找到桌面项目；请确认 nativeHost 正在 Windows 桌面运行。</p>';
       picker.dataset.loaded = '1';
@@ -10622,7 +10646,7 @@
       const key = String(id);
       if (byId.has(key) && !checkedOrder.has(key)) checkedOrder.set(key, checkedOrder.size + 1);
     });
-    // 保持桌面原顺序，点击时图标不跳动；显示顺序由选中角标记录。
+    // 已选中的项目排到最前面（按显示顺序），其余保持桌面原顺序；显示顺序由选中角标记录。
     list.innerHTML = items
       .map((item) => {
         const key = String(item.id);

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "Ohmydesk",
   "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
   "tags": [

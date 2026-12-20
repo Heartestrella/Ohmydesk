@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -39,6 +40,14 @@ public sealed class NativeHostService : IDisposable
         WriteIndented = false
     };
 
+    private sealed class LaunchJob
+    {
+        public volatile string Status = "pending";
+        public volatile string Error = "";
+        public DateTime StartedAt { get; } = DateTime.UtcNow;
+    }
+
+    private readonly ConcurrentDictionary<string, LaunchJob> _launchJobs = new();
     private readonly ShortcutService _shortcuts = new();
     private readonly MediaStatusService _media = new();
     private ConvertService _convert = new();
@@ -354,15 +363,44 @@ public sealed class NativeHostService : IDisposable
             if (item is null)
                 return Results.Json(new { error = "shortcut not found" }, Json, statusCode: 404);
 
-            try
+            // ShellExecuteW 对需要提权（UAC）、DDE 或冷启动较慢的应用可能阻塞数秒。
+            // host object 的 Request 是同步调用，等待它返回会占住宿主 UI 线程让整个页面
+            // 冻结（启动期间悬浮无反馈、后续双击被排队）。这里立即返回请求编号，
+            // 由后台线程完成 ShellExecute，前端通过 GET /launch?launchId= 查询结果。
+            var launchId = Guid.NewGuid().ToString("N");
+            var job = new LaunchJob();
+            _launchJobs[launchId] = job;
+            var cutoff = DateTime.UtcNow.AddMinutes(-5);
+            foreach (var entry in _launchJobs)
             {
-                ShellLauncher.Launch(item);
-                return Results.Json(new { ok = true, id }, Json);
+                if (entry.Key != launchId && entry.Value.StartedAt < cutoff)
+                    _launchJobs.TryRemove(entry.Key, out _);
             }
-            catch (Exception ex)
+            _ = Task.Run(() =>
             {
-                return Results.Json(new { error = ex.Message }, Json, statusCode: 500);
-            }
+                try
+                {
+                    ShellLauncher.Launch(item);
+                    job.Status = "ok";
+                }
+                catch (Exception ex)
+                {
+                    job.Error = ex.Message;
+                    job.Status = "error";
+                    DesktopLog.Write($"/launch {item.Name} 失败: {ex.Message}");
+                }
+            });
+            return Results.Json(new { ok = true, id, launchId }, Json);
+        });
+
+        app.MapGet("/launch", (HttpContext context) =>
+        {
+            var launchId = (context.Request.Query["launchId"].ToString() ?? "").Trim();
+            if (launchId.Length == 0)
+                return Results.Json(new { error = "launchId required" }, Json, statusCode: 400);
+            if (!_launchJobs.TryGetValue(launchId, out var job))
+                return Results.Json(new { error = "launch not found" }, Json, statusCode: 404);
+            return Results.Json(new { ok = true, status = job.Status, error = job.Error }, Json);
         });
 
         // WebView2 没有“关闭 nativeHost 小窗”这个概念，这里保留兼容空实现。

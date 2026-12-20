@@ -4,7 +4,7 @@ export const manifest = {
   "schema": 1,
   "id": "shortcuts",
   "name": "桌面应用",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "Ohmydesk",
   "description": "读取 Windows 桌面快捷方式、文件夹和文件，支持搜索与类型筛选；双击图标启动或打开",
   "tags": [
@@ -66,8 +66,30 @@ export default {
         launchError = '缺少快捷方式 ID';
       } else {
         try {
-          await ctx.nativeHost.post('launch', { body: { id: target } });
+          const result = await ctx.nativeHost.post('launch', { body: { id: target } });
           launched = true;
+          // 宿主在后台线程执行 ShellExecute，立即返回 launchId；
+          // 轮询状态直到应用真正启动完成，避免阻塞页面 UI，同时保留失败提示。
+          const launchId = String(result?.launchId || '');
+          if (launchId) {
+            const deadline = performance.now() + 6500;
+            while (performance.now() < deadline) {
+              await ctx.sleep(120);
+              let state;
+              try {
+                state = await ctx.nativeHost.get('launch', { query: { launchId } });
+              } catch (_) {
+                break;
+              }
+              const status = String(state?.status || '');
+              if (status === 'ok') break;
+              if (status === 'error') {
+                launched = false;
+                launchError = `启动失败：${state?.error || 'ShellExecute 失败'}`;
+                break;
+              }
+            }
+          }
         } catch (err) {
           launchError = `启动失败：${err && err.message ? err.message : 'Native Host 没有响应'}`;
         }
