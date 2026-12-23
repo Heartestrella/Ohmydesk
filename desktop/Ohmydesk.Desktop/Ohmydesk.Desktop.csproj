@@ -43,6 +43,8 @@
   <ItemGroup>
     <!-- 直接复用仓库根 static/，不在 desktop 下复制第二份前端。 -->
     <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 安装时由 MSI 调用：注册 High 优先级的登录计划任务，失败时回退启动文件夹快捷方式。 -->
+    <Content Include="Assets\startup-task.ps1" Link="startup-task.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 安装器的 ARP 图标直接取这个多尺寸 ico，避免从 exe 提取图标时丢失。 -->
     <Content Include="..\Assets\logo.ico" Link="logo.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 插件 Python 运行时（embeddable 3.12，runtime/ 由 scripts/fetch-python-runtime.ps1 准备）。 -->

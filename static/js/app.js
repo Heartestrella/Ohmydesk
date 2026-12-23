@@ -270,6 +270,22 @@
     } catch (_) { /* ignore */ }
   }
 
+  // 首帧真正提交给合成器后再通知宿主，用于结束启动期的 High 优先级。
+  function notifyFirstPaint() {
+    if (!hostWebView || typeof hostWebView.postMessage !== 'function') return;
+    let sent = false;
+    const send = () => {
+      if (sent) return;
+      sent = true;
+      try { hostWebView.postMessage({ type: 'ohmydesk.first-paint' }); } catch (_) { /* ignore */ }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(send));
+    } else {
+      setTimeout(send, 0);
+    }
+  }
+
   // 组件窗口的 z-index 天花板。拖动会把 z 一直往上加并写进配置，历史配置里可能
   // 已经超过标题栏的 9999；一旦越过，Ctrl+K 搜索面板就会被卡片盖住且点不到。
   // 标题栏固定 9999、结果面板 10000，这里必须留出安全距离。
@@ -2671,9 +2687,11 @@
       document.documentElement.dataset.ohmydeskBooted = '1';
       // 启动略慢时兜底提示可能已出现；既然真实初始化已经完成，及时移除它。
       document.getElementById('bootFallback')?.remove();
+      notifyFirstPaint();
       startNativeHostStatusPolling();
     } catch (err) {
       showPageError(err, '主页加载失败');
+      notifyFirstPaint();
       // 保留原始页面骨架，允许用户重试；只在完全没有 DOM 时给最小提示。
       if (!document.body || !document.body.children.length) {
         document.body.innerHTML = `

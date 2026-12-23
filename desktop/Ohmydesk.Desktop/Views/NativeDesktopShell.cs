@@ -38,6 +38,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private readonly DesktopLayer _layer;
     private readonly DispatcherTimer _watchdog;
     private readonly Dispatcher _dispatcher;
+    private readonly DateTime _createdAt = DateTime.UtcNow;
     private readonly List<System.Windows.Rect> _hitRegions = new();
     private readonly List<IntPtr> _winEventHooks = new();
     private DispatcherTimer? _pauseDebounce;
@@ -72,7 +73,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         CurrentLayer = layer;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
-        _watchdog = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+        _watchdog = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
         _watchdog.Tick += (_, _) => OnWatchdogTick();
         _watchdog.Start();
 
@@ -91,6 +92,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     {
         if (_hwnd == IntPtr.Zero) CreateHostWindow();
         if (_hwnd == IntPtr.Zero) return;
+        _watchdog.Interval = TimeSpan.FromSeconds(1);
 
         _manualHidden = false;
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
@@ -491,6 +493,13 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                     if (_closing) return;
                     SendPauseState(_paused, _paused ? _pauseReason : PauseReason.None);
                 });
+                return;
+            }
+
+            if (kind == "ohmydesk.first-paint")
+            {
+                _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                    (System.Windows.Application.Current as Ohmydesk.Desktop.App)?.NotifyOverlayReady("native"));
                 return;
             }
 
@@ -911,7 +920,15 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
         if (_hwnd == IntPtr.Zero)
         {
-            if (DesktopHost.IsShellAvailable()) Show();
+            if (DesktopHost.IsShellAvailable())
+            {
+                Show();
+            }
+            else if (_watchdog.Interval < TimeSpan.FromMilliseconds(500) &&
+                     DateTime.UtcNow - _createdAt > TimeSpan.FromSeconds(5))
+            {
+                _watchdog.Interval = TimeSpan.FromMilliseconds(500);
+            }
             return;
         }
 

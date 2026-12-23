@@ -1,4 +1,4 @@
-# 把 Release 输出安装到当前用户目录，并创建启动快捷方式。
+# 把 Release 输出安装到当前用户目录，并自动注册登录触发的高优先级启动任务。
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
@@ -19,14 +19,14 @@ if (Test-Path -LiteralPath $target) {
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
 
-$startup = [Environment]::GetFolderPath('Startup')
-$shortcutPath = Join-Path $startup 'Ohmydesk Desktop.lnk'
-$shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = $exe
-$shortcut.WorkingDirectory = $target
-$shortcut.Description = 'Ohmydesk Desktop'
-$shortcut.Save()
+$startupTaskScript = Join-Path $target 'startup-task.ps1'
+if (-not (Test-Path -LiteralPath $startupTaskScript)) {
+    throw "找不到启动项配置脚本：$startupTaskScript"
+}
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $startupTaskScript install -ExePath $exe
+if ($LASTEXITCODE -ne 0) {
+    throw "注册启动项失败（exit $LASTEXITCODE）"
+}
 
 Write-Output "installed: $exe"
-Write-Output "startup:   $shortcutPath"
+Write-Output "startup:   scheduled task 'Ohmydesk Desktop' (AtLogOn, High priority; fallback shortcut if unavailable)"

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -19,6 +20,10 @@ public partial class App : System.Windows.Application
     private ControlPanelWindow? _controlPanel;
     private TrayIcon? _tray;
     private bool _exitRequested;
+    private bool _startupBoosted;
+    private bool _overlayReady;
+    private DateTime _processStartedAt;
+    private DispatcherTimer? _startupPriorityFallback;
     private DesktopLayer _desiredLayer = DesktopHost.ResolveLayer();
     private readonly UpdateService _updates = new();
 
@@ -44,6 +49,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        StartStartupBoost();
         StartSettingsSignalPump();
 
         DispatcherUnhandledException += (_, args) =>
@@ -84,6 +90,100 @@ public partial class App : System.Windows.Application
             MessageBox.Show($"启动失败 {ex.Message}", "Ohmydesk Desktop",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// 启动阶段临时把进程提到 High（最高的非 RealTime 档位），首屏渲染完成后恢复 Normal。
+    /// 安装器注册的计划任务也会以 High 启动；这里再兜底一次，兼容启动文件夹回退和直接运行。
+    /// </summary>
+    private void StartStartupBoost()
+    {
+        _processStartedAt = GetProcessStartTime();
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            var original = process.PriorityClass;
+            if (original != ProcessPriorityClass.High && original != ProcessPriorityClass.RealTime)
+                process.PriorityClass = ProcessPriorityClass.High;
+            _startupBoosted = true;
+            DesktopLog.Write($"startup priority boost -> High (from {original})");
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"startup priority boost failed: {ex.GetType().Name} {ex.Message}");
+        }
+
+        // 提前启动 WebView2 环境初始化，与宿主测试服务器初始化并行。
+        _ = PrewarmWebViewAsync();
+
+        _startupPriorityFallback = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(15)
+        };
+        _startupPriorityFallback.Tick += (_, _) => FinishStartup("timeout");
+        _startupPriorityFallback.Start();
+    }
+
+    private static async Task PrewarmWebViewAsync()
+    {
+        try
+        {
+            await WebViewEnvironment.GetAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"webview prewarm failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    public void NotifyOverlayReady(string source)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => NotifyOverlayReady(source)));
+            return;
+        }
+        FinishStartup(source);
+    }
+
+    private void FinishStartup(string source)
+    {
+        if (_overlayReady) return;
+        _overlayReady = true;
+
+        _startupPriorityFallback?.Stop();
+        _startupPriorityFallback = null;
+
+        var elapsedMs = Math.Max(0, (DateTime.Now - _processStartedAt).TotalMilliseconds);
+        if (_startupBoosted)
+        {
+            _startupBoosted = false;
+            try
+            {
+                using var process = Process.GetCurrentProcess();
+                process.PriorityClass = ProcessPriorityClass.Normal;
+                DesktopLog.Write($"startup complete source={source} elapsedMs={elapsedMs:F0} priority=Normal");
+                return;
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"startup priority restore failed: {ex.GetType().Name} {ex.Message}");
+            }
+        }
+        DesktopLog.Write($"startup complete source={source} elapsedMs={elapsedMs:F0}");
+    }
+
+    private static DateTime GetProcessStartTime()
+    {
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            return process.StartTime;
+        }
+        catch
+        {
+            return DateTime.Now;
         }
     }
 
@@ -344,6 +444,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _startupPriorityFallback?.Stop();
+        _startupPriorityFallback = null;
         _tray?.Dispose();
         _host?.Dispose();
         try { _showSettingsSignal?.Dispose(); } catch { }

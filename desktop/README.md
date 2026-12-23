@@ -82,7 +82,7 @@ dotnet build -c Release
 .\scripts\build-installer.ps1
 ```
 
-输出：`dist\Ohmydesk-<version>-x64.msi`。MSI 是 per-user 安装，安装目录为 `%LOCALAPPDATA%\OhmydeskDesktop\app`，会创建开始菜单 `Ohmydesk 设置` 和开机启动 `Ohmydesk 桌面组件` 快捷方式；卸载走 Windows「应用和功能」。
+输出：`dist\Ohmydesk-<version>-x64.msi`。MSI 是 per-user 安装，安装目录为 `%LOCALAPPDATA%\OhmydeskDesktop\app`，会创建开始菜单 `Ohmydesk 设置` 快捷方式，并通过安装时的自定义操作自动注册当前用户的 `Ohmydesk Desktop` 登录计划任务（AtLogOn、High 优先级、`--background`，不可用时回退启动文件夹快捷方式），同时清理旧版遗留的启动快捷方式；卸载会注销该任务并清理启动项。卸载走 Windows「应用和功能」。
 
 托盘菜单「检查更新」会读取 GitHub Releases 中最新的 `Ohmydesk-*-x64.msi`，下载后调用 `msiexec` 升级，配置目录不会被覆盖。若本机需要代理，可设置 `OHMYDESK_PROXY=http://127.0.0.1:7890`（本机检测到该端口时会自动使用）。
 

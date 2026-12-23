@@ -176,6 +176,13 @@ public partial class OverlayWindow : Window, IDesktopOverlay
                 return;
 
             var messageType = type.GetString();
+            if (messageType == "ohmydesk.first-paint")
+            {
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                    (System.Windows.Application.Current as Ohmydesk.Desktop.App)?.NotifyOverlayReady("wpf"));
+                return;
+            }
+
             if (messageType == "ohmydesk.capture")
             {
                 var active = root.TryGetProperty("active", out var activeValue) &&
