@@ -376,6 +376,8 @@
     'opacity', 'text-align', 'white-space', 'overflow', 'overflow-wrap', 'word-break',
   ]);
 
+  const UNSAFE_STYLE_VALUE = /\\|\/\*|\*\/|["']|url\s*\(|(?:-webkit-)?image-set\s*\(|image\s*\(|(?:-webkit-)?cross-fade\s*\(|paint\s*\(|expression\s*\(|javascript\s*:|behavior\s*:|@import/i;
+
   function sanitizeInlineStyle(raw) {
     const out = [];
     for (const part of String(raw || '').split(';')) {
@@ -384,7 +386,8 @@
       const prop = part.slice(0, idx).trim().toLowerCase();
       const value = part.slice(idx + 1).trim();
       if (!SAFE_STYLE_PROPS.has(prop)) continue;
-      if (!value || /url\s*\(|@import|expression\s*\(|javascript\s*:|behavior\s*:/i.test(value)) continue;
+      // 反斜杠/CSS 转义可把 \75 rl( 还原成 url(，image-set("…") 也能直接发起请求。
+      if (!value || UNSAFE_STYLE_VALUE.test(value)) continue;
       out.push(`${prop}:${value}`);
     }
     return out.join(';');

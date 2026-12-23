@@ -19,7 +19,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const staticDir = path.join(root, 'static');
 const headed = process.argv.includes('--headed');
 const useCsp = process.argv.includes('--csp');
-const CSP = "script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'";
+const indexHtmlSource = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
+const metaCspTag = indexHtmlSource.match(/<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*>/i);
+const metaCspContent = metaCspTag ? metaCspTag[0].match(/content=(?:"([^"]+)"|'([^']+)')/i) : null;
+const PRODUCTION_CSP = metaCspContent ? (metaCspContent[1] || metaCspContent[2]) : '';
+const CSP = PRODUCTION_CSP;
 const edgePath = process.env.EDGE_PATH
   || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
@@ -180,6 +184,14 @@ function checkTable(name, result, { allowGap = false } = {}) {
 }
 
 async function main() {
+  if (!PRODUCTION_CSP) fail('CSP 契约: static/index.html 缺少 Content-Security-Policy meta');
+  else {
+    for (const directive of ["script-src", "object-src 'none'", "base-uri 'none'"]) {
+      if (!PRODUCTION_CSP.includes(directive)) fail(`CSP 契约: index.html CSP 缺少 ${directive}`);
+    }
+  }
+  if (!failures.some((item) => item.startsWith('CSP 契约'))) pass('CSP 契约: index.html 已声明脚本与资源限制');
+
   const staticServer = startStaticServer();
   const boundary91 = startBoundaryServer(17891, '17891');
   const boundary92 = startBoundaryServer(17892, '17892');
@@ -247,8 +259,25 @@ async function main() {
       if (!failures.some((item) => item.startsWith('HTML 清洗'))) pass('HTML 清洗: 恶意标签/属性被删除，安全内容保留');
     }
 
+    const styleProbe = await page.evaluate(() => {
+      const raw = [
+        '<div style="background:\\75 rl(https://evil.example/a.png)">escaped</div>',
+        '<div style="background:\\75rl(https://evil.example/c.png)">escaped2</div>',
+        "<div style=\"background:image-set('https://evil.example/b.png' 1x)\">imageset</div>",
+        '<div style="background:linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))">safe</div>',
+      ].join('');
+      return window.OhmydeskPluginSecurity.sanitizeHtml(raw);
+    });
+    if (/\\|url\s*\(|image-set/i.test(styleProbe)) {
+      fail(`HTML 清洗: CSS 转义或 image-set 仍残留：${styleProbe}`);
+    } else if (!styleProbe.includes('linear-gradient')) {
+      fail('HTML 清洗: 安全渐变背景被误删');
+    } else {
+      pass('HTML 清洗: CSS 转义与 image-set 被拦截，安全渐变保留');
+    }
+
     const worker = await runPlugin(page, './plugins/security-tests/worker-lock.js');
-    checkTable('Worker 能力枚举', worker, { allowGap: true });
+    checkTable('Worker 能力枚举', worker);
 
     const spoof = await runPlugin(page, './plugins/security-tests/manifest-spoof.js');
     checkTable('manifest 自我提权', spoof);
@@ -273,7 +302,7 @@ async function main() {
     for (const line of failures) console.log(`  ✗ ${line}`);
     process.exit(1);
   }
-  console.log('\n安全边界测试通过（GAP 见上）');
+  console.log('\n安全边界测试通过');
 }
 
 main().catch((err) => {

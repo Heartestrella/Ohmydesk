@@ -295,6 +295,25 @@
   const CSS_KEY = 'ohmydesk-css-v1';
   const LEGACY_CSS_KEY = ['go-homepage-static-css-v1', 'wallpaper_' + 'ohmydesk-css-v1'];
   const PLUGIN_WORKER_URL = './js/plugin-worker.js';
+  let pluginWorkerBlobUrlPromise = null;
+
+  // 通过 Blob URL 创建 Worker，让 Worker 继承页面 CSP（script-src）。
+  // Chromium 中直接加载同源 Worker 脚本不会继承页面 meta CSP，插件可在 Worker 内
+  // 用动态 import() 绕过 manifest.cors；Blob URL 没有独立脚本响应，会继承文档策略。
+  function getPluginWorkerUrl() {
+    if (!pluginWorkerBlobUrlPromise) {
+      pluginWorkerBlobUrlPromise = (async () => {
+        const res = await fetch(new URL(PLUGIN_WORKER_URL, location.href).href, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const source = await res.text();
+        return URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      })().catch((err) => {
+        pluginWorkerBlobUrlPromise = null;
+        throw new Error(`无法加载插件 Worker 脚本：${err && err.message ? err.message : err}`);
+      });
+    }
+    return pluginWorkerBlobUrlPromise;
+  }
   const PluginSecurity = window.OhmydeskPluginSecurity;
   if (!PluginSecurity) throw new Error('plugin-security.js 未加载，已拒绝执行 JS 插件');
   const PLUGIN_MANIFEST_CACHE = new Map();
@@ -1884,7 +1903,8 @@
   }
 
   // 主线程回退会让插件直接拿到 window/fetch，等于绕过 manifest；安全模式下只允许 Worker。
-  function runJsPluginWorker(pluginUrl, manifest, options, timeout) {
+  async function runJsPluginWorker(pluginUrl, manifest, options, timeout) {
+    const workerUrl = await getPluginWorkerUrl();
     return new Promise((resolve, reject) => {
       let worker;
       let settled = false;
@@ -1897,7 +1917,7 @@
       };
       const timer = setTimeout(() => finish(reject, new Error('插件执行超时')), timeout + 500);
       try {
-        worker = new Worker(new URL(PLUGIN_WORKER_URL, location.href).href, { type: 'module' });
+        worker = new Worker(workerUrl, { type: 'module' });
       } catch (err) {
         finish(reject, new Error(`无法创建插件 Worker：${err.message || err}`));
         return;

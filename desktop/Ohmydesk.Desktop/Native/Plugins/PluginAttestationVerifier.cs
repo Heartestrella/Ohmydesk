@@ -213,14 +213,17 @@ public static class PluginAttestationVerifier
     }
 
     /// <summary>
-    /// 把解压后的插件目录与签名文件逐一比对。
+    /// 把解压后的插件目录与签名文件逐一比对，并要求目录里不存在清单之外的额外文件。
     /// pathPrefix 是仓库内插件目录（subject.path），diskRoot 是解压后的同一目录。
+    /// ignoredRootFile 仅用于缓存目录根下的信任标记文件。
     /// </summary>
     public static (bool Ok, string Reason) VerifyExtractedFiles(
-        string diskRoot, string pathPrefix, IReadOnlyList<SignedPluginFile> files)
+        string diskRoot, string pathPrefix, IReadOnlyList<SignedPluginFile> files,
+        string? ignoredRootFile = null)
     {
         var prefix = (pathPrefix ?? "").Replace('\\', '/').Trim('/');
         var root = Path.GetFullPath(diskRoot);
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var signed in files)
         {
@@ -240,6 +243,9 @@ public static class PluginAttestationVerifier
                 relative = repoPath;
             }
 
+            if (!expected.Add(relative))
+                return (false, $"凭证包含重复文件：{relative}");
+
             var full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
             if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 return (false, $"文件路径越界：{signed.Path}");
@@ -255,6 +261,19 @@ public static class PluginAttestationVerifier
             var actual = Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
             if (!string.Equals(actual, signed.Sha256, StringComparison.OrdinalIgnoreCase))
                 return (false, $"文件哈希与凭证不一致：{relative}");
+        }
+
+        if (!Directory.Exists(root))
+            return (false, "插件目录不存在");
+
+        foreach (var diskFile in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(root, diskFile).Replace('\\', '/');
+            if (!string.IsNullOrEmpty(ignoredRootFile) &&
+                string.Equals(relative, ignoredRootFile, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!expected.Contains(relative))
+                return (false, $"发现未签名文件：{relative}");
         }
 
         return (true, "");

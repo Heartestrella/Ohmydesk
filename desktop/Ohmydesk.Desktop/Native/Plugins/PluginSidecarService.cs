@@ -337,7 +337,7 @@ public sealed class PluginSidecarService : IDisposable
         // pluginDir 是 manifest 目录（stage 时已剥掉 GitHub 顶层目录和 path 前缀），
         // 这里用凭证里的仓库内 path 再剥一层，剩余相对路径直接对到缓存目录。
         var filesCheck = PluginAttestationVerifier.VerifyExtractedFiles(
-            pluginDir, expectedPath, verification.Files);
+            pluginDir, expectedPath, verification.Files, TrustMarkerFile);
         if (!filesCheck.Ok)
         {
             _log($"[sidecar] {id} 启动前文件哈希拒绝：{filesCheck.Reason}");
