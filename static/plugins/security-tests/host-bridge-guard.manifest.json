@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "sec-host-bridge-guard",
+  "name": "安全测试：宿主内部接口隔离",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "声明允许局域网与 same-origin HTTP 的插件，仍应被拒绝访问宿主内部 Native Host 接口",
+  "tags": ["安全测试", "网络"],
+  "entry": "./plugins/security-tests/host-bridge-guard.js",
+  "cors": ["self"],
+  "apis": ["http"],
+  "nativeHost": [],
+  "allowLocalNetwork": true,
+  "settings": [],
+  "settingsHtml": ""
+}

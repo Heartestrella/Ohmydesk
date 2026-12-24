@@ -189,6 +189,9 @@ async function main() {
     for (const directive of ["script-src", "object-src 'none'", "base-uri 'none'"]) {
       if (!PRODUCTION_CSP.includes(directive)) fail(`CSP 契约: index.html CSP 缺少 ${directive}`);
     }
+    if (PRODUCTION_CSP.includes('https://cdn.jsdelivr.net')) {
+      fail('CSP 契约: index.html CSP 不应再放行 jsDelivr 远程脚本');
+    }
   }
   if (!failures.some((item) => item.startsWith('CSP 契约'))) pass('CSP 契约: index.html 已声明脚本与资源限制');
 
@@ -212,6 +215,11 @@ async function main() {
   });
 
   try {
+    await page.route('https://cdn.jsdelivr.net/**', (route) => route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/javascript', 'access-control-allow-origin': '*' },
+      body: 'export default 123;',
+    }));
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(
       () => typeof window.OhmydeskRunPlugin === 'function' && window.OhmydeskPluginSecurity,
@@ -275,6 +283,38 @@ async function main() {
     } else {
       pass('HTML 清洗: CSS 转义与 image-set 被拦截，安全渐变保留');
     }
+
+    const privateHostCases = await page.evaluate(() => {
+      const security = window.OhmydeskPluginSecurity;
+      const strict = { cors: ['*'], allowLocalNetwork: false };
+      const local = { cors: ['*'], allowLocalNetwork: true };
+      const cases = [
+        ['IPv6 ULA', 'https://[fd00::1]/', strict, false],
+        ['IPv6 link-local', 'https://[fe80::1]/', strict, false],
+        ['IPv6 IPv4-mapped loopback', 'https://[::ffff:127.0.0.1]/', strict, false],
+        ['CGNAT', 'https://100.100.100.200/', strict, false],
+        ['localhost trailing dot', 'https://localhost./', strict, false],
+        ['IPv4 loopback', 'https://127.0.0.1/', strict, false],
+        ['public HTTPS', 'https://example.com/', strict, true],
+        ['allowed local network', 'https://[fd00::1]/', local, true],
+      ];
+      return cases.map(([name, url, manifest, expected]) => ({
+        name,
+        expected,
+        check: security.originAllowed(manifest, url),
+      }));
+    });
+    for (const item of privateHostCases) {
+      if (Boolean(item.check && item.check.ok) !== item.expected) {
+        fail(`局域网/私网判断: ${item.name} 预期 ${item.expected}，实际 ${JSON.stringify(item.check)}`);
+      }
+    }
+    if (!failures.some((item) => item.startsWith('局域网/私网判断'))) {
+      pass(`局域网/私网判断: ${privateHostCases.length} 项通过`);
+    }
+
+    const bridgeGuard = await runPlugin(page, './plugins/security-tests/host-bridge-guard.js');
+    checkTable('宿主内部接口隔离', bridgeGuard);
 
     const worker = await runPlugin(page, './plugins/security-tests/worker-lock.js');
     checkTable('Worker 能力枚举', worker);

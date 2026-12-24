@@ -319,14 +319,136 @@
     return changes;
   }
 
-  function isPrivateHost(hostname) {
-    const host = String(hostname || '').toLowerCase();
-    if (!host) return true;
-    if (host === 'localhost' || host === '::1' || host === '[::1]') return true;
-    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true;
-    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
-    if (host.endsWith('.local') || host === '0.0.0.0') return true;
+  function parseIPv4(host) {
+    const parts = String(host || '').split('.');
+    if (parts.length !== 4) return null;
+    const bytes = [];
+    for (const part of parts) {
+      if (!/^\d{1,3}$/.test(part)) return null;
+      const value = Number(part);
+      if (value < 0 || value > 255) return null;
+      bytes.push(value);
+    }
+    return bytes;
+  }
+
+  function isPrivateIPv4Bytes(b) {
+    if (!b || b.length !== 4) return false;
+    if (b[0] === 0 || b[0] === 10 || b[0] === 127) return true;
+    if (b[0] === 100 && b[1] >= 64 && b[1] <= 127) return true;
+    if (b[0] === 169 && b[1] === 254) return true;
+    if (b[0] === 172 && b[1] >= 16 && b[1] <= 31) return true;
+    if (b[0] === 192 && b[1] === 168) return true;
+    if (b[0] === 192 && b[1] === 0 && b[2] === 0) return true;
+    if (b[0] === 198 && (b[1] === 18 || b[1] === 19)) return true;
+    if (b[0] >= 224) return true;
     return false;
+  }
+
+  function parseIPv6Groups(raw) {
+    let host = String(raw || '').trim().toLowerCase();
+    if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+    if (host.includes('%')) host = host.split('%')[0];
+    if (!host.includes(':')) return null;
+
+    if (host.includes('.')) {
+      const lastColon = host.lastIndexOf(':');
+      if (lastColon < 0) return null;
+      const v4 = parseIPv4(host.slice(lastColon + 1));
+      if (!v4) return null;
+      const hi = ((v4[0] << 8) | v4[1]).toString(16);
+      const lo = ((v4[2] << 8) | v4[3]).toString(16);
+      host = `${host.slice(0, lastColon + 1)}${hi}:${lo}`;
+    }
+
+    const parseGroups = (text) => {
+      if (!text) return [];
+      const out = [];
+      for (const part of text.split(':')) {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        out.push(parseInt(part, 16));
+      }
+      return out;
+    };
+
+    if (host.includes('::')) {
+      const halves = host.split('::');
+      if (halves.length !== 2) return null;
+      const left = parseGroups(halves[0]);
+      const right = parseGroups(halves[1]);
+      if (!left || !right) return null;
+      const zeros = 8 - left.length - right.length;
+      if (zeros < 1) return null;
+      return [...left, ...Array(zeros).fill(0), ...right];
+    }
+
+    const groups = parseGroups(host);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  function isPrivateIPv6Groups(g) {
+    if (!g || g.length !== 8) return false;
+    if (g.every((part) => part === 0)) return true;
+    if (g.slice(0, 7).every((part) => part === 0) && g[7] === 1) return true;
+    if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+    if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local
+    if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    const embeddedV4 = () => isPrivateIPv4Bytes([
+      (g[6] >> 8) & 0xff, g[6] & 0xff,
+      (g[7] >> 8) & 0xff, g[7] & 0xff,
+    ]);
+    // IPv4-mapped ::ffff:0:0/96 与 IPv4-compatible ::/96。
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0) {
+      if (g[5] === 0xffff || g[5] === 0) return embeddedV4();
+    }
+    // NAT64 64:ff9b::/96。
+    if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 &&
+        g[4] === 0 && g[5] === 0) {
+      return embeddedV4();
+    }
+    return false;
+  }
+
+  function isPrivateHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!host) return true;
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+    const v4 = parseIPv4(host);
+    if (v4) return isPrivateIPv4Bytes(v4);
+    if (host.includes(':')) {
+      const groups = parseIPv6Groups(host);
+      return groups ? isPrivateIPv6Groups(groups) : true;
+    }
+    return false;
+  }
+
+  // Native Host 与 WebResourceRequested 暴露在页面同源下的内部接口路径。
+  // 插件通用 HTTP 即使声明了 allowLocalNetwork / cors: self 也不能访问这些路径。
+  const HOST_INTERNAL_EXACT = new Set([
+    '/health', '/sysinfo', '/shortcuts', '/clipboard', '/open-url', '/launch',
+    '/ui', '/api', '/client-log', '/settings', '/config', '/plugins', '/http',
+    '/lyrics', '/arknights', '/media', '/media-file', '/app/exit', '/convert', '/icon',
+  ]);
+  const HOST_INTERNAL_PREFIXES = [
+    '/desktop/', '/config/', '/media/', '/plugins/sync', '/plugins/toggle',
+    '/plugins/delete', '/plugins/catalog', '/plugins/install', '/plugins/sidecar',
+    '/plugins/stage', '/plugin-cache/', '/convert/', '/icon/', '/api/',
+  ];
+
+  function normalizeHostPath(pathname) {
+    let path = String(pathname || '');
+    try { path = decodeURIComponent(path); } catch (_) { /* 保留原始路径继续做字面匹配 */ }
+    path = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
+    if (path.length > 1) path = path.replace(/\/+$/, '');
+    return path;
+  }
+
+  function isHostInternalPath(pathname) {
+    const path = normalizeHostPath(pathname);
+    if (!path || !path.startsWith('/')) return false;
+    if (HOST_INTERNAL_EXACT.has(path)) return true;
+    return HOST_INTERNAL_PREFIXES.some((prefix) => path.startsWith(prefix));
   }
 
   function originAllowed(manifest, rawUrl) {
@@ -334,6 +456,11 @@
     try { url = new URL(String(rawUrl || '')); } catch (_) { return { ok: false, reason: '不是合法 URL' }; }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, reason: '只允许 http/https' };
     if (url.username || url.password) return { ok: false, reason: 'URL 不能带账号密码' };
+    if (typeof location !== 'undefined' &&
+        String(url.hostname || '').toLowerCase() === String(location.hostname || '').toLowerCase() &&
+        isHostInternalPath(url.pathname)) {
+      return { ok: false, reason: '不能访问宿主内部接口' };
+    }
     if (isPrivateHost(url.hostname) && !manifest.allowLocalNetwork) {
       return { ok: false, reason: 'manifest 未允许访问 localhost/局域网' };
     }

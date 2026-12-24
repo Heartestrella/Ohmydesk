@@ -193,4 +193,21 @@ check('验签通过的 JS 插件入口切换到本地 plugin-cache', () => {
 });
 }
 
+console.log('\n桌面宿主插件链路静态契约');
+check('apis.http 回退代理使用已定义的 nativeHostRequest', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/app.js'), 'utf8');
+  assert.match(src, /async function nativeHostRequest\s*\(/);
+  assert.match(src, /allowWithoutNativeHostPermission\s*\?\s*await nativeHostRequest/);
+});
+
+check('桌面 Native Bridge 白名单包含 /plugins/stage', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/native-bridge.js'), 'utf8');
+  assert.match(src, /'\/plugins\/stage'\s*:\s*1/);
+});
+
+check('桌面 Native Bridge 白名单包含 /plugin-cache/', () => {
+  const src = fs.readFileSync(path.join(root, 'static/js/native-bridge.js'), 'utf8');
+  assert.match(src, /'\/plugin-cache\/'/);
+});
+
 console.log(`\n通过 ${passed} 项`);

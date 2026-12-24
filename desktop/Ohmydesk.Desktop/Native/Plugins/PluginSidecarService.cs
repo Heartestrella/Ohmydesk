@@ -395,7 +395,7 @@ public sealed class PluginSidecarService : IDisposable
         try
         {
             using var archive = snapshot is JsonObject snapshotObject
-                ? BuildSnapshotArchive(snapshotObject, repoName, refName, relDir)
+                ? BuildSnapshotArchive(snapshotObject, repoName, refName)
                 : new ZipArchive(new MemoryStream(await DownloadStageArchiveAsync(repoName, refName, cancellationToken), writable: false), ZipArchiveMode.Read);
 
             var wanted = relDir.Length > 0 ? $"{relDir}/{manifestRel}" : manifestRel;
@@ -643,7 +643,7 @@ public sealed class PluginSidecarService : IDisposable
         return output.ToArray();
     }
 
-    private static ZipArchive BuildSnapshotArchive(JsonObject snapshot, string repo, string reference, string path)
+    private static ZipArchive BuildSnapshotArchive(JsonObject snapshot, string repo, string reference)
     {
         if (!string.Equals(snapshot["repo"]?.GetValue<string>(), repo, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(snapshot["ref"]?.GetValue<string>(), reference, StringComparison.Ordinal))
@@ -655,7 +655,8 @@ public sealed class PluginSidecarService : IDisposable
             foreach (var file in files.OfType<JsonObject>())
             {
                 var name = file["path"]?.GetValue<string>() ?? "";
-                if (path.Length > 0 && name.StartsWith(path + "/", StringComparison.Ordinal)) name = name[(path.Length + 1)..];
+                // Worker 快照里的 path 始终是仓库根相对路径（已经包含插件子目录），
+                // 这里保留原路径，交给 StageAsync 按请求 path 定位 manifest 所在目录。
                 if (name.Length == 0 || name.StartsWith('/') || name.Contains('\\') || name.Split('/').Any(part => part is "" or "." or ".."))
                     throw new InvalidOperationException("Worker 插件快照包含非法文件路径");
                 var content = file["text"]?.GetValue<string>() ?? "";

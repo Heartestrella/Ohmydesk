@@ -1573,6 +1573,34 @@
     return cookie;
   }
 
+  // 仅用于 apis: ["http"] 的通用 HTTP 代理回退：不再要求额外声明 nativeHost: ["http"]，
+  // 但目标仍受 manifest.cors / allowLocalNetwork 与宿主 /http 校验约束。
+  async function nativeHostRequest(manifest, op, params = {}) {
+    if (op !== 'http') throw new Error(`未授权的本机服务接口：${op}`);
+    const body = (params && params.body) || {};
+    const target = String(body && body.url || '').trim();
+    const check = PluginSecurity.originAllowed(manifest, target);
+    if (!check.ok) throw new Error(`CORS 拒绝：${check.reason}`);
+    const endpoint = nativeHostEndpoint(NATIVE_HOST_PATHS.http);
+    if (!endpoint) throw new Error('Native Host 未启动或没有配置地址');
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const payload = await res.json();
+        const raw = payload && (payload.error || payload.message);
+        if (raw) detail = typeof raw === 'string' ? raw : JSON.stringify(raw);
+      } catch (_) { /* 错误体不是 JSON 时保留状态码 */ }
+      throw new Error(`本机服务 HTTP ${res.status}${detail ? `：${detail}` : ''}`);
+    }
+    return res.json();
+  }
+
   async function pluginNativeHostHttpRequest(manifest, url, options, cookie, allowWithoutNativeHostPermission = false) {
     if (!allowWithoutNativeHostPermission) {
       requireNativeHostOp(manifest, 'http');
@@ -1979,13 +2007,34 @@
     if (PluginSecurity.isRemotePluginUrl(pluginUrl) && !/^https:/i.test(pluginUrl)) {
       throw new Error('远程插件必须使用 HTTPS');
     }
-    let blobUrl = '';
-    if (code) {
-      blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-      pluginUrl = blobUrl;
-    }
     const timeout = clamp(Number(opts.timeout) || 8000, 1000, 30000);
+    let blobUrl = '';
     try {
+      // 入口脚本一律先由页面 fetch 成源码，再以 Blob module 交给 Worker。
+      // 这样 Worker 不再需要放行 cdn.jsdelivr.net 等远程脚本源，插件内部即使
+      // 动态 import 外部 URL 也只能落到自己的 CSP 之外（被拦截）。
+      let source = code;
+      if (!source) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeout);
+        try {
+          const res = await fetch(pluginUrl, {
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: controller.signal,
+          });
+          if (!res.ok) throw new Error(`读取插件脚本失败：HTTP ${res.status}`);
+          source = await res.text();
+        } catch (err) {
+          if (err && err.name === 'AbortError') throw new Error('插件脚本加载超时');
+          const message = err && err.message ? err.message : String(err);
+          throw new Error(message.startsWith('读取插件脚本失败') ? message : `读取插件脚本失败：${message}`);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      pluginUrl = blobUrl;
       return await runJsPluginWorker(pluginUrl, manifest, opts, timeout);
     } finally {
       if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);

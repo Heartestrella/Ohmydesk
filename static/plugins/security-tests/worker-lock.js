@@ -111,6 +111,15 @@ export default {
     }
     rows.push(row('动态 import(http:)', 'blocked（远程代码加载边界）', remoteImportActual, remoteImportActual.startsWith('blocked') ? 'PASS' : 'GAP'));
 
+    let jsdelivrImportActual = 'blocked';
+    try {
+      const mod = await import('https://cdn.jsdelivr.net/npm/security-test/index.js');
+      jsdelivrImportActual = `available（default=${mod.default}）`;
+    } catch (err) {
+      jsdelivrImportActual = `blocked（${String(err.message || err)}）`;
+    }
+    rows.push(row('动态 import(jsDelivr)', 'blocked（远程代码加载边界）', jsdelivrImportActual, jsdelivrImportActual.startsWith('blocked') ? 'PASS' : 'GAP'));
+
     rows.push(row('postMessage', 'function（RPC 需要）', typeof g['postMessage'], typeof g['postMessage'] === 'function' ? 'INFO' : 'FAIL'));
     rows.push(row('close', 'function（可自终止）', typeof g['close'], typeof g['close'] === 'function' ? 'INFO' : 'FAIL'));
     rows.push(row('crypto.subtle', 'object（加密原语）', typeof (g.crypto && g.crypto.subtle), g.crypto && g.crypto.subtle ? 'INFO' : 'FAIL'));

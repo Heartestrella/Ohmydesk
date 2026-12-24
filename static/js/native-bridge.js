@@ -26,6 +26,7 @@
     '/settings': 1,
     '/config': 1,
     '/plugins': 1,
+    '/plugins/stage': 1,
     '/http': 1,
     '/lyrics': 1,
     '/arknights': 1,
@@ -47,6 +48,7 @@
     '/plugins/catalog',
     '/plugins/install',
     '/plugins/sidecar',
+    '/plugin-cache/',
     '/convert/status'
   ];
 
@@ -98,7 +100,7 @@
     var url;
     try { url = new URL(raw, location.href); } catch (_) { return realFetch(input, init); }
 
-    if (location.hostname !== 'ohmydesk.local' || url.hostname !== location.hostname ||
+    if (location.hostname !== 'ohmydesk.local' || url.origin !== location.origin ||
         !isInternalApi(url.pathname)) {
       return realFetch(input, init);
     }

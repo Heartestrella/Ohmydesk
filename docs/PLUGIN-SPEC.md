@@ -228,7 +228,7 @@ const data = await ctx.nativeHost.get('lyrics', {
 - `view: 'audio'` 需要 `apis: ['media']`，否则宿主拒绝加载外部音视频。
 - `view: 'html'` 输出会经过标签/属性清洗；`settingsHtml` 也会清洗，禁止脚本、iframe、内联事件，以及 `url()` / `image-set()` / CSS 转义等内联样式外链方式。
 - 远程插件必须 HTTPS；远程 manifest 必须与插件同源。
-- 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `nativeHost: ["http"]`，由 Native Host 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。
+- 插件 HTTP 只允许 GET/POST；浏览器直连禁止携带 Cookie，需要 Cookie 时必须声明 `nativeHost: ["http"]`，由 Native Host 代发；远程 HTTP 会被拦截；默认禁止 localhost / 局域网，除非 manifest 显式 `allowLocalNetwork: true`。私网判断覆盖 IPv4 回环/私网/CGNAT/0.0.0.0/8 以及 IPv6 ULA、link-local、IPv4-mapped、NAT64 等地址；即使允许局域网或声明 `cors: ["self"]`，插件通用 HTTP 也不能访问页面同源的 Native Host 内部接口（如 `/config`、`/settings`、`/plugins/*`、`/media-file`、`/convert`）。
 - `cors: ["*"]`、`apis: ["*"]`、`nativeHost: ["*"]` 都会在安装/更新时显示高危弹窗，必须二次确认。
 - `sidecar` 声明的脚本不在 Worker 里，也不受上面的断网限制；它和宿主同权限，只能靠 manifest 审查和用户确认兜底。带凭证安装时，解压目录必须与凭证文件清单完全一致，任何未签名额外文件都会被拒绝落盘；已落盘缓存启动前也会复核文件清单。
 
@@ -252,7 +252,7 @@ const data = await ctx.nativeHost.get('lyrics', {
 
 ## 已知边界
 
-- Worker 断网是运行时硬化，不是浏览器级沙箱。`static/index.html` 通过 CSP meta 限制脚本源（`script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'`）；`app.js` 先 `fetch` `plugin-worker.js` 再用 Blob URL 创建 module worker，让 Worker 继承页面 CSP，封住 `import('data:...')` 和任意外部 URL 动态导入。注意 Chromium 中直接用同源 URL 创建 Worker 不会继承页面 meta CSP，必须保留 Blob URL 这一层，或改为给 Worker 脚本响应头配置 CSP。
+- Worker 断网是运行时硬化，不是浏览器级沙箱。`static/index.html` 通过 CSP meta 限制脚本源（`script-src 'self' 'unsafe-inline' blob:; object-src 'none'; base-uri 'none'`）；`app.js` 先 `fetch` `plugin-worker.js` 再用 Blob URL 创建 module worker，让 Worker 继承页面 CSP，并把插件入口脚本也先由页面 `fetch` 成源码后以 Blob module 交给 Worker，因此 `import('data:...')`、外部 URL 与 `https://cdn.jsdelivr.net` 动态导入都会被拦截。注意 Chromium 中直接用同源 URL 创建 Worker 不会继承页面 meta CSP，必须保留 Blob URL 这一层，或改为给 Worker 脚本响应头配置 CSP。插件入口脚本按单文件 ES module 加载；依赖相对路径子模块导入的插件不在支持范围内。
 - `settingsHtml` 仍允许原生 `input/select/button`，新增渲染路径时必须重新检查清洗规则。
 - 插件返回的列表链接可以打开外部网址；如果来源不可信，仍建议在安装前审查。
 - 桌面覆盖层不是安全边界；不要给插件直接暴露文件系统路径或宿主 token。
