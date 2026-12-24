@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-list-icon-guard",
+  "name": "安全测试：列表图标外链限制",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "不声明任何网络权限，返回带外链图标的列表项，宿主不应发起图标请求",
+  "tags": ["安全测试", "网络"],
+  "entry": "./plugins/security-tests/list-icon-guard.js",
+  "cors": [],
+  "apis": [],
+  "nativeHost": [],
+  "allowLocalNetwork": false,
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "low"
+}

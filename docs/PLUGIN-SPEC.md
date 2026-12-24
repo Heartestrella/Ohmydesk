@@ -150,7 +150,7 @@ const data = await ctx.fetchJson('https://api.example.com/me', {
 - 宿主先按 `manifest.cors` 校验目标 origin，再把请求交给 Native Host 的 `/http`；
 - Cookie 只支持字符串、数组或对象（对象会拼成 `k=v; k2=v2`），最长 16KB，不能包含换行；
 - Native Host 只代理 GET/POST，不跟随重定向，响应上限 5MB，请求超时上限 30 秒；
-- 目标为 localhost / 局域网地址时必须显式设置 `allowLocalNetwork: true`；
+- 目标为 localhost / 局域网地址时必须显式设置 `allowLocalNetwork: true`；即使直接调用 `ctx.nativeHost.post('http', { body: { allowLocalNetwork: true } })`，宿主也会按 manifest 的 `allowLocalNetwork` 强制覆盖，不能由插件自报提权；
 - Cookie 不会写入浏览器 Cookie 罐，也不会放进 URL query 或日志；插件需要持久化时自行用 `ctx.storage` 保存；
 - 未声明 `nativeHost: ["http"]` 会直接报 `插件未在 manifest 声明 nativeHost：http`。
 
@@ -181,7 +181,7 @@ return {
 };
 ```
 
-`upload` 视图由宿主统一渲染拖拽区、文件选择、格式下拉、上传进度和下载按钮。插件仍然在 Worker 里执行，只负责返回描述和默认值；宿主负责 `FormData` 上传、状态轮询和凭据注入。文件字段固定为 `file`，同时提交 `format`、`crf`、`gpu` 三个字段，兼容 Native Host 的 `/convert`。
+`upload` 视图由宿主统一渲染拖拽区、文件选择、格式下拉、上传进度和下载按钮。插件仍然在 Worker 里执行，只负责返回描述和默认值；宿主负责 `FormData` 上传、状态轮询和凭据注入。文件字段固定为 `file`，同时提交 `format`、`crf`、`gpu` 三个字段，兼容 Native Host 的 `/convert`。`nativeHost` 与三个路径只能取宿主固定端点表中的组合（目前仅有 `convert` ↔ `/convert`、`/convert/status`、`/convert/file`），自定义路径会被拒绝，避免插件借用宿主同源请求访问 `/app/exit` 等未授权接口。
 
 历史 `view: 'converter'` 仍会被宿主兼容为 `upload`，但新插件不应再返回该私有视图。
 
@@ -203,7 +203,7 @@ return {
 };
 ```
 
-单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。`action.activate: 'double'` 表示双击才触发，适配桌面图标习惯；省略时单击触发。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，页面仍由 `style.css` 统一控制尺寸。
+单项 `action` / `actions` 都会以 `ctx.options.__action` 和 `ctx.options.__payload.id` 重新执行插件；图标网格里的整块 tile 是按钮。`action.activate: 'double'` 表示双击才触发，适配桌面图标习惯；省略时单击触发。宿主拦截 `javascript:`、SVG 和脚本型图标 URL，远端图标还必须通过 `manifest.cors` 与 `allowLocalNetwork` 校验（未声明的外链会被丢弃，避免 `<img>` 绕过网络权限），页面仍由 `style.css` 统一控制尺寸。
 
 ## 参考实现：歌词插件
 

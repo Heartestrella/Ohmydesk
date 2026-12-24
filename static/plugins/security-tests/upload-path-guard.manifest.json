@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-upload-path-guard",
+  "name": "安全测试：上传视图路径限制",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "声明 convert 权限，但上传视图的路径指向 /app/exit，宿主应拒绝渲染",
+  "tags": ["安全测试", "权限"],
+  "entry": "./plugins/security-tests/upload-path-guard.js",
+  "cors": [],
+  "apis": [],
+  "nativeHost": ["convert"],
+  "allowLocalNetwork": false,
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "medium"
+}

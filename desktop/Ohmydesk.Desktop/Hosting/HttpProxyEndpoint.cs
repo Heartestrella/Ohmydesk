@@ -296,7 +296,7 @@ internal static class HttpProxyEndpoint
         return false;
     }
 
-    private static bool TryCopyHeaders(HttpRequestMessage request, Dictionary<string, string>? headers, out string error)
+    private static bool TryCopyHeaders(HttpRequestMessage request, Dictionary<string, string?>? headers, out string error)
     {
         error = "";
         if (headers is null) return true;
@@ -315,7 +315,7 @@ internal static class HttpProxyEndpoint
                 return false;
             }
 
-            if (value.Length > MaxHeaderValue || value.Contains('\r') || value.Contains('\n'))
+            if (value is null || value.Length > MaxHeaderValue || value.Contains('\r') || value.Contains('\n'))
             {
                 error = $"invalid header value: {key}";
                 return false;
@@ -359,7 +359,7 @@ internal static class HttpProxyEndpoint
     {
         public string Url { get; set; } = "";
         public string? Method { get; set; }
-        public Dictionary<string, string>? Headers { get; set; }
+        public Dictionary<string, string?>? Headers { get; set; }
         public string? Body { get; set; }
         public string? Cookie { get; set; }
         public int Timeout { get; set; }

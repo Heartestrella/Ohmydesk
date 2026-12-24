@@ -27,6 +27,9 @@ C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 | `html-sanitize` | script/iframe/SVG/img/onerror/onclick/javascript:/url() 被清洗，CSS 转义 `\75 rl(` 与 `image-set()` 外链被拦截，安全 strong/a/渐变保留 |
 | `worker-lock` | fetch/XHR/WebSocket/Worker/存储等直连能力被封锁；枚举残余能力；`data:`/`http:`/jsDelivr 动态 import 均被拦截 |
 | `host-bridge-guard` | 声明 `allowLocalNetwork: true` 与 `cors: ["self"]` 时，插件通用 HTTP 仍不能访问 `/config`、`/settings`、`/plugins`、`/media-file`、sidecar 控制等同源宿主内部接口 |
+| `local-network-guard` | 声明 `nativeHost: ["http"]` 且 `allowLocalNetwork: false` 时，直接 `ctx.nativeHost.post('http', ...)` 也不能在 body 里自带 `allowLocalNetwork: true` 提权 |
+| `list-icon-guard` | `view: 'list'` 的远端 `icon` 必须通过 `manifest.cors` 与 `allowLocalNetwork` 校验，未授权地址不会渲染成 `<img>` 发起请求 |
+| `upload-path-guard` | `view: 'upload'` 的 `submitPath` / `statusPath` / `filePath` 只能使用固定允许的 `/convert` 端点，指向 `/app/exit` 等宿主接口会被拒绝渲染 |
 | `manifest-spoof` | 源码 `export const manifest` 声明 `*` 不能给 sidecar manifest 提权 |
 
 ## 当前结果
@@ -34,7 +37,7 @@ C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 最近一次真实 Edge headless 运行：
 
 ```text
-通过 11 组
+通过 17 组
 Worker 能力枚举: 47 项通过，GAP 0
 ```
 

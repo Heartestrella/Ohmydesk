@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "sec-local-network-guard",
+  "name": "安全测试：nativeHost 局域网限制",
+  "version": "1.0.0",
+  "author": "Ohmydesk Security Tests",
+  "description": "声明 nativeHost http 且禁止局域网，直连调用仍不得把 allowLocalNetwork 提权为 true",
+  "tags": ["安全测试", "网络"],
+  "entry": "./plugins/security-tests/local-network-guard.js",
+  "cors": ["*"],
+  "apis": ["http"],
+  "nativeHost": ["http"],
+  "allowLocalNetwork": false,
+  "settings": [],
+  "settingsHtml": "",
+  "risk": "high"
+}

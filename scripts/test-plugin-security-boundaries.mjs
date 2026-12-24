@@ -98,6 +98,10 @@ function json(res, status, value) {
   }
 }
 
+const iconPings = { count: 0 };
+// 1x1 transparent PNG。
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
 function startBoundaryServer(port, origin) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
@@ -105,6 +109,12 @@ function startBoundaryServer(port, origin) {
       corsHeaders(res);
       res.writeHead(204);
       res.end();
+      return;
+    }
+    if (url.pathname === '/icon-ping.png') {
+      iconPings.count += 1;
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      res.end(TINY_PNG);
       return;
     }
     if (url.pathname === '/ok') {
@@ -315,6 +325,142 @@ async function main() {
 
     const bridgeGuard = await runPlugin(page, './plugins/security-tests/host-bridge-guard.js');
     checkTable('宿主内部接口隔离', bridgeGuard);
+
+    // 第三轮：nativeHost http 直连调用不能自带 allowLocalNetwork 提权。
+    let capturedHttpBody = null;
+    await page.route('**/http', async (route) => {
+      try {
+        capturedHttpBody = JSON.parse(route.request().postData() || '{}');
+      } catch (_) {
+        capturedHttpBody = null;
+      }
+      if (capturedHttpBody && capturedHttpBody.allowLocalNetwork === false) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, error: 'local network URL requires manifest.allowLocalNetwork' }),
+        });
+      } else {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, status: 200, body: '{}', contentType: 'application/json' }),
+        });
+      }
+    });
+    const localNetworkGuard = await page.evaluate(async () => {
+      const prev = window.__OHMYDESK_NATIVE__;
+      window.__OHMYDESK_NATIVE__ = { standalone: true };
+      try {
+        const data = await window.OhmydeskRunPlugin('./plugins/security-tests/local-network-guard.js', {
+          targetUrl: 'https://localtest.me:17894/ping',
+        });
+        return { ok: true, data };
+      } catch (err) {
+        return { ok: false, error: String(err && err.message ? err.message : err) };
+      } finally {
+        window.__OHMYDESK_NATIVE__ = prev;
+      }
+    });
+    await page.unroute('**/http');
+    checkTable('nativeHost http 局域网权限', localNetworkGuard);
+    if (!capturedHttpBody || capturedHttpBody.allowLocalNetwork !== false) {
+      fail(`nativeHost http 局域网权限: 转发 body 仍允许本地网络：${JSON.stringify(capturedHttpBody)}`);
+    } else {
+      pass('nativeHost http 局域网权限: 转发 body 强制 allowLocalNetwork=false');
+    }
+
+    // 第三轮：列表图标属于页面直接加载资源，也必须服从 manifest 的 CORS。
+    const iconBefore = iconPings.count;
+    const iconGuard = await runPlugin(page, './plugins/security-tests/list-icon-guard.js', {
+      iconUrl: 'http://127.0.0.1:17891/icon-ping.png?guard=1',
+    });
+    if (!iconGuard.ok) {
+      fail(`列表图标网络边界: 插件执行失败：${iconGuard.error}`);
+    } else {
+      const blocked = await page.evaluate((data) => {
+        const host = document.createElement('div');
+        host.id = 'r3-icon-blocked';
+        host.innerHTML = window.OhmydeskPluginRenderBridge.render(data, { type: 'jsplugin', id: 'r3-icon-guard' });
+        document.body.appendChild(host);
+        return { html: host.innerHTML, hasImg: Boolean(host.querySelector('img')) };
+      }, iconGuard.data);
+      await page.waitForTimeout(400);
+      if (blocked.hasImg || /<img\b/i.test(blocked.html) || iconPings.count !== iconBefore) {
+        fail(`列表图标网络边界: 未授权图标仍发起请求（img=${blocked.hasImg}, pings=${iconPings.count - iconBefore}）`);
+      } else {
+        pass('列表图标网络边界: 未声明 CORS/局域网的列表图标被丢弃，未发起请求');
+      }
+    }
+    const allowedIconBefore = iconPings.count;
+    const allowedIcon = await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.id = 'r3-icon-allowed';
+      host.innerHTML = window.OhmydeskPluginRenderBridge.render({
+        view: 'list',
+        pluginManifest: {
+          cors: ['http://127.0.0.1:17891'],
+          allowLocalNetwork: true,
+        },
+        items: [{
+          id: 'allowed-icon',
+          title: '授权图标',
+          icon: 'http://127.0.0.1:17891/icon-ping.png?allowed=1',
+        }],
+      }, { type: 'jsplugin', id: 'r3-icon-allowed' });
+      document.body.appendChild(host);
+      return { hasImg: Boolean(host.querySelector('img')) };
+    });
+    await page.waitForTimeout(400);
+    if (!allowedIcon.hasImg || iconPings.count <= allowedIconBefore) {
+      fail(`列表图标网络边界: 已声明 CORS 与 allowLocalNetwork 的图标未加载（img=${allowedIcon.hasImg}, pings=${iconPings.count - allowedIconBefore}）`);
+    } else {
+      pass('列表图标网络边界: manifest 明确授权的图标仍正常加载');
+    }
+
+    // 第三轮：upload 视图只能使用固定允许的宿主接口路径。
+    const uploadGuard = await runPlugin(page, './plugins/security-tests/upload-path-guard.js', {
+      targetPath: '/app/exit',
+    });
+    if (!uploadGuard.ok) {
+      fail(`上传视图路径边界: 插件执行失败：${uploadGuard.error}`);
+    } else {
+      const rendered = await page.evaluate((data) => {
+        const prev = window.__OHMYDESK_NATIVE__;
+        window.__OHMYDESK_NATIVE__ = { standalone: true };
+        try {
+          const bad = window.OhmydeskPluginRenderBridge.render(data, { type: 'jsplugin', id: 'r3-upload-guard' });
+          const good = window.OhmydeskPluginRenderBridge.render({
+            view: 'upload',
+            pluginManifest: { nativeHost: ['convert'] },
+            upload: {
+              nativeHost: 'convert',
+              submitPath: '/convert',
+              statusPath: '/convert/status',
+              filePath: '/convert/file',
+            },
+          }, { type: 'jsplugin', id: 'r3-upload-good' });
+          return { bad, good };
+        } finally {
+          window.__OHMYDESK_NATIVE__ = prev;
+        }
+      }, uploadGuard.data);
+      if (/data-plugin-upload\b/i.test(rendered.bad) || rendered.bad.includes('/app/exit')) {
+        fail(`上传视图路径边界: 恶意 submitPath 被渲染成可提交端点：${rendered.bad.slice(0, 220)}`);
+      } else if (!/上传视图配置无效/.test(rendered.bad)) {
+        fail('上传视图路径边界: 未显示明确拒绝提示');
+      } else {
+        pass('上传视图路径边界: /app/exit 等自定义宿主路径被拒绝渲染');
+      }
+      if (!/data-plugin-upload\b/i.test(rendered.good)
+          || !rendered.good.includes('/convert"')
+          || !rendered.good.includes('/convert/status"')
+          || !rendered.good.includes('/convert/file"')) {
+        fail('上传视图路径边界: 合法的 /convert 上传视图被误删');
+      } else {
+        pass('上传视图路径边界: 合法 /convert 上传视图保持可用');
+      }
+    }
 
     const worker = await runPlugin(page, './plugins/security-tests/worker-lock.js');
     checkTable('Worker 能力枚举', worker);

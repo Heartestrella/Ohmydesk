@@ -1792,7 +1792,14 @@
     const init = { method, cache: 'no-store' };
     if (method === 'POST') {
       init.headers = { 'Content-Type': 'application/json' };
-      init.body = JSON.stringify((params && params.body) || {});
+      let body = (params && params.body) || {};
+      if (op === 'http') {
+        // 通用 HTTP 代理的局域网权限只由 manifest 决定。直连 nativeHost.post('http')
+        // 调用者可以自带任意 body 字段，这里必须覆盖而不能透传。
+        const source = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+        body = { ...source, allowLocalNetwork: manifest.allowLocalNetwork === true };
+      }
+      init.body = JSON.stringify(body);
     }
     const res = await fetch(endpoint, init);
     if (!res.ok) {
@@ -4981,6 +4988,16 @@
   // 标准 upload 视图：插件只返回文件上传描述，宿主统一负责拖拽/选择、
   // 表单控件、nativeHost 上传、进度轮询与下载。任何插件都能复用，不再为
   // 某一个“格式转换”插件在 app.js 里写专用分支。
+  // 上传视图会用宿主页面同源身份向 Native Host 发请求，插件返回的路径必须
+  // 落在已授权接口的固定端点表里，不能把 submitPath 指到 /app/exit 等接口。
+  const PLUGIN_UPLOAD_ENDPOINTS = Object.freeze({
+    convert: Object.freeze({
+      submitPath: '/convert',
+      statusPath: '/convert/status',
+      filePath: '/convert/file',
+    }),
+  });
+
   function pluginUploadConfig(d) {
     const raw = d && d.upload && typeof d.upload === 'object' ? d.upload : {};
     const formats = (Array.isArray(raw.formats) ? raw.formats : (Array.isArray(d && d.formats) ? d.formats : []))
@@ -4989,11 +5006,27 @@
     const fallbackFormat = formats[0] ? formats[0].value : 'webm';
     const wanted = String(raw.format || (d && d.format) || fallbackFormat);
     const labels = raw.labels && typeof raw.labels === 'object' ? raw.labels : {};
+    const nativeHost = String(raw.nativeHost || 'convert').trim();
+    const allowed = Object.prototype.hasOwnProperty.call(PLUGIN_UPLOAD_ENDPOINTS, nativeHost)
+      ? PLUGIN_UPLOAD_ENDPOINTS[nativeHost]
+      : null;
+    const endpointOf = (key) => {
+      if (!allowed) return '';
+      const value = raw[key] == null || raw[key] === '' ? allowed[key] : String(raw[key]).trim();
+      return value === allowed[key] ? value : '';
+    };
+    const submitPath = endpointOf('submitPath');
+    const statusPath = endpointOf('statusPath');
+    const filePath = endpointOf('filePath');
+    const invalid = allowed && submitPath && statusPath && filePath
+      ? ''
+      : `上传视图配置了未授权的宿主接口（nativeHost=${nativeHost}）`;
     return {
-      nativeHost: String(raw.nativeHost || 'convert'),
-      submitPath: String(raw.submitPath || '/convert'),
-      statusPath: String(raw.statusPath || '/convert/status'),
-      filePath: String(raw.filePath || '/convert/file'),
+      nativeHost,
+      submitPath,
+      statusPath,
+      filePath,
+      invalid,
       accept: String(raw.accept || 'video/*,audio/*,image/*,.mkv,.avi,.mov,.webm,.mp4,.m4v,.wmv,.flv,.ts,.mp3,.wav,.flac,.m4a,.ogg,.opus,.png,.jpg,.jpeg,.webp,.gif'),
       maxBytes: Math.max(1, Number(raw.maxBytes) || 4 * 1024 * 1024 * 1024),
       formats,
@@ -5012,6 +5045,9 @@
 
   function renderPluginUpload(d, w) {
     const cfg = pluginUploadConfig(d);
+    if (cfg.invalid) {
+      return `<div class="plugin-upload"><div class="plugin-upload-empty"><b>上传视图配置无效</b><span>${esc(cfg.invalid)}</span></div></div>`;
+    }
     const endpoint = nativeHostEndpoint(cfg.submitPath);
     const statusEndpoint = nativeHostEndpoint(cfg.statusPath);
     const fileEndpoint = nativeHostEndpoint(cfg.filePath);
@@ -5063,12 +5099,20 @@
       </div>`;
   }
 
-  function pluginListIcon(raw) {
+  function pluginListIcon(raw, manifest) {
     const url = String(raw || '').trim();
-    if (!url) return '';
+    if (!url || url.length > 200000) return '';
     if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(url)) return url;
-    if (/^https?:\/\//i.test(url) && !/\.svg(?:[?#]|$)/i.test(url)) return url;
-    return '';
+    if (!/^https?:\/\//i.test(url) || /\.svg(?:[?#]|$)/i.test(url)) return '';
+    // 列表图标由页面直接加载，不经过 fetch/CORS；必须同样服从 manifest 的
+    // CORS 与 allowLocalNetwork，否则无网络权限的插件也能用 <img> 外传数据。
+    if (!manifest || !PluginSecurity || typeof PluginSecurity.originAllowed !== 'function') return '';
+    try {
+      const check = PluginSecurity.originAllowed(manifest, url);
+      return check && check.ok ? url : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   function renderPlugin(d, w) {
@@ -5140,7 +5184,7 @@
             const title = typeof it === 'string' ? it : it.title;
             const meta = typeof it === 'string' ? '' : (it.meta || it.subtitle || '');
             const href = typeof it === 'object' && it && /^(https?:|\/)/i.test(String(it.url || '')) ? it.url : '';
-            const iconUrl = typeof it === 'object' && it ? pluginListIcon(it.icon) : '';
+            const iconUrl = typeof it === 'object' && it ? pluginListIcon(it.icon, d.pluginManifest) : '';
             const acts = (typeof it === 'object' && it && Array.isArray(it.actions)) ? it.actions.filter((a) => a && a.key) : [];
             const one = (typeof it === 'object' && it && it.action && it.action.key) ? it.action : null;
             const double = !!(one && (one.activate === 'double' || one.doubleClick === true));
@@ -5578,6 +5622,24 @@
       await assertWidgetNativeHost(w, cfg.nativeHost);
     } catch (err) {
       toast(err.message || 'manifest 未授权该上传任务', 'err');
+      return;
+    }
+    const allowedEndpoints = Object.prototype.hasOwnProperty.call(PLUGIN_UPLOAD_ENDPOINTS, cfg.nativeHost)
+      ? PLUGIN_UPLOAD_ENDPOINTS[cfg.nativeHost]
+      : null;
+    const endpointMatches = (raw, expected) => {
+      try {
+        const parsed = new URL(String(raw || ''));
+        return parsed.origin === location.origin && parsed.pathname === expected;
+      } catch (_) {
+        return false;
+      }
+    };
+    if (!allowedEndpoints
+      || !endpointMatches(box.dataset.uploadSubmitUrl, allowedEndpoints.submitPath)
+      || !endpointMatches(cfg.status, allowedEndpoints.statusPath)
+      || !endpointMatches(cfg.file, allowedEndpoints.filePath)) {
+      toast('上传接口路径未授权，已拒绝', 'err');
       return;
     }
     const start = $('[data-upload-start]', box);
@@ -8765,6 +8827,13 @@
     clearCache() {
       PLUGIN_TRUST_CACHE.clear();
       builtinPluginTrustPromise = null;
+    },
+  });
+
+  // 无头安全测试需要检查插件结果渲染出的 HTML（列表图标、上传配置等）。
+  window.OhmydeskPluginRenderBridge = Object.freeze({
+    render(data, widget) {
+      return renderByType(widget || { type: 'jsplugin', id: 'plugin-render-bridge' }, data);
     },
   });
 
