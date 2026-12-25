@@ -32,10 +32,12 @@ internal static class Win32
     public static readonly IntPtr HWND_BOTTOM = new(1);
 
     public const int WM_NCHITTEST = 0x0084;
+    public const int WM_SETCURSOR = 0x0020;
     public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_SETTINGCHANGE = 0x001A;
     public const int HTTRANSPARENT = -1;
     public const int HTCLIENT = 1;
+    public const int IDC_ARROW = 32512;
 
     public const int WM_MOUSEMOVE = 0x0200;
     public const int VK_LBUTTON = 0x01;
@@ -67,6 +69,15 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT tme);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCursor(IntPtr hCursor);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out POINT point);
 
     public const int SM_XVIRTUALSCREEN = 76;
     public const int SM_YVIRTUALSCREEN = 77;

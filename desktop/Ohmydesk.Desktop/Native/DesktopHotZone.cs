@@ -22,6 +22,7 @@ internal sealed class DesktopHotZone : IDisposable
 
     private static readonly Win32.WndProc StaticProc = WndProcEntry;
     private static readonly Dictionary<IntPtr, DesktopHotZone> Instances = new();
+    private static readonly IntPtr ArrowCursor = Win32.LoadCursorW(IntPtr.Zero, new IntPtr(Win32.IDC_ARROW));
     private static bool _classRegistered;
 
     private readonly Func<int, IntPtr, IntPtr, bool> _forward;
@@ -36,6 +37,7 @@ internal sealed class DesktopHotZone : IDisposable
     private bool _blankGesture;
     private bool _menuOpened;
     private bool _forwardDesktop;
+    private bool _cursorOverRegions;
 
     public DesktopHotZone(Func<int, IntPtr, IntPtr, bool> forward, Action<int, int>? openMenu = null)
     {
@@ -116,6 +118,7 @@ internal sealed class DesktopHotZone : IDisposable
             style = CS_DBLCLKS,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(StaticProc),
             hInstance = Marshal.GetHINSTANCE(typeof(DesktopHotZone).Module),
+            hCursor = ArrowCursor,
             lpszClassName = ClassName
         };
 
@@ -155,6 +158,9 @@ internal sealed class DesktopHotZone : IDisposable
                 return new IntPtr(Win32.HTCLIENT);
             }
 
+            case Win32.WM_SETCURSOR:
+                return HandleSetCursor(wParam);
+
             case Win32.WM_MOUSEMOVE:
                 if (!_trackingLeave)
                 {
@@ -179,6 +185,7 @@ internal sealed class DesktopHotZone : IDisposable
 
             case Win32.WM_MOUSELEAVE:
                 _trackingLeave = false;
+                _cursorOverRegions = false;
                 ForwardToWebView(msg, wParam, lParam);
                 return IntPtr.Zero;
 
@@ -331,6 +338,59 @@ internal sealed class DesktopHotZone : IDisposable
         var point = new Win32.POINT { X = screenX, Y = screenY };
         if (!Win32.ScreenToClient(_hwnd, ref point)) return false;
         return IsInsideDip(point.X, point.Y);
+    }
+
+    /// <summary>
+    /// 热区自己不处理系统光标时，Win+D 切回桌面留下的等待（转圈）光标会被热区
+    /// 一直保留，直到指针碰到页面里由 WebView2 通过 CDP 更新过光标的组件。
+    /// 显隐热区或恢复桌面后主动把工作区内的光标重置为箭头，再由页面 hover 更新。
+    /// </summary>
+    public void RefreshCursor()
+    {
+        if (_hwnd == IntPtr.Zero || !Win32.IsWindow(_hwnd)) return;
+        if (_forceHit) return;
+        if (!Win32.GetCursorPos(out var point)) return;
+        if (!Win32.ScreenToClient(_hwnd, ref point)) return;
+        if (!Win32.GetClientRect(_hwnd, out var rect)) return;
+        if (point.X < 0 || point.Y < 0 || point.X >= rect.Width || point.Y >= rect.Height) return;
+
+        _cursorOverRegions = IsInsideDip(point.X, point.Y);
+        Win32.SetCursor(ArrowCursor);
+    }
+
+    private IntPtr HandleSetCursor(IntPtr wParam)
+    {
+        var hitTest = (int)(wParam.ToInt64() & 0xFFFF);
+        // 拖拽/缩放组件时页面进入捕获模式（_forceHit），此时光标形态由页面的
+        // grabbing / resize 样式经 WebView2 控制，热区不要把它重置成箭头。
+        if (_forceHit && hitTest == Win32.HTCLIENT)
+        {
+            _cursorOverRegions = true;
+            return new IntPtr(1);
+        }
+
+        var overRegions = hitTest == Win32.HTCLIENT && CursorOverRegions();
+        if (!overRegions)
+        {
+            _cursorOverRegions = false;
+            Win32.SetCursor(ArrowCursor);
+            return new IntPtr(1);
+        }
+
+        // 组件区域内 hand / text / 箭头由 WebView2 收到转发的鼠标移动后设置。
+        // 从外部进入页面区域时先恢复箭头，避免把等待光标带进组件区域。
+        if (!_cursorOverRegions)
+        {
+            _cursorOverRegions = true;
+            Win32.SetCursor(ArrowCursor);
+        }
+        return new IntPtr(1);
+    }
+
+    private bool CursorOverRegions()
+    {
+        if (!Win32.GetCursorPos(out var point)) return false;
+        return ContainsScreenPoint(point.X, point.Y);
     }
 
     private bool IsInsideDip(int clientX, int clientY)

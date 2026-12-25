@@ -444,6 +444,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             SendPauseState(false, PauseReason.None);
             var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
             if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 5);
+            // Win+D 切回桌面的瞬间系统会设置等待（转圈）光标；热区重新显示后
+            // 立即恢复成箭头，避免等待光标停在桌面空白处直到悬停到组件上。
+            _hotZone?.RefreshCursor();
             DesktopLog.Write("desktop resume");
         }
         catch (Exception ex)
