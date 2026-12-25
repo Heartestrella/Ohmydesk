@@ -168,6 +168,7 @@
     presets: [],
     timers: new Map(),
     timerDue: new Map(),
+    widgetErrors: new Map(),
     editing: false,
     cssLoaded: false,
     modal: null,
@@ -2015,6 +2016,9 @@
       throw new Error('远程插件必须使用 HTTPS');
     }
     const timeout = clamp(Number(opts.timeout) || 8000, 1000, 30000);
+    // sidecar 的真实超时由 manifest.sidecar.timeoutMs 决定；Worker 外层必须留出
+    // 进程启动和 IPC 的余量，否则默认 8 秒会提前杀掉合法的 15 秒 sidecar 调用。
+    const workerTimeout = WidgetRetry.effectiveWorkerTimeout(timeout, manifest);
     let blobUrl = '';
     try {
       // 入口脚本一律先由页面 fetch 成源码，再以 Blob module 交给 Worker。
@@ -2042,7 +2046,7 @@
       }
       blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
       pluginUrl = blobUrl;
-      return await runJsPluginWorker(pluginUrl, manifest, opts, timeout);
+      return await runJsPluginWorker(pluginUrl, manifest, opts, workerTimeout);
     } finally {
       if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
     }
@@ -2623,6 +2627,7 @@
         applyTaskbarInset();
       }, 120));
       window.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('online', () => retryWidgetsWithTransientErrors(true));
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
       autoPauseReady = true;
@@ -4347,6 +4352,7 @@
     for (const t of state.timers.values()) clearTimeout(t);
     state.timers.clear();
     state.timerDue.clear();
+    state.widgetErrors.clear();
   }
 
   function suspendAutoPauseTimers() {
@@ -4383,6 +4389,10 @@
         if (!autoPaused) due.forEach((w) => { if (!isPluginDisabled(w)) loadWidget(w); });
       }, 0);
     }
+    // 之前处于网络/超时失败态的组件在恢复后也尽快重试一次。
+    setTimeout(() => {
+      if (!autoPaused) retryWidgetsWithTransientErrors(false);
+    }, 350);
     for (const st of players.values()) {
       if (st.audio && !st.audio.paused) {
         syncProgress(st);
@@ -4536,11 +4546,57 @@
     dot.className = `dot ${cls}`;
   }
 
-  async function loadWidget(w, force = false) {
+  // 开机或睡眠唤醒后的前几秒，网络、TLS 与本机 sidecar 可能尚未就绪。
+  // 对这类瞬时失败先保留已有画面并退避重试，避免把启动抖动直接显示成错误卡片。
+  const WidgetRetry = window.OhmydeskWidgetRetry;
+  if (!WidgetRetry) throw new Error('widget-retry.js 未加载，无法执行组件失败恢复');
+  const WIDGET_RETRY_DELAYS = WidgetRetry.RETRY_DELAYS;
+  const isTransientWidgetError = WidgetRetry.isTransientError;
+  const transientWidgetDataMessage = WidgetRetry.transientDataMessage;
+
+  function queueWidgetRetry(w, retryIndex, message) {
+    const delay = WIDGET_RETRY_DELAYS[retryIndex];
+    if (delay == null) return false;
+    state.widgetErrors.set(w.id, message);
+    state.timerDue.set(w.id, Date.now() + delay);
+    if (autoPaused) return true;
+    clearTimeout(state.timers.get(w.id));
+    const timer = setTimeout(() => {
+      state.timers.delete(w.id);
+      if (autoPaused) return;
+      if (document.hidden) {
+        state.timerDue.set(w.id, Date.now() + 60000);
+        const hiddenTimer = setTimeout(() => {
+          state.timers.delete(w.id);
+          if (!autoPaused) loadWidget(w);
+        }, 60000);
+        state.timers.set(w.id, hiddenTimer);
+        return;
+      }
+      loadWidget(w, false, retryIndex + 1);
+    }, delay);
+    state.timers.set(w.id, timer);
+    return true;
+  }
+
+  function retryWidgetsWithTransientErrors(force = false) {
+    if (autoPaused || document.hidden || !state.config?.widgets) return;
+    for (const w of state.config.widgets) {
+      if (isPluginDisabled(w)) continue;
+      const message = state.widgetErrors.get(w.id);
+      if (message && isTransientWidgetError(message)) loadWidget(w, force);
+    }
+  }
+
+  async function loadWidget(w, force = false, retryAttempt = 0) {
     if (isPluginDisabled(w)) return;
     if (w.type === 'jsplugin') syncWidgetPluginVersion(w);
     const card = $(`.card[data-id="${cssEscape(w.id)}"]`);
     if (!card) return;
+    clearTimeout(state.timers.get(w.id));
+    state.timers.delete(w.id);
+    state.timerDue.delete(w.id);
+    state.widgetErrors.delete(w.id);
     const startedAt = Date.now();
     const body = $('[data-body]', card);
     const dot = $('[data-dot]', card);
@@ -4562,6 +4618,12 @@
     setDot(dot, 'loading');
     try {
       const data = await fetchWidgetData(w, force);
+      const transientData = transientWidgetDataMessage(data);
+      if (transientData && retryAttempt < WIDGET_RETRY_DELAYS.length) {
+        queueWidgetRetry(w, retryAttempt, transientData);
+        return;
+      }
+      if (transientData) state.widgetErrors.set(w.id, transientData);
       // 性能监控：结构没变时原地更新数据，曲线由逐帧控制器平滑滚动，不重建节点
       if (!(w.type === 'runtime' && updateRuntimeWidget(body, w, data))) {
         disposeRuntimeWidget(body);
@@ -4573,10 +4635,16 @@
         if (w.type === 'runtime') mountRuntimeWidget(body, w, data);
       }
       markCardOpenUrl(card, data, w);
-      setDot(dot, 'ok');
+      setDot(dot, transientData ? 'err' : 'ok');
     } catch (err) {
+      const message = String(err && err.message ? err.message : err || '获取数据失败');
+      if (isTransientWidgetError(message) && retryAttempt < WIDGET_RETRY_DELAYS.length) {
+        queueWidgetRetry(w, retryAttempt, message);
+        return;
+      }
+      state.widgetErrors.set(w.id, message);
       disposeRuntimeWidget(body);
-      body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(err.message || '获取数据失败')}</span></div>`;
+      body.innerHTML = `<div class="error-box"><span>${icon('warning')}</span><span>${esc(message)}</span></div>`;
       setDot(dot, 'err');
     }
     state.updatedAt = Date.now();
