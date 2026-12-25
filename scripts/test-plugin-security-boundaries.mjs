@@ -408,10 +408,17 @@ async function main() {
           icon: 'http://127.0.0.1:17891/icon-ping.png?allowed=1',
         }],
       }, { type: 'jsplugin', id: 'r3-icon-allowed' });
+      // 渲染器给列表图标带 loading="lazy"；测试宿主挂在页面底部，离屏时
+      // Chromium 会推迟请求，导致是否加载取决于页面布局时序。这里强制 eager
+      // 并轮询 ping，只验证 manifest 授权后的网络边界。
+      host.querySelectorAll('img').forEach((img) => { img.loading = 'eager'; });
       document.body.appendChild(host);
       return { hasImg: Boolean(host.querySelector('img')) };
     });
-    await page.waitForTimeout(400);
+    const allowedDeadline = Date.now() + 3000;
+    while (iconPings.count <= allowedIconBefore && Date.now() < allowedDeadline) {
+      await page.waitForTimeout(25);
+    }
     if (!allowedIcon.hasImg || iconPings.count <= allowedIconBefore) {
       fail(`列表图标网络边界: 已声明 CORS 与 allowLocalNetwork 的图标未加载（img=${allowedIcon.hasImg}, pings=${iconPings.count - allowedIconBefore}）`);
     } else {
