@@ -2603,7 +2603,10 @@
           if (versionText) state.version = versionText;
         }
       } catch (_) { /* version.json 不存在时使用构建版本兜底 */ }
-      await ensureStore();
+      // 插件目录要依次尝试多个在线注册表；断网、代理未就绪或 CDN 缓慢时可能
+      // 连续等数秒。它不参与首屏配置与布局，改为后台加载，插件页仍会 await
+      // 同一个 state.storePromise，不会重复请求，也不会拖慢设置窗口启动。
+      void ensureStore().catch(() => { /* 目录加载失败由插件页降级处理 */ });
       applySavedCss();
       bindBackgroundVideoEvents();
       applyConfig();
@@ -2633,6 +2636,8 @@
       autoPauseReady = true;
       if (autoPaused) applyAutoPauseState();
       document.documentElement.dataset.ohmydeskBooted = '1';
+      // 启动略慢时兜底提示可能已出现；既然真实初始化已经完成，及时移除它。
+      document.getElementById('bootFallback')?.remove();
       startNativeHostStatusPolling();
     } catch (err) {
       showPageError(err, '主页加载失败');
