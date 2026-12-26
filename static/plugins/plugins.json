@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "name": "Ohmydesk Desktop 插件注册表",
-  "updated": "2026-12-19",
+  "updated": "2026-12-26",
   "spec": "https://github.com/Heartestrella/Ohmydesk/blob/ohmydesk/docs/PLUGIN-PUBLISHING.md",
   "plugins": [
     {
@@ -969,6 +969,25 @@
       "tags": [
         "系统与硬件",
         "外设"
+      ],
+      "official": false,
+      "engine": "js"
+    },
+    {
+      "id": "git-manager",
+      "source": "repo",
+      "repo": "ohmydesk/ohmydesk_git",
+      "ref": "v0.1.0",
+      "path": "",
+      "entry": "plugin.js",
+      "manifest": "plugin.manifest.json",
+      "name": "Git 管理",
+      "description": "在桌面查看本机 Git 仓库的当前分支、工作区改动和最近提交，支持多仓库与工作区自动发现。",
+      "author": "Ohmydesk",
+      "icon": "◈",
+      "tags": [
+        "开发与工具",
+        "Git"
       ],
       "official": false,
       "engine": "js"
