@@ -3196,6 +3196,24 @@ html[data-windows="on"] .card[data-topmost="1"] {
 }
 @media (prefers-reduced-motion: reduce) { .win-ghost { transition: none; } }
 
+/* 自由拖动卡片时的对齐参考线 */
+.align-guides {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  pointer-events: none;
+  overflow: hidden;
+}
+.align-guide {
+  position: absolute;
+  display: none;
+  background: var(--color-brand);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--color-brand) 35%, transparent);
+}
+.align-guide.on { display: block; }
+.align-guide-v { top: 0; bottom: 0; width: 1px; }
+.align-guide-h { left: 0; right: 0; height: 1px; }
+
 /* ---------- 滑动 tab 指示器 ---------- */
 .tabs { position: relative; isolation: isolate; }
 .tab-indicator {

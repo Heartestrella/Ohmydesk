@@ -162,6 +162,7 @@
   const WIN_MIN_H = 2;   // 窗口最小高度（行）
   const FREE_MIN_W = 200; // 自由布局最小宽度（px）
   const FREE_MIN_H = 96;  // 自由布局最小高度（px）
+  const ALIGN_SNAP_PX = 6; // 拖动卡片时的对齐吸附距离（px）
 
   const state = {
     config: null,
@@ -3694,6 +3695,74 @@
     return Math.max(220, window.innerHeight - taskbarInsetPx());
   }
 
+  function ensureAlignGuides() {
+    let layer = $('#alignGuides');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'alignGuides';
+      layer.className = 'align-guides';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.innerHTML = '<span class="align-guide align-guide-v"></span><span class="align-guide align-guide-h"></span>';
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+
+  function hideAlignGuides() {
+    const layer = $('#alignGuides');
+    if (!layer) return;
+    $$('.align-guide.on', layer).forEach((el) => el.classList.remove('on'));
+  }
+
+  function collectAlignTargets(grid, movingCard) {
+    const gridRect = grid.getBoundingClientRect();
+    const xs = [0, gridRect.width / 2, gridRect.width];
+    const ys = [0, Math.max(0, windowVisibleBottom() - gridRect.top)];
+    $$('.card', grid).forEach((card) => {
+      if (card === movingCard) return;
+      const r = card.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const left = r.left - gridRect.left;
+      const top = r.top - gridRect.top;
+      xs.push(left, left + r.width / 2, left + r.width);
+      ys.push(top, top + r.height / 2, top + r.height);
+    });
+    return { xs, ys };
+  }
+
+  function findAlignSnap(anchors, targets) {
+    let best = null;
+    for (const anchor of anchors) {
+      for (const target of targets) {
+        const delta = target - anchor;
+        const dist = Math.abs(delta);
+        if (dist > ALIGN_SNAP_PX) continue;
+        if (!best || dist < best.dist) best = { dist, delta, line: target };
+      }
+    }
+    return best;
+  }
+
+  function updateAlignGuides(xLine, yLine) {
+    const layer = ensureAlignGuides();
+    const gridRect = $('#grid')?.getBoundingClientRect();
+    if (!gridRect) return;
+    const v = $('.align-guide-v', layer);
+    const h = $('.align-guide-h', layer);
+    if (xLine != null) {
+      v.style.left = `${Math.round(gridRect.left + xLine)}px`;
+      v.classList.add('on');
+    } else {
+      v.classList.remove('on');
+    }
+    if (yLine != null) {
+      h.style.top = `${Math.round(gridRect.top + yLine)}px`;
+      h.classList.add('on');
+    } else {
+      h.classList.remove('on');
+    }
+  }
+
   function startFreeWindowMove(e, card) {
     if (e.button !== 0) return;
     const w = freeWidget(card.dataset.id);
@@ -3711,6 +3780,8 @@
     const sy = e.clientY;
     let moved = false;
     card.style.animation = 'none';
+    hideAlignGuides();
+    const alignTargets = collectAlignTargets(grid, card);
 
     const onMove = (ev) => {
       const dx = ev.clientX - sx;
@@ -3722,15 +3793,37 @@
         card.classList.add('win-dragging');
         document.body.classList.add('win-busy');
       }
-      const fx = clamp(start.fx + dx, 0, maxX);
-      const fy = clamp(start.fy + dy, 0, maxY);
+      let fx = clamp(start.fx + dx, 0, maxX);
+      let fy = clamp(start.fy + dy, 0, maxY);
+      let xLine = null;
+      let yLine = null;
+      if (!ev.altKey) {
+        const xSnap = findAlignSnap([fx, fx + rect.width / 2, fx + rect.width], alignTargets.xs);
+        if (xSnap) {
+          const snapped = clamp(fx + xSnap.delta, 0, maxX);
+          if (Math.abs(snapped - (fx + xSnap.delta)) < 0.5) {
+            fx = snapped;
+            xLine = xSnap.line;
+          }
+        }
+        const ySnap = findAlignSnap([fy, fy + rect.height / 2, fy + rect.height], alignTargets.ys);
+        if (ySnap) {
+          const snapped = clamp(fy + ySnap.delta, 0, maxY);
+          if (Math.abs(snapped - (fy + ySnap.delta)) < 0.5) {
+            fy = snapped;
+            yLine = ySnap.line;
+          }
+        }
+      }
       card.style.left = `${fx}px`;
       card.style.top = `${fy}px`;
+      updateAlignGuides(xLine, yLine);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      hideAlignGuides();
       document.body.classList.remove('win-busy');
       card.classList.remove('win-dragging');
       if (moved) {
