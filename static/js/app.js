@@ -508,7 +508,7 @@
     {
       type: 'weather',
       name: '天气',
-      description: 'Open-Meteo 实况 + 5 日预报 浏览器直连',
+      description: 'Open-Meteo 实况 + 小时/5 日自适应预报 浏览器直连',
       defaultTitle: '天气',
       defaultSize: 'medium',
       defaultTtl: 900,
@@ -1211,6 +1211,7 @@
     const url = 'https://api.open-meteo.com/v1/forecast'
       + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
       + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m'
+      + '&hourly=temperature_2m,weather_code,precipitation_probability'
       + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
       + `&temperature_unit=${unit}&timezone=auto&forecast_days=6`;
     const result = await fetchJsonWithFallback(url, {}, opts.fixture);
@@ -1230,6 +1231,31 @@
         max: (daily.temperature_2m_max || [])[idx],
       };
     });
+    const hourly = data.hourly || {};
+    const hourTimes = Array.isArray(hourly.time) ? hourly.time : [];
+    const nowHour = String(cur.time || '').slice(0, 13);
+    let startHour = nowHour ? hourTimes.findIndex((t) => String(t || '').slice(0, 13) >= nowHour) : 0;
+    if (startHour < 0) startHour = 0;
+    const hours = [];
+    const hourCodes = hourly.weather_code || [];
+    const hourTemps = hourly.temperature_2m || [];
+    const hourPrecips = hourly.precipitation_probability || [];
+    for (let i = startHour; i < hourTimes.length && hours.length < 24; i += 1) {
+      const temp = Number(hourTemps[i]);
+      if (!Number.isFinite(temp)) continue;
+      const [d, ico] = weatherInfo(hourCodes[i]);
+      const time = String(hourTimes[i] || '').slice(11, 16) || '--:--';
+      const precip = Number(hourPrecips[i]);
+      hours.push({
+        time,
+        label: hours.length === 0 ? '现在' : time,
+        icon: ico,
+        desc: d,
+        temp,
+        precip: Number.isFinite(precip) ? Math.round(precip) : null,
+        isNow: hours.length === 0,
+      });
+    }
     return {
       temp: cur.temperature_2m,
       feelsLike: cur.apparent_temperature,
@@ -1240,6 +1266,7 @@
       location: opts.location || '本地',
       unit: unit === 'fahrenheit' ? '°F' : '°C',
       daily: days,
+      hourly: hours,
       fallback: result.fallback,
       warning: result.warning,
     };
@@ -4731,8 +4758,9 @@
     if (!d) return '';
     const u = d.unit || '°C';
     const days = (d.daily || []).slice(1, 6);
+    const hours = (d.hourly || []).slice(0, 24);
     return `
-      <div class="weather">
+      <div class="weather${hours.length ? ' has-hourly' : ''}">
         <div class="weather-now">
           <div class="weather-icon">${glyphIcon(d.icon)}</div>
           <div>
@@ -4745,12 +4773,21 @@
           <span>湿度 ${d.humidity}%</span>
           <span>风速 ${Math.round(d.windSpeed)} km/h</span>
         </div>
-        ${days.length ? `<div class="forecast">${days.map((x) => `
+        ${days.length ? `<div class="forecast weather-daily">${days.map((x) => `
           <div class="fc">
             <span class="fc-day">${esc(x.weekday)}</span>
             <span class="fc-ico">${glyphIcon(x.icon)}</span>
             <span class="fc-temp">${Math.round(x.min)}°/${Math.round(x.max)}°</span>
           </div>`).join('')}</div>` : ''}
+        ${hours.length ? `<div class="forecast forecast-hourly weather-hourly">${hours.map((x) => {
+          const tip = `${x.time} ${x.desc} ${Math.round(x.temp)}${u}${x.precip != null && x.precip > 0 ? ` · 降水 ${x.precip}%` : ''}`;
+          return `
+          <div class="fc${x.isNow ? ' is-now' : ''}" title="${esc(tip)}">
+            <span class="fc-day">${esc(x.label)}</span>
+            <span class="fc-ico">${glyphIcon(x.icon)}</span>
+            <span class="fc-temp">${Math.round(x.temp)}°</span>
+          </div>`;
+        }).join('')}</div>` : ''}
         ${fallbackFoot(d)}
       </div>`;
   }

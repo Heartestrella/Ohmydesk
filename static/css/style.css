@@ -822,7 +822,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ---------- 天气 ---------- */
-.weather { display: flex; flex-direction: column; gap: 10px; }
+.weather { display: flex; flex-direction: column; gap: 10px; width: 100%; container: weather / inline-size; }
 
 .weather-now { display: flex; align-items: center; gap: 12px; }
 
@@ -875,6 +875,32 @@ a { color: inherit; text-decoration: none; }
 .fc-day { font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
 .fc-ico { font-size: 14px; line-height: 1.2; font-variant-emoji: text; color: var(--color-foreground-subtle); }
 .fc-temp { font-family: var(--font-mono); font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); white-space: nowrap; }
+
+/* 天气卡片按实际宽度在 5 日预报与逐小时预报之间自动切换。 */
+.forecast-hourly { display: none; gap: 2px; }
+.forecast-hourly .fc { flex: 1 1 0; padding: 0 1px; }
+.forecast-hourly .fc.is-now .fc-day { color: var(--color-foreground-subtle); font-weight: 600; }
+.forecast-hourly .fc:nth-child(n+9) { display: none; }
+
+@container weather (min-width: 460px) {
+  .weather.has-hourly .weather-daily { display: none; }
+  .weather.has-hourly .forecast-hourly { display: flex; }
+}
+@container weather (min-width: 580px) {
+  .forecast-hourly .fc:nth-child(n+9) { display: flex; }
+  .forecast-hourly .fc:nth-child(n+13) { display: none; }
+}
+@container weather (min-width: 760px) {
+  .forecast-hourly .fc:nth-child(n+13) { display: flex; }
+  .forecast-hourly .fc:nth-child(n+17) { display: none; }
+}
+@container weather (min-width: 960px) {
+  .forecast-hourly .fc:nth-child(n+17) { display: flex; }
+  .forecast-hourly .fc:nth-child(n+21) { display: none; }
+}
+@container weather (min-width: 1160px) {
+  .forecast-hourly .fc:nth-child(n+21) { display: flex; }
+}
 
 /* ---------- 系统 ---------- */
 .sys { display: flex; flex-direction: column; gap: 10px; }
