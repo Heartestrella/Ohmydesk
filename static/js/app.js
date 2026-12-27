@@ -10638,36 +10638,53 @@
     return `grid-template-columns:${cols.map(() => 'minmax(0,1fr)').join(' ')} 22px;`;
   }
 
+  function listRowHtml(cols, row) {
+    return cols.map((c) => `<input data-col="${esc(c.key)}" value="${esc(row?.[c.key] ?? '')}" placeholder="${esc(c.placeholder || '')}" autocomplete="off" spellcheck="false">`).join('')
+      + `<button type="button" class="list-del" data-del-row>${icon('close')}</button>`;
+  }
+
   function renderListEditor(field, value) {
-    const rows = Array.isArray(value) ? value : [];
+    const stored = Array.isArray(value) ? value : [];
+    // 空列表也先给一行空白输入，避免只看到表头和「添加一行」而不知道能填什么。
+    const rows = stored.length ? stored : [null];
     const cols = field.columns || [];
+    // 自定义插件设置来自 manifest，不在 state.modal.preset 里；把列定义随编辑器节点带下去，
+    // 后续新增行（addListRow）不再依赖 state.modal，设置窗口和弹窗都能正常渲染输入框。
+    const colsData = esc(encodeURIComponent(JSON.stringify(cols)));
     return `
-      <div class="list-editor" data-list="${esc(field.key)}">
+      <div class="list-editor" data-list="${esc(field.key)}" data-cols="${colsData}">
         <div class="list-head" style="${listGrid(cols)}">
           ${cols.map((c) => `<span>${esc(c.label)}</span>`).join('')}<span></span>
         </div>
         ${rows.map((row) => `
           <div class="list-row" style="${listGrid(cols)}">
-            ${cols.map((c) => `<input data-col="${esc(c.key)}" value="${esc(row?.[c.key] ?? '')}" placeholder="${esc(c.placeholder || '')}">`).join('')}
-            <button type="button" class="list-del" data-del-row>${icon('close')}</button>
+            ${listRowHtml(cols, row)}
           </div>`).join('')}
         <button type="button" class="list-add" data-add-row>${icon('plus')} 添加一行</button>
       </div>`;
   }
 
-  function addListRow(editor) {
+  function listEditorColumns(editor) {
+    try {
+      const cols = JSON.parse(decodeURIComponent(editor.dataset.cols || '[]'));
+      if (Array.isArray(cols)) return cols;
+    } catch (_) { /* 回退到旧逻辑 */ }
     const key = editor.dataset.list;
     const preset = state.modal?.preset;
     const field = (preset?.fields || []).find((f) => f.key === key);
-    const cols = field?.columns || [];
+    return field?.columns || [];
+  }
+
+  function addListRow(editor) {
+    const cols = listEditorColumns(editor);
+    if (!cols.length) return;
     const row = document.createElement('div');
     row.className = 'list-row';
     row.style.cssText = listGrid(cols);
-    row.innerHTML = cols
-      .map((c) => `<input data-col="${esc(c.key)}" placeholder="${esc(c.placeholder || '')}">`)
-      .join('') + `<button type="button" class="list-del" data-del-row>${icon('close')}</button>`;
+    row.innerHTML = listRowHtml(cols, null);
     const addBtn = editor.querySelector('[data-add-row]');
     editor.insertBefore(row, addBtn);
+    row.querySelector('input')?.focus();
   }
 
   const SHORTCUT_TYPE_DEFS = [
