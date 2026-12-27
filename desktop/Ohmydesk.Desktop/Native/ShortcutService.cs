@@ -35,14 +35,20 @@ public sealed class ShortcutService
     private readonly object _lock = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, string Icon)> IconCache = new(StringComparer.OrdinalIgnoreCase);
     private List<ShortcutItem> _items = new();
+    private List<string> _extraPaths = new();
     private DateTime _lastScan = DateTime.MinValue;
     private string _lastError = "";
     private bool _cacheLoaded;
+    private bool _extraLoaded;
     private bool _scanning;
 
     private static string CachePath => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "OhmydeskDesktop", "shortcuts-cache.json");
+
+    private static string ExtraPathsPath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OhmydeskDesktop", "shortcuts-extra.json");
 
     public int Count
     {
@@ -79,7 +85,11 @@ public sealed class ShortcutService
             if (!_cacheLoaded)
             {
                 _cacheLoaded = true;
-                if (!TryLoadCacheLocked())
+                if (TryLoadCacheLocked())
+                {
+                    MergeExtraItemsLocked(computeIcons: true);
+                }
+                else
                 {
                     // 第一次装：没有缓存只能同步扫一轮，之后都走缓存。
                     ScanLocked();
@@ -206,6 +216,181 @@ public sealed class ShortcutService
             hit = _items.FirstOrDefault(x => x.Id == id);
             return hit is null ? null : CloneServer(hit);
         }
+    }
+
+    /// <summary>
+    /// 接收从资源管理器拖入的文件/文件夹，持久化到单独的快捷项列表并并入 /shortcuts。
+    /// 只由原生热区的 WM_DROPFILES 调用，不接受页面直接传任意路径。
+    /// </summary>
+    public List<ShortcutItem> AddDroppedPaths(IEnumerable<string> rawPaths)
+    {
+        var added = new List<ShortcutItem>();
+        lock (_lock)
+        {
+            if (!_cacheLoaded)
+            {
+                _cacheLoaded = true;
+                if (!TryLoadCacheLocked())
+                {
+                    ScanLocked();
+                    SaveCacheLocked();
+                }
+            }
+            EnsureExtraLoadedLocked();
+
+            var changedItems = false;
+            var changedExtra = false;
+            var seenAdded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in rawPaths)
+            {
+                var path = NormalizePath(raw);
+                if (path.Length == 0) continue;
+                if (!Directory.Exists(path) && !File.Exists(path)) continue;
+
+                var item = BuildPathItem(path, "拖入");
+                if (item is null || string.IsNullOrWhiteSpace(item.Name)) continue;
+
+                var existing = _items.FirstOrDefault(x =>
+                    string.Equals(x.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+                if (existing is null)
+                {
+                    item.Icon = IconDataUrl(path);
+                    _items.Add(item);
+                    existing = item;
+                    changedItems = true;
+                }
+
+                var alreadyExtra = _extraPaths.Any(p =>
+                    string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+                if (!alreadyExtra && existing == item)
+                {
+                    // 新拖入的路径才写入持久化列表；如果它本来就是桌面扫描项，
+                    // 只在当前 selection 里引用即可，避免以后删掉桌面文件又被“复活”。
+                    _extraPaths.Add(path);
+                    changedExtra = true;
+                }
+
+                if (seenAdded.Add(existing.Id))
+                    added.Add(ClonePublic(existing));
+            }
+
+            if (changedExtra) SaveExtraLocked();
+            if (changedItems || changedExtra) SaveCacheLocked();
+        }
+        return added;
+    }
+
+    private void EnsureExtraLoadedLocked()
+    {
+        if (_extraLoaded) return;
+        _extraLoaded = true;
+        try
+        {
+            if (!File.Exists(ExtraPathsPath)) return;
+            var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(
+                File.ReadAllText(ExtraPathsPath));
+            if (list is null) return;
+            _extraPaths = list
+                .Select(NormalizePath)
+                .Where(p => p.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"shortcuts extra load failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private void SaveExtraLocked()
+    {
+        try
+        {
+            var dir = System.IO.Path.GetDirectoryName(ExtraPathsPath)!;
+            Directory.CreateDirectory(dir);
+            var tmp = ExtraPathsPath + ".tmp";
+            File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(_extraPaths));
+            File.Copy(tmp, ExtraPathsPath, true);
+            File.Delete(tmp);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"shortcuts extra save failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private void MergeExtraItemsLocked(bool computeIcons)
+    {
+        EnsureExtraLoadedLocked();
+        if (_extraPaths.Count == 0) return;
+        var seenIds = new HashSet<string>(_items.Select(x => x.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var path in _extraPaths)
+        {
+            if (!Directory.Exists(path) && !File.Exists(path)) continue;
+            try
+            {
+                var item = BuildPathItem(path, "拖入");
+                if (item is null || !seenIds.Add(item.Id)) continue;
+                if (computeIcons) item.Icon = IconDataUrl(path);
+                _items.Add(item);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"shortcuts extra item failed [{path}]: {ex.GetType().Name} {ex.Message}");
+            }
+        }
+    }
+
+    private static string NormalizePath(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        try
+        {
+            var value = raw.Trim().Trim('"');
+            if (value.Length == 0) return "";
+            return System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(value));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static ShortcutItem? BuildPathItem(string entry, string source)
+    {
+        if (Directory.Exists(entry))
+        {
+            var folderName = System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(entry));
+            return new ShortcutItem
+            {
+                Id = IdFor(entry),
+                Name = string.IsNullOrEmpty(folderName) ? entry : folderName,
+                Target = entry,
+                Source = source,
+                Kind = "folder",
+                Icon = "",
+                Path = entry
+            };
+        }
+
+        if (!File.Exists(entry)) return null;
+        if (entry.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            return ReadShellLink(entry, source);
+        if (entry.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+            return ReadInternetShortcut(entry, source);
+
+        var extension = System.IO.Path.GetExtension(entry);
+        var name = System.IO.Path.GetFileNameWithoutExtension(entry);
+        return new ShortcutItem
+        {
+            Id = IdFor(entry),
+            Name = string.IsNullOrEmpty(name) ? System.IO.Path.GetFileName(entry) : name,
+            Target = entry,
+            Source = source,
+            Kind = string.IsNullOrEmpty(extension) ? "file" : extension.TrimStart('.').ToLowerInvariant(),
+            Icon = "",
+            Path = entry
+        };
     }
 
     private static ShortcutItem ClonePublic(ShortcutItem item) => new()
@@ -353,6 +538,23 @@ public sealed class ShortcutService
             .OrderBy(x => x.Kind == "folder" ? 0 : 1)
             .ThenBy(x => x.Name.ToLowerInvariant(), StringComparer.Ordinal)
             .ToList();
+
+        var seenIds = new HashSet<string>(_items.Select(x => x.Id), StringComparer.OrdinalIgnoreCase);
+        EnsureExtraLoadedLocked();
+        foreach (var path in _extraPaths)
+        {
+            if (!Directory.Exists(path) && !File.Exists(path)) continue;
+            try
+            {
+                var item = BuildPathItem(path, "拖入");
+                if (item is null || !seenIds.Add(item.Id)) continue;
+                _items.Add(item);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{System.IO.Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
 
         // 图标是整轮扫描里最贵的部分（逐个 SHGetFileInfo + PNG 编码）。
         // 串行 + 每个都切回 WPF UI 线程要 9s，首屏请求 5s 就超时；这里改用 GDI+ 在本线程取，

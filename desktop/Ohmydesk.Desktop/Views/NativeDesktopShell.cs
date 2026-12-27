@@ -671,9 +671,44 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             $"window.__ohmydeskContextMenuAt && window.__ohmydeskContextMenuAt({clientX},{clientY})");
     }
 
+    /// <summary>资源管理器拖入文件/文件夹到桌面：登记成快捷项并通知页面更新目标卡片。</summary>
+    private void OnFilesDropped(IReadOnlyList<string> paths, double x, double y)
+    {
+        if (_closing) return;
+        // WM_DROPFILES 在 UI 线程到达；登记/取图标放到后台，避免一次拖入很多文件时卡住桌面层。
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var items = _host.AddDroppedShortcuts(paths);
+                var payload = DesktopDropMessage.Build(x, y, items, items.Count == 0 ? "没有可添加的文件或文件夹" : "");
+                void Send()
+                {
+                    if (_closing) return;
+                    try
+                    {
+                        _core?.PostWebMessageAsJson(payload);
+                    }
+                    catch (Exception ex)
+                    {
+                        DesktopLog.Write($"drop message failed: {ex.GetType().Name} {ex.Message}");
+                    }
+                }
+
+                if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return;
+                if (_dispatcher.CheckAccess()) Send();
+                else _dispatcher.BeginInvoke(Send);
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Write($"files dropped failed: {ex.GetType().Name} {ex.Message}");
+            }
+        });
+    }
+
     private void EnsureHotZone()
     {
-        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView, OpenPageContextMenuAt);
+        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView, OpenPageContextMenuAt, OnFilesDropped);
         if (!_hotZone.EnsureCreated()) return;
 
         var dpi = GetDpiScale();

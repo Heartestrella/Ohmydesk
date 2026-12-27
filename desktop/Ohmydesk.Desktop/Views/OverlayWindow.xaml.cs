@@ -422,11 +422,47 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     /// 壁纸层渲染在图标下面，鼠标命中的是桌面图标列表，页面收不到任何输入。
     /// 这里额外挂一个透明的热区窗口在图标之上，只把卡片矩形内的点击转进页面。
     /// </summary>
-    private void EnsureHotZone()
+    private void OnFilesDropped(IReadOnlyList<string> paths, double x, double y)
+{
+    if (_closingForExit) return;
+    _ = Task.Run(() =>
+    {
+        try
+        {
+            var items = _host.AddDroppedShortcuts(paths);
+            var payload = DesktopDropMessage.Build(x, y, items, items.Count == 0 ? "没有可添加的文件或文件夹" : "");
+            void Send()
+            {
+                if (_closingForExit) return;
+                try
+                {
+                    View.CoreWebView2?.PostWebMessageAsJson(payload);
+                }
+                catch (Exception ex)
+                {
+                    DesktopLog.Write($"drop message failed: {ex.GetType().Name} {ex.Message}");
+                }
+            }
+
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            if (Dispatcher.CheckAccess()) Send();
+            else Dispatcher.BeginInvoke(Send);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"files dropped failed: {ex.GetType().Name} {ex.Message}");
+        }
+    });
+}
+
+private void EnsureHotZone()
     {
         if (_composition == null || _layer != DesktopLayer.DesktopBottom) return;
 
-        _hotZone ??= new DesktopHotZone((msg, wParam, lParam) => TryForwardMouse(msg, wParam, lParam, _hotZone?.Handle ?? IntPtr.Zero));
+        _hotZone ??= new DesktopHotZone(
+            (msg, wParam, lParam) => TryForwardMouse(msg, wParam, lParam, _hotZone?.Handle ?? IntPtr.Zero),
+            null,
+            OnFilesDropped);
         if (_hotZone.EnsureCreated()) SyncHotZone();
     }
 

@@ -1290,6 +1290,16 @@ button.plugin-list-item {
   opacity: .55;
   animation: plugin-launch-pulse .9s ease-in-out infinite;
 }
+.card-shortcuts .plugin-list-item.is-drop-added {
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+  animation: plugin-drop-in .38s cubic-bezier(.2, 1.25, .4, 1);
+}
+@keyframes plugin-drop-in {
+  0% { opacity: 0; transform: scale(.82); }
+  65% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
 .plugin-launch-state {
   position: absolute;
   left: 3px;

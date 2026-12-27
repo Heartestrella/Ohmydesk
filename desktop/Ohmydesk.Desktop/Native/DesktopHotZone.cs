@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 
 namespace Ohmydesk.Desktop.Native;
@@ -27,6 +28,7 @@ internal sealed class DesktopHotZone : IDisposable
 
     private readonly Func<int, IntPtr, IntPtr, bool> _forward;
     private readonly Action<int, int>? _openMenu;
+    private readonly Action<IReadOnlyList<string>, double, double>? _filesDropped;
 
     private IntPtr _hwnd;
     private List<Rect> _regions = new();
@@ -39,10 +41,14 @@ internal sealed class DesktopHotZone : IDisposable
     private bool _forwardDesktop;
     private bool _cursorOverRegions;
 
-    public DesktopHotZone(Func<int, IntPtr, IntPtr, bool> forward, Action<int, int>? openMenu = null)
+    public DesktopHotZone(
+        Func<int, IntPtr, IntPtr, bool> forward,
+        Action<int, int>? openMenu = null,
+        Action<IReadOnlyList<string>, double, double>? filesDropped = null)
     {
         _forward = forward;
         _openMenu = openMenu;
+        _filesDropped = filesDropped;
     }
 
     public IntPtr Handle => _hwnd;
@@ -85,6 +91,8 @@ internal sealed class DesktopHotZone : IDisposable
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
 
         Instances[_hwnd] = this;
+        // 让热区接受资源管理器拖入的文件/文件夹（WM_DROPFILES）。
+        Win32.DragAcceptFiles(_hwnd, true);
         DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X}({Win32.GetClassName(host)}) {work.Width}x{work.Height} at {work.X},{work.Y}");
         return true;
     }
@@ -262,6 +270,10 @@ internal sealed class DesktopHotZone : IDisposable
                 else ForwardDesktop(msg, wParam, lParam);
                 return IntPtr.Zero;
 
+            case Win32.WM_DROPFILES:
+                HandleDropFiles(wParam);
+                return IntPtr.Zero;
+
             case Win32.WM_MOUSEWHEEL:
             case Win32.WM_MOUSEHWHEEL:
                 if (IsInsideScreen(lParam)) ForwardToWebView(msg, wParam, lParam);
@@ -269,6 +281,39 @@ internal sealed class DesktopHotZone : IDisposable
 
             default:
                 return Win32.DefWindowProcW(_hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private void HandleDropFiles(IntPtr hDrop)
+    {
+        try
+        {
+            var paths = new List<string>();
+            var count = Win32.DragQueryFileW(hDrop, 0xFFFFFFFF, null, 0);
+            // 用当前光标位置换算客户区坐标，避免 DragQueryPoint 在不同 Windows
+            // 版本上的坐标系差异（屏幕/客户端）导致拖入位置命中错卡片。
+            var point = new Win32.POINT();
+            if (!Win32.GetCursorPos(out point) || !Win32.ScreenToClient(_hwnd, ref point))
+                Win32.DragQueryPoint(hDrop, out point);
+            for (uint i = 0; i < count; i++)
+            {
+                var length = Win32.DragQueryFileW(hDrop, i, null, 0);
+                if (length == 0) continue;
+                var buffer = new StringBuilder((int)length + 2);
+                if (Win32.DragQueryFileW(hDrop, i, buffer, (uint)buffer.Capacity) > 0)
+                    paths.Add(buffer.ToString());
+            }
+
+            if (paths.Count == 0 || _filesDropped is null) return;
+            _filesDropped(paths, point.X / _scaleX, point.Y / _scaleY);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"hot zone drop failed: {ex.GetType().Name} {ex.Message}");
+        }
+        finally
+        {
+            Win32.DragFinish(hDrop);
         }
     }
 

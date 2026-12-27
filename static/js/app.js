@@ -257,7 +257,12 @@
   if (hostWebView && typeof hostWebView.addEventListener === 'function') {
     hostWebView.addEventListener('message', (event) => {
       const data = event && event.data;
-      if (!data || typeof data !== 'object' || data.type !== 'ohmydesk.pause') return;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'ohmydesk.files-dropped') {
+        void handleDroppedShortcutFiles(data);
+        return;
+      }
+      if (data.type !== 'ohmydesk.pause') return;
       setAutoPaused(Boolean(data.paused), data.reason || '');
     });
     try {
@@ -4775,6 +4780,85 @@
     state.updatedAt = Date.now();
     refreshStatus(false);
     schedule(w, Date.now() - startedAt);
+  }
+
+  function shortcutWidgetNearPoint(x, y) {
+    const widgets = new Map((state.config?.widgets || []).map((w) => [String(w.id), w]));
+    const cards = [...document.querySelectorAll('.card.card-shortcuts[data-id]')];
+    let best = null;
+    let bestDist = Infinity;
+    for (const card of cards) {
+      const w = widgets.get(String(card.dataset.id || ''));
+      if (!w || w.type !== 'jsplugin') continue;
+      const r = card.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const dist = dx * dx + dy * dy;
+      if (dist === 0) return w;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = w;
+      }
+    }
+    return best;
+  }
+
+  // 热区收到资源管理器拖入后，把条目加入最近的桌面应用卡片。
+  // 有显式勾选白名单的卡片追加 selection；全量模式刷新后直接出现。
+  async function handleDroppedShortcutFiles(data) {
+    const items = Array.isArray(data?.items) ? data.items.filter((it) => it && it.id) : [];
+    if (!items.length) {
+      toast(String(data?.error || '没有可添加的文件或文件夹'), 'err', 2600);
+      return;
+    }
+    const x = Number(data.x);
+    const y = Number(data.y);
+    const w = shortcutWidgetNearPoint(Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0);
+    if (!w) {
+      const label = items.length === 1 ? (items[0].name || '1 项') : `${items.length} 项`;
+      toast(`已登记 ${label}，但当前页面没有「桌面应用」组件`, 'err', 3200);
+      return;
+    }
+
+    const title = w.title || '桌面应用';
+    const ids = [...new Set(items.map((it) => String(it.id || '').trim()).filter(Boolean))];
+    const selection = Array.isArray(w.options?.selection)
+      ? w.options.selection.map((id) => String(id || '').trim()).filter(Boolean)
+      : null;
+    const addedIds = [];
+    if (selection) {
+      const existing = new Set(selection);
+      for (const id of ids) {
+        if (existing.has(id)) continue;
+        selection.push(id);
+        existing.add(id);
+        addedIds.push(id);
+      }
+      w.options = { ...(w.options || {}), selection };
+      if (addedIds.length) persistSoon();
+    } else {
+      addedIds.push(...ids);
+    }
+
+    await loadWidget(w, true);
+    const card = document.querySelector(`.card[data-id="${cssEscape(w.id)}"]`);
+    if (card) {
+      const markIds = addedIds.length ? addedIds : ids;
+      for (const id of markIds) {
+        const el = card.querySelector(`.plugin-list-item[data-plugin-target="${cssEscape(id)}"]`);
+        if (!el) continue;
+        el.classList.add('is-drop-added');
+        setTimeout(() => el.classList.remove('is-drop-added'), 1800);
+      }
+    }
+
+    if (addedIds.length) {
+      const label = items.length === 1 ? (items[0].name || '1 项') : `${items.length} 项`;
+      toast(`已添加到「${title}」：${label}`, 'ok', 2400);
+    } else {
+      toast(`「${title}」中已存在`, 'ok', 1800);
+    }
   }
 
   function armWidgetTimer(w, delay) {

@@ -50,6 +50,8 @@ internal static class Win32
     public const int WM_MBUTTONDOWN = 0x0207;
     public const int WM_MBUTTONUP = 0x0208;
     public const int WM_MBUTTONDBLCLK = 0x0209;
+    public const int WM_DROPFILES = 0x0233;
+    public const int WS_EX_ACCEPTFILES = 0x00000010;
     public const int WM_MOUSEWHEEL = 0x020A;
     public const int WM_XBUTTONDOWN = 0x020B;
     public const int WM_XBUTTONUP = 0x020C;
@@ -169,6 +171,18 @@ internal static class Win32
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GlobalUnlock(IntPtr hMem);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern void DragAcceptFiles(IntPtr hwnd, bool fAccept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint DragQueryFileW(IntPtr hDrop, uint iFile, StringBuilder? lpszFile, uint cch);
+
+    [DllImport("shell32.dll")]
+    public static extern bool DragQueryPoint(IntPtr hDrop, out POINT point);
+
+    [DllImport("shell32.dll")]
+    public static extern void DragFinish(IntPtr hDrop);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr ShellExecuteW(

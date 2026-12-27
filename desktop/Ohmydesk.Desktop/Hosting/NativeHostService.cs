@@ -76,6 +76,9 @@ public sealed class NativeHostService : IDisposable
     public Action? RequestOverlayToggle { get; set; }
     public Action? RequestExit { get; set; }
 
+    /// <summary>热区收到资源管理器拖入后登记快捷项；仅由原生层调用。</summary>
+    public List<ShortcutItem> AddDroppedShortcuts(IEnumerable<string> paths) => _shortcuts.AddDroppedPaths(paths);
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         StaticRoot = ResolveStaticRoot();
