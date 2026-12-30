@@ -258,7 +258,16 @@
     hostWebView.addEventListener('message', (event) => {
       const data = event && event.data;
       if (!data || typeof data !== 'object') return;
+      if (data.type === 'ohmydesk.files-drag') {
+        updateShortcutDropTarget(Number(data.x), Number(data.y));
+        return;
+      }
+      if (data.type === 'ohmydesk.files-drag-leave') {
+        clearShortcutDropTarget();
+        return;
+      }
       if (data.type === 'ohmydesk.files-dropped') {
+        clearShortcutDropTarget();
         void handleDroppedShortcutFiles(data);
         return;
       }
@@ -4078,7 +4087,6 @@
       const handle = e.target.closest('.win-handle');
       const grip = e.target.closest('[data-win-grip]');
       const head = e.target.closest('.card-head');
-      const body = e.target.closest('.card-body');
       const shortcuts = card.classList.contains('card-shortcuts');
       const interactive = e.target.closest('button, input, select, textarea, a, [contenteditable="true"], video, audio, .pl-bar, .pd-seek, .plugin-upload-drop, .plugin-upload-select-btn, iframe');
       // 钉住的卡片只锁位置，不锁右键菜单；提示一次避免用户以为卡死。
@@ -4099,39 +4107,18 @@
         startWindowMove(e, card);
         return;
       }
-      // 桌面应用卡片：整条标题栏都能拖（阈值区分双击重命名）；
-      // 图标本身仍然留给图标拖动排序与双击打开，正文空白区域也能拖动整个卡片。
-      if (head && !interactive) {
+      // 只有标题栏能移动卡片：标题栏空白区/标题文字按下即拖动，
+      // 桌面应用卡片用阈值区分“轻点重命名”和“拖动”。
+      // 标题栏上的按钮等交互元素保持原生行为，不触发拖动。
+      if (head) {
+        if (interactive) return;
         e.stopPropagation();
         if (shortcuts) startThresholdWindowMove(e, card, head);
         else startWindowMove(e, card);
         return;
       }
-      if (shortcuts && e.target.closest('.plugin-list-item')) return;
-      // 上传区本身要响应点击选择文件，但用户也会直接抓住它拖卡片。
-      // 按下时先不抢点击，移动超过阈值才升级为窗口拖动。
-      const uploadDrop = e.target.closest('.plugin-upload-drop');
-      if (uploadDrop) {
-        e.stopPropagation();
-        startThresholdWindowMove(e, card, uploadDrop);
-        return;
-      }
-      // 标准 grid/list 插件的大图标本身就是按钮；按下后拖动超过阈值
-      // 仍然移动卡片，短按则交给 click 执行插件动作。
-      const listAction = e.target.closest('.plugin-list-item[data-plugin-action]');
-      if (listAction) {
-        e.stopPropagation();
-        startThresholdWindowMove(e, card, listAction);
-        return;
-      }
-      // 很多插件卡片大面积被按钮/链接占满，用户仍然应该能直接抓住卡片拖动：
-      // 表单控件保持原样，其余可点击元素用阈值区分短按和拖动，正文空白处直接拖动。
-      if (!body) return;
-      if (e.target.closest('input, select, textarea, [contenteditable="true"], video, audio, iframe, .pl-bar, .pd-seek')) return;
-      const clickable = e.target.closest('button, a, [role="button"], [data-plugin-action], .plugin-list-item');
-      e.stopPropagation();
-      if (clickable) startThresholdWindowMove(e, card, clickable);
-      else startWindowMove(e, card);
+      // 正文（空白处、上传区、图标列表、按钮）一律不再作为窗口拖动手柄，
+      // 交给插件自己的点击、选择、滚动和图标拖动排序处理。
     }, true);
 
     // 自由布局允许重叠，被盖住的卡片连四角缩放手柄都会点不到。
@@ -4822,9 +4809,39 @@
     return best;
   }
 
+  // 资源管理器拖动文件/快捷方式经过桌面时，宿主持续发来 ohmydesk.files-drag：
+  // 先把即将接收条目的「桌面应用」卡片高亮出来（和松手落点的“最近卡片”判定一致），
+  // 松手后再由 handleDroppedShortcutFiles 真正入库。
+  let shortcutDropCard = null;
+
+  function clearShortcutDropTarget() {
+    if (!shortcutDropCard) return;
+    shortcutDropCard.classList.remove('is-drop-target');
+    shortcutDropCard.removeAttribute('data-drop-hint');
+    shortcutDropCard = null;
+  }
+
+  function updateShortcutDropTarget(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      clearShortcutDropTarget();
+      return;
+    }
+    const w = shortcutWidgetNearPoint(x, y);
+    const card = w
+      ? document.querySelector(`.card.card-shortcuts[data-id="${cssEscape(w.id)}"]`)
+      : null;
+    if (card === shortcutDropCard) return;
+    clearShortcutDropTarget();
+    if (!card) return;
+    shortcutDropCard = card;
+    card.dataset.dropHint = '松开即可添加';
+    card.classList.add('is-drop-target');
+  }
+
   // 热区收到资源管理器拖入后，把条目加入最近的桌面应用卡片。
   // 有显式勾选白名单的卡片追加 selection；全量模式刷新后直接出现。
   async function handleDroppedShortcutFiles(data) {
+    clearShortcutDropTarget();
     const items = Array.isArray(data?.items) ? data.items.filter((it) => it && it.id) : [];
     if (!items.length) {
       toast(String(data?.error || '没有可添加的文件或文件夹'), 'err', 2600);
@@ -10929,7 +10946,6 @@
             </div>
           </div>
           <div class="shortcut-picker-filters" data-shortcut-filters></div>
-          <div class="shortcut-picker-selected" data-shortcut-selected></div>
           <div class="shortcut-picker-list" data-shortcut-list>
             <p class="css-hint">正在读取桌面项目…</p>
           </div>
@@ -11011,19 +11027,6 @@
     if (label) {
       const shown = tiles.filter((tile) => !tile.hidden).length;
       label.textContent = `已选 ${checked.length} 项 · 当前筛选 ${shown} 项 · 共 ${tiles.length} 项`;
-    }
-    const selectedList = picker.querySelector('[data-shortcut-selected]');
-    if (selectedList) {
-      selectedList.replaceChildren();
-      checked.slice().sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder)).forEach((tile) => {
-        const label = tile.querySelector('.shortcut-picker-name')?.textContent || tile.dataset.id;
-        const row = document.createElement('span');
-        row.className = 'shortcut-picker-selected-item';
-        row.textContent = `${tile.dataset.pickOrder}. ${label}`;
-        const up = document.createElement('button'); up.type = 'button'; up.textContent = '↑'; up.title = '上移'; up.dataset.shortcutMove = '-1';
-        const down = document.createElement('button'); down.type = 'button'; down.textContent = '↓'; down.title = '下移'; down.dataset.shortcutMove = '1';
-        row.dataset.id = tile.dataset.id; row.append(up, down); selectedList.append(row);
-      });
     }
   }
 
@@ -12508,21 +12511,6 @@
       }
       const shortcutPicker = e.target.closest('[data-shortcut-picker]');
       if (shortcutPicker) {
-        const moveButton = e.target.closest('[data-shortcut-move]');
-        if (moveButton) {
-          const ordered = $$('.shortcut-picker-tile', shortcutPicker)
-            .filter((tile) => tile.querySelector('[data-shortcut-check]')?.checked)
-            .sort((a, b) => Number(a.dataset.pickOrder) - Number(b.dataset.pickOrder));
-          const row = moveButton.closest('.shortcut-picker-selected-item');
-          const index = ordered.findIndex((tile) => tile.dataset.id === row?.dataset.id);
-          const next = index + Number(moveButton.dataset.shortcutMove);
-          if (index >= 0 && next >= 0 && next < ordered.length) {
-            [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
-            ordered.forEach((tile, order) => { tile.dataset.pickOrder = String(order + 1); });
-            updateShortcutPickerCount(shortcutPicker);
-          }
-          return;
-        }
         if (e.target.closest('[data-shortcut-search-clear]')) {
           resetShortcutPickerSearch(shortcutPicker);
           return;

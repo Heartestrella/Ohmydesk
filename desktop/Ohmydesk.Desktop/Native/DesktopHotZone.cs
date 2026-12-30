@@ -29,8 +29,12 @@ internal sealed class DesktopHotZone : IDisposable
     private readonly Func<int, IntPtr, IntPtr, bool> _forward;
     private readonly Action<int, int>? _openMenu;
     private readonly Action<IReadOnlyList<string>, double, double>? _filesDropped;
+    private readonly Action<double, double>? _filesDragOver;
+    private readonly Action? _filesDragLeave;
 
     private IntPtr _hwnd;
+    private HotZoneDropTarget? _dropTarget;
+    private bool _fileDragActive;
     private List<Rect> _regions = new();
     private double _scaleX = 1;
     private double _scaleY = 1;
@@ -44,11 +48,15 @@ internal sealed class DesktopHotZone : IDisposable
     public DesktopHotZone(
         Func<int, IntPtr, IntPtr, bool> forward,
         Action<int, int>? openMenu = null,
-        Action<IReadOnlyList<string>, double, double>? filesDropped = null)
+        Action<IReadOnlyList<string>, double, double>? filesDropped = null,
+        Action<double, double>? filesDragOver = null,
+        Action? filesDragLeave = null)
     {
         _forward = forward;
         _openMenu = openMenu;
         _filesDropped = filesDropped;
+        _filesDragOver = filesDragOver;
+        _filesDragLeave = filesDragLeave;
     }
 
     public IntPtr Handle => _hwnd;
@@ -91,10 +99,49 @@ internal sealed class DesktopHotZone : IDisposable
             Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
 
         Instances[_hwnd] = this;
-        // 让热区接受资源管理器拖入的文件/文件夹（WM_DROPFILES）。
-        Win32.DragAcceptFiles(_hwnd, true);
+        // 让热区接受资源管理器拖入的文件/文件夹：优先注册 OLE 拖放目标，
+        // 这样拖动过程中（DragEnter/DragOver/DragLeave）就能通知页面高亮目标卡片；
+        // 注册失败时退回 WM_DROPFILES（只有松手时才收到）。
+        if (!RegisterDropTarget())
+        {
+            Win32.DragAcceptFiles(_hwnd, true);
+            DesktopLog.Write("hot zone OLE drop unavailable, fallback to WM_DROPFILES");
+        }
         DesktopLog.Write($"hot zone created 0x{_hwnd.ToInt64():X} parent=0x{host.ToInt64():X}({Win32.GetClassName(host)}) {work.Width}x{work.Height} at {work.X},{work.Y}");
         return true;
+    }
+
+    private bool RegisterDropTarget()
+    {
+        // 重复创建窗口时先撤销旧的注册；OleInitialize 在同一线程重复调用是幂等的（按引用计数）。
+        if (_dropTarget is not null)
+        {
+            Win32.RevokeDragDrop(_hwnd);
+            _dropTarget = null;
+        }
+        var hr = Win32.OleInitialize(IntPtr.Zero);
+        if (hr < 0)
+        {
+            DesktopLog.Write($"hot zone OleInitialize failed hr=0x{hr:X8}");
+            return false;
+        }
+        try
+        {
+            var target = new HotZoneDropTarget(this);
+            hr = Win32.RegisterDragDrop(_hwnd, target);
+            if (hr != 0)
+            {
+                DesktopLog.Write($"hot zone RegisterDragDrop failed hr=0x{hr:X8} win32={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+            _dropTarget = target;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"hot zone RegisterDragDrop threw {ex.GetType().Name} {ex.Message}");
+            return false;
+        }
     }
 
     public void UpdateRegions(IEnumerable<Rect> regionsDip, double scaleX, double scaleY)
@@ -111,9 +158,91 @@ internal sealed class DesktopHotZone : IDisposable
         if (_hwnd != IntPtr.Zero)
         {
             Instances.Remove(_hwnd);
+            if (_dropTarget is not null)
+            {
+                Win32.RevokeDragDrop(_hwnd);
+                _dropTarget = null;
+            }
+            if (_fileDragActive)
+            {
+                _fileDragActive = false;
+                _filesDragLeave?.Invoke();
+            }
             if (Win32.IsWindow(_hwnd)) Win32.DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }
+    }
+
+    /// <summary>OLE DragEnter：带着文件进入热区。只有 CF_HDROP 拖入才接受。</summary>
+    internal int DragEnterFiles(IReadOnlyList<string> paths, int screenX, int screenY, int effect)
+    {
+        if (paths.Count == 0 || _filesDropped is null) return Win32.DROPEFFECT_NONE;
+        _fileDragActive = true;
+        NotifyDragOver(screenX, screenY);
+        return PickDropEffect(effect);
+    }
+
+    /// <summary>OLE DragOver：拖动过程中持续通知页面当前光标位置（DIP），用来切换高亮卡片。</summary>
+    internal int DragOverFiles(int screenX, int screenY, int effect)
+    {
+        if (!_fileDragActive) return Win32.DROPEFFECT_NONE;
+        NotifyDragOver(screenX, screenY);
+        return PickDropEffect(effect);
+    }
+
+    /// <summary>OLE DragLeave：拖出热区或按 Esc 取消，通知页面撤掉高亮。</summary>
+    internal void DragLeaveFiles()
+    {
+        if (!_fileDragActive) return;
+        _fileDragActive = false;
+        _filesDragLeave?.Invoke();
+    }
+
+    /// <summary>OLE Drop：松手。路径交给宿主登记并通知页面添加；返回的 effect 绝不带 MOVE。</summary>
+    internal int DropFiles(IReadOnlyList<string> paths, int screenX, int screenY, int effect)
+    {
+        var wasActive = _fileDragActive;
+        _fileDragActive = false;
+        var accepted = paths.Count > 0 && _filesDropped is not null;
+        if (accepted && TryScreenToDip(screenX, screenY, out var dipX, out var dipY))
+        {
+            _filesDropped!(paths, dipX, dipY);
+        }
+        else if (wasActive)
+        {
+            _filesDragLeave?.Invoke();
+        }
+        return accepted ? PickDropEffect(effect) : Win32.DROPEFFECT_NONE;
+    }
+
+    private void NotifyDragOver(int screenX, int screenY)
+    {
+        if (_filesDragOver is null) return;
+        if (!TryScreenToDip(screenX, screenY, out var dipX, out var dipY)) return;
+        _filesDragOver(dipX, dipY);
+    }
+
+    private bool TryScreenToDip(int screenX, int screenY, out double dipX, out double dipY)
+    {
+        dipX = 0;
+        dipY = 0;
+        if (_hwnd == IntPtr.Zero) return false;
+        var point = new Win32.POINT { X = screenX, Y = screenY };
+        if (!Win32.ScreenToClient(_hwnd, ref point)) return false;
+        dipX = point.X / _scaleX;
+        dipY = point.Y / _scaleY;
+        return true;
+    }
+
+    /// <summary>
+    /// 只接受复制（或链接），绝不回 MOVE：否则资源管理器会把源文件移动到
+    /// 热区登记的快捷方式目录里，原位置的文件就没了。
+    /// </summary>
+    private static int PickDropEffect(int allowed)
+    {
+        if ((allowed & Win32.DROPEFFECT_COPY) != 0) return Win32.DROPEFFECT_COPY;
+        if ((allowed & Win32.DROPEFFECT_LINK) != 0) return Win32.DROPEFFECT_LINK;
+        return Win32.DROPEFFECT_NONE;
     }
 
     private static void RegisterClassOnce()

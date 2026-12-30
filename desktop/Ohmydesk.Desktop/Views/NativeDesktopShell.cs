@@ -53,6 +53,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _core;
     private DesktopHotZone? _hotZone;
+    private int _lastDragX = int.MinValue;
+    private int _lastDragY = int.MinValue;
     private KeyboardForwarder? _keyboard;
     private DispatcherTimer? _keyboardGuard;
     private DispatcherTimer? _pauseWatch;
@@ -680,9 +682,53 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             $"window.__ohmydeskContextMenuAt && window.__ohmydeskContextMenuAt({clientX},{clientY})");
     }
 
+    /// <summary>资源管理器拖着文件/快捷方式经过热区：把光标位置（DIP）发给页面高亮落点卡片。</summary>
+    private void OnFilesDragOver(double x, double y)
+    {
+        if (_closing || _core is null) return;
+        // DragOver 频率很高，光标在同一个 DIP 像素内移动时不重复发消息。
+        var ix = (int)Math.Round(x);
+        var iy = (int)Math.Round(y);
+        if (ix == _lastDragX && iy == _lastDragY) return;
+        _lastDragX = ix;
+        _lastDragY = iy;
+        try
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                type = "ohmydesk.files-drag",
+                x = Math.Round(x, 1),
+                y = Math.Round(y, 1)
+            });
+            _core.PostWebMessageAsJson(payload);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"files drag message failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    /// <summary>拖出热区或按 Esc 取消：通知页面撤掉高亮。</summary>
+    private void OnFilesDragLeave()
+    {
+        _lastDragX = int.MinValue;
+        _lastDragY = int.MinValue;
+        if (_closing || _core is null) return;
+        try
+        {
+            _core.PostWebMessageAsJson("{\"type\":\"ohmydesk.files-drag-leave\"}");
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"files drag leave message failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
     /// <summary>资源管理器拖入文件/文件夹到桌面：登记成快捷项并通知页面更新目标卡片。</summary>
     private void OnFilesDropped(IReadOnlyList<string> paths, double x, double y)
     {
+        _lastDragX = int.MinValue;
+        _lastDragY = int.MinValue;
         if (_closing) return;
         // WM_DROPFILES 在 UI 线程到达；登记/取图标放到后台，避免一次拖入很多文件时卡住桌面层。
         _ = Task.Run(() =>
@@ -717,7 +763,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
 
     private void EnsureHotZone()
     {
-        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView, OpenPageContextMenuAt, OnFilesDropped);
+        _hotZone ??= new DesktopHotZone(ForwardMouseToWebView, OpenPageContextMenuAt, OnFilesDropped, OnFilesDragOver, OnFilesDragLeave);
         if (!_hotZone.EnsureCreated()) return;
 
         var dpi = GetDpiScale();

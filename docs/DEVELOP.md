@@ -143,7 +143,8 @@ git diff --check
 - **重渲染后补绑定**：每次 `innerHTML = ...` 之后，确认新节点重新绑定了交互。
 - **持久化要防丢**：保存列表时保留“当前不可见但已选中”的 ID，避免宿主返回不完整列表时把用户配置删掉。
 - **拖动要有阈值**：`pointerdown` 后移动超过约 6px 才进入拖动，避免单击误触发；松手后短时间内拦截 click，防止误启动应用。
-- **移动只认把手**：卡片标题栏空白区、内容区不能整卡拖动；只有 `[data-win-grip]` 命中时才调用 `startWindowMove`。桌面应用卡片在 grip 判断之后要直接 `return`，不要再落到整卡拖动逻辑。
+- **移动只认标题栏**：只有 `.card-head` 标题栏（空白区/标题文字，不含其中的按钮等交互元素）能拖动卡片；正文区域（空白处、上传区、图标列表、按钮等）一律不触发窗口拖动，只留给插件自己的点击、选择、滚动和图标拖动排序。桌面应用卡片的标题栏用阈值区分“轻点重命名”和“拖动”。
+- **拖入文件要有过程反馈**：桌面热区用 OLE `IDropTarget`（`HotZoneDropTarget`）接收资源管理器拖入，拖动过程中把光标位置（`ohmydesk.files-drag`）和离开（`ohmydesk.files-drag-leave`）发给页面，页面按“最近的桌面应用卡片”高亮 `.card-shortcuts.is-drop-target` 并显示“松开即可添加”；松手后才由 `ohmydesk.files-dropped` 登记入库。OLE 注册失败时回退 `WM_DROPFILES`（只有松手事件，没有悬停反馈）；`IDropTarget` 返回值绝不带 `DROPEFFECT_MOVE`，避免资源管理器把源文件移走。
 - **标题重命名**：双击 `.card-title` 原地替换为 `.card-title-input`；Enter/失焦保存，Escape 取消；保存写回 `w.title`，刷新组件列表并 `persistSoon()`。右键菜单也应提供“重命名标题”。
 - **启动动作不要锁卡**：双击桌面应用时不要给整张卡加 `.busy`。启动请求可能等待系统 `ShellExecute`，但卡片内容和布局没有变化，不应置灰或禁止交互。
 

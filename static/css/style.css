@@ -1300,6 +1300,31 @@ button.plugin-list-item {
   65% { opacity: 1; transform: scale(1.06); }
   100% { opacity: 1; transform: scale(1); }
 }
+/* 资源管理器拖动文件/快捷方式经过桌面：高亮即将接收条目的「桌面应用」卡片。 */
+.card.card-shortcuts.is-drop-target {
+  position: relative;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 42%, transparent),
+              0 10px 26px rgba(0, 0, 0, .22);
+}
+.card.card-shortcuts.is-drop-target::after {
+  content: attr(data-drop-hint);
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 40;
+  transform: translateX(-50%);
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  font-size: var(--text-ui-xs);
+  font-weight: 500;
+  line-height: 1.7;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+}
 .plugin-launch-state {
   position: absolute;
   left: 3px;

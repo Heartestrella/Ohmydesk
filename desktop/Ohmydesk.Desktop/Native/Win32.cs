@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 
 namespace Ohmydesk.Desktop.Native;
@@ -183,6 +184,23 @@ internal static class Win32
 
     [DllImport("shell32.dll")]
     public static extern void DragFinish(IntPtr hDrop);
+
+    public const int DROPEFFECT_NONE = 0;
+    public const int DROPEFFECT_COPY = 1;
+    public const int DROPEFFECT_MOVE = 2;
+    public const int DROPEFFECT_LINK = 4;
+
+    [DllImport("ole32.dll")]
+    public static extern int OleInitialize(IntPtr pvReserved);
+
+    [DllImport("ole32.dll", SetLastError = true)]
+    public static extern int RegisterDragDrop(IntPtr hwnd, IDropTarget pDropTarget);
+
+    [DllImport("ole32.dll", SetLastError = true)]
+    public static extern int RevokeDragDrop(IntPtr hwnd);
+
+    [DllImport("ole32.dll")]
+    public static extern void ReleaseStgMedium(ref STGMEDIUM pmedium);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr ShellExecuteW(

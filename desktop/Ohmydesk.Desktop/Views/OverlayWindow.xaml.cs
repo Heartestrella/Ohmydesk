@@ -29,6 +29,8 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     private CoreWebView2CompositionController? _composition;
     private bool _trackingLeave;
     private DesktopHotZone? _hotZone;
+    private int _lastDragX = int.MinValue;
+    private int _lastDragY = int.MinValue;
     private bool _canarySeen;
     private int _canaryMisses;
 
@@ -429,8 +431,52 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     /// 壁纸层渲染在图标下面，鼠标命中的是桌面图标列表，页面收不到任何输入。
     /// 这里额外挂一个透明的热区窗口在图标之上，只把卡片矩形内的点击转进页面。
     /// </summary>
-    private void OnFilesDropped(IReadOnlyList<string> paths, double x, double y)
+    private void OnFilesDragOver(double x, double y)
 {
+    if (_closingForExit) return;
+    var core = View.CoreWebView2;
+    if (core == null) return;
+    // DragOver 频率很高，光标在同一个 DIP 像素内移动时不重复发消息。
+    var ix = (int)Math.Round(x);
+    var iy = (int)Math.Round(y);
+    if (ix == _lastDragX && iy == _lastDragY) return;
+    _lastDragX = ix;
+    _lastDragY = iy;
+    try
+    {
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            type = "ohmydesk.files-drag",
+            x = Math.Round(x, 1),
+            y = Math.Round(y, 1)
+        });
+        core.PostWebMessageAsJson(payload);
+    }
+    catch (Exception ex)
+    {
+        DesktopLog.Write($"files drag message failed: {ex.GetType().Name} {ex.Message}");
+    }
+}
+
+private void OnFilesDragLeave()
+{
+    _lastDragX = int.MinValue;
+    _lastDragY = int.MinValue;
+    if (_closingForExit) return;
+    try
+    {
+        View.CoreWebView2?.PostWebMessageAsJson("{\"type\":\"ohmydesk.files-drag-leave\"}");
+    }
+    catch (Exception ex)
+    {
+        DesktopLog.Write($"files drag leave message failed: {ex.GetType().Name} {ex.Message}");
+    }
+}
+
+private void OnFilesDropped(IReadOnlyList<string> paths, double x, double y)
+{
+    _lastDragX = int.MinValue;
+    _lastDragY = int.MinValue;
     if (_closingForExit) return;
     _ = Task.Run(() =>
     {
@@ -469,7 +515,9 @@ private void EnsureHotZone()
         _hotZone ??= new DesktopHotZone(
             (msg, wParam, lParam) => TryForwardMouse(msg, wParam, lParam, _hotZone?.Handle ?? IntPtr.Zero),
             null,
-            OnFilesDropped);
+            OnFilesDropped,
+            OnFilesDragOver,
+            OnFilesDragLeave);
         if (_hotZone.EnsureCreated()) SyncHotZone();
     }
 
