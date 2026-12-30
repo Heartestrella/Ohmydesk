@@ -159,7 +159,9 @@ internal sealed class DesktopHotZone : IDisposable
                 if (IsInsideScreen(lParam)) return new IntPtr(Win32.HTCLIENT);
 
                 // 图标区域始终让给系统：选中、双击、图标右键菜单都由 DefView 处理。
-                if (DesktopIcons.TryHit(screenX, screenY, out var onIcon) && onIcon)
+                // 启动早期图标快照还没准备好时也整块让给桌面，避免热区拦住图标操作。
+                var iconReady = DesktopIcons.TryHit(screenX, screenY, out var onIcon);
+                if (!iconReady || onIcon)
                     return new IntPtr(Win32.HTTRANSPARENT);
 
                 // 其余区域都先接到热区里：右键才能弹页面菜单，空白左键再转给 DefView。
@@ -361,7 +363,10 @@ internal sealed class DesktopHotZone : IDisposable
         if (!Win32.ClientToScreen(_hwnd, ref point)) return;
         if (!Win32.ScreenToClient(target, ref point)) return;
         var packed = ((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF);
-        Win32.SendMessageW(target, msg, wParam, new IntPtr(packed));
+        // explorer 在开机阶段可能短暂无响应，同步 SendMessage 会把热区/主线程一起拖住；
+        // 健康时和 SendMessage 没有区别，忙时最多等 100ms 就丢弃这次转发。
+        _ = Win32.SendMessageTimeoutW(target, (uint)msg, wParam, new IntPtr(packed),
+            0x0002 /* SMTO_ABORTIFHUNG */, 100, out _);
     }
 
     private bool IsInside(IntPtr lParam)

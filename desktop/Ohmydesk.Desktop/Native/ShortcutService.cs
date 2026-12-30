@@ -23,6 +23,7 @@ public sealed class ShortcutService
         public string Source { get; set; } = "";
         public string Kind { get; set; } = "";
         public string Icon { get; set; } = "";
+        public long IconStampTicks { get; set; }
         public string Path { get; set; } = "";
     }
 
@@ -144,19 +145,32 @@ public sealed class ShortcutService
             var cache = System.Text.Json.JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(CachePath));
             if (cache?.Items is null || cache.Items.Count == 0) return false;
 
-            _items = cache.Items.Select(x => new ShortcutItem
+            _items = new List<ShortcutItem>();
+            foreach (var x in cache.Items)
             {
-                Id = x.Id,
-                Name = x.Name,
-                Target = x.Target,
-                Args = x.Args,
-                WorkingDir = x.WorkingDir,
-                Url = x.Url,
-                Source = x.Source,
-                Kind = x.Kind,
-                Icon = x.Icon,
-                Path = x.Path
-            }).ToList();
+                _items.Add(new ShortcutItem
+                {
+                    Id = x.Id,
+                    Name = x.Name,
+                    Target = x.Target,
+                    Args = x.Args,
+                    WorkingDir = x.WorkingDir,
+                    Url = x.Url,
+                    Source = x.Source,
+                    Kind = x.Kind,
+                    Icon = x.Icon,
+                    Path = x.Path
+                });
+
+                // 把上一轮落盘的图标重新灌进进程内 IconCache（按文件时间戳校验），
+                // 这样重启后的首轮扫描不会为 250 个未变化的桌面项重新 SHGetFileInfo + PNG 编码。
+                if (!string.IsNullOrEmpty(x.Icon) && !string.IsNullOrEmpty(x.Path) && x.IconStampTicks != 0)
+                {
+                    var stamp = FileStampTicks(x.Path);
+                    if (stamp == x.IconStampTicks)
+                        IconCache[x.Path] = (new DateTime(stamp, DateTimeKind.Utc), x.Icon);
+                }
+            }
             _lastScan = cache.Stamp == default ? DateTime.UtcNow : cache.Stamp;
             _lastError = "";
             return true;
@@ -186,6 +200,7 @@ public sealed class ShortcutService
                     Source = x.Source,
                     Kind = x.Kind,
                     Icon = x.Icon,
+                    IconStampTicks = string.IsNullOrEmpty(x.Icon) ? 0 : FileStampTicks(x.Path),
                     Path = x.Path
                 }).ToList()
             };
@@ -629,6 +644,13 @@ public sealed class ShortcutService
             Icon = "",
             Path = path
         };
+    }
+
+    private static long FileStampTicks(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return 0;
+        try { return File.GetLastWriteTimeUtc(path).Ticks; }
+        catch { return 0; }
     }
 
     private static string IconDataUrl(string path)
