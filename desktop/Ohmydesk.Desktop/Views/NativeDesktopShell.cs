@@ -18,6 +18,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private const string ClassName = "OhmydeskDesktop.Surface";
     private const int PauseFallbackMs = 2000;
     private const int PauseLocationDebounceMs = 90;
+    private const int CursorResetIntervalMs = 50;
+    private const int CursorResetDurationMs = 1500;
+    private const int CursorForceArrowMs = 150;
 
     private const int WS_POPUP = unchecked((int)0x80000000);
     private const int WS_CHILD = 0x40000000;
@@ -58,6 +61,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private KeyboardForwarder? _keyboard;
     private DispatcherTimer? _keyboardGuard;
     private DispatcherTimer? _pauseWatch;
+    private DispatcherTimer? _cursorResetTimer;
+    private long _cursorResetUntilTicks;
+    private long _cursorForceUntilTicks;
     private bool _closing;
     private bool _webViewReady;
     private bool _paused;
@@ -127,6 +133,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         _watchdog.Stop();
         _pauseWatch?.Stop();
         _pauseWatch = null;
+        _cursorResetTimer?.Stop();
+        _cursorResetTimer = null;
         _pauseDebounce?.Stop();
         _pauseDebounce = null;
         UninstallPauseHooks();
@@ -362,6 +370,11 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         if (eventType == Win32.EVENT_SYSTEM_FOREGROUND)
         {
             RequestImmediatePauseEvaluation();
+            // Win+D 回到桌面时前台切到 Progman/WorkerW；立即安排一段短时间的
+            // 光标巡检，盖住 Explorer 在 Win+D 动画结束后才把系统光标设成等待
+            // （转圈）的时序，避免用户不移动鼠标就一直停在转圈状态。
+            if (IsDesktopShellWindow(hwnd) || IsDesktopForeground())
+                ScheduleCursorRefresh();
             return;
         }
 
@@ -420,6 +433,7 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         if (_paused || _closing || _controller is null || _core is null) return;
         _paused = true;
         _pauseReason = reason;
+        _cursorResetTimer?.Stop();
         try
         {
             DesktopLog.Write($"desktop pause -> {reason}");
@@ -428,8 +442,9 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             // 渲染表面，Win+D 返回桌面时出现 WebView 消失再重现的空白闪烁和恢复延迟。
             // 改为保持控制器可见，通过页面消息暂停动画、歌词刷新与组件/插件轮询。
             SendPauseState(true, reason);
-            var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
-            if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 0);
+            // 热区也保持可见：它挂在 Progman/WorkerW 下，普通应用窗口天然盖在它上面，
+            // 不会抢其他程序的点击；保留热区可消除 Win+D 瞬间“桌面已经显示但热区还
+            // 没恢复，第一下点击落空”的卡顿窗口。
             DesktopLog.Write($"desktop pause applied -> {reason} pagePaused=True suspended=False");
         }
         catch (Exception ex)
@@ -448,15 +463,53 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             SendPauseState(false, PauseReason.None);
             var hotZone = _hotZone?.Handle ?? IntPtr.Zero;
             if (hotZone != IntPtr.Zero) NativeMethods.ShowWindow(hotZone, 5);
-            // Win+D 切回桌面的瞬间系统会设置等待（转圈）光标；热区重新显示后
-            // 立即恢复成箭头，避免等待光标停在桌面空白处直到悬停到组件上。
-            _hotZone?.RefreshCursor();
+            // Win+D 的等待（转圈）光标可能在恢复事件之后才被 Explorer 设上，
+            // 持续巡检一小段时间而不是只在 Resume 里设一次箭头。
+            ScheduleCursorRefresh();
             DesktopLog.Write("desktop resume");
         }
         catch (Exception ex)
         {
             DesktopLog.Write($"desktop resume failed: {ex.GetType().Name} {ex.Message}");
         }
+    }
+
+    private static bool IsDesktopShellWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        var cls = Win32.GetClassName(hwnd);
+        return string.Equals(cls, "Progman", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(cls, "WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDesktopForeground() => IsDesktopShellWindow(Win32.GetForegroundWindow());
+
+    private void ScheduleCursorRefresh()
+    {
+        if (_closing) return;
+        var now = Environment.TickCount64;
+        _cursorResetUntilTicks = now + CursorResetDurationMs;
+        _cursorForceUntilTicks = now + CursorForceArrowMs;
+        if (_cursorResetTimer is null)
+        {
+            _cursorResetTimer = new DispatcherTimer(DispatcherPriority.Input)
+            {
+                Interval = TimeSpan.FromMilliseconds(CursorResetIntervalMs)
+            };
+            _cursorResetTimer.Tick += (_, _) => OnCursorResetTick();
+        }
+        _hotZone?.RefreshCursor(true);
+        if (!_cursorResetTimer.IsEnabled) _cursorResetTimer.Start();
+    }
+
+    private void OnCursorResetTick()
+    {
+        if (_closing || Environment.TickCount64 >= _cursorResetUntilTicks || !IsDesktopForeground())
+        {
+            _cursorResetTimer?.Stop();
+            return;
+        }
+        _hotZone?.RefreshCursor(Environment.TickCount64 < _cursorForceUntilTicks);
     }
 
     private void SendPauseState(bool paused, PauseReason reason)

@@ -39,6 +39,8 @@ internal static class Win32
     public const int HTTRANSPARENT = -1;
     public const int HTCLIENT = 1;
     public const int IDC_ARROW = 32512;
+    public const int IDC_WAIT = 32514;
+    public const int IDC_APPSTARTING = 32650;
 
     public const int WM_MOUSEMOVE = 0x0200;
     public const int VK_LBUTTON = 0x01;
@@ -78,6 +80,9 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     public static extern IntPtr SetCursor(IntPtr hCursor);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCursor();
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT point);

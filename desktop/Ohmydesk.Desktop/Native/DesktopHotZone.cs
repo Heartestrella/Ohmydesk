@@ -24,6 +24,8 @@ internal sealed class DesktopHotZone : IDisposable
     private static readonly Win32.WndProc StaticProc = WndProcEntry;
     private static readonly Dictionary<IntPtr, DesktopHotZone> Instances = new();
     private static readonly IntPtr ArrowCursor = Win32.LoadCursorW(IntPtr.Zero, new IntPtr(Win32.IDC_ARROW));
+    private static readonly IntPtr WaitCursor = Win32.LoadCursorW(IntPtr.Zero, new IntPtr(Win32.IDC_WAIT));
+    private static readonly IntPtr AppStartingCursor = Win32.LoadCursorW(IntPtr.Zero, new IntPtr(Win32.IDC_APPSTARTING));
     private static bool _classRegistered;
 
     private readonly Func<int, IntPtr, IntPtr, bool> _forward;
@@ -524,7 +526,7 @@ internal sealed class DesktopHotZone : IDisposable
     /// 一直保留，直到指针碰到页面里由 WebView2 通过 CDP 更新过光标的组件。
     /// 显隐热区或恢复桌面后主动把工作区内的光标重置为箭头，再由页面 hover 更新。
     /// </summary>
-    public void RefreshCursor()
+    public void RefreshCursor(bool force = false)
     {
         if (_hwnd == IntPtr.Zero || !Win32.IsWindow(_hwnd)) return;
         if (_forceHit) return;
@@ -533,8 +535,18 @@ internal sealed class DesktopHotZone : IDisposable
         if (!Win32.GetClientRect(_hwnd, out var rect)) return;
         if (point.X < 0 || point.Y < 0 || point.X >= rect.Width || point.Y >= rect.Height) return;
 
-        _cursorOverRegions = IsInsideDip(point.X, point.Y);
+        // Win+D 刚结束的一小段时间强制恢复箭头；之后只清理 Win+D/Explorer
+        // 留下的等待（转圈）光标，WebView2 hover 出来的 hand / text 保持不动。
+        var current = Win32.GetCursor();
+        if (!force && current != WaitCursor && current != AppStartingCursor && current != IntPtr.Zero) return;
+        _cursorOverRegions = false;
         Win32.SetCursor(ArrowCursor);
+    }
+
+    private static bool IsBusyCursor()
+    {
+        var current = Win32.GetCursor();
+        return current == WaitCursor || current == AppStartingCursor;
     }
 
     private IntPtr HandleSetCursor(IntPtr wParam)
@@ -549,7 +561,7 @@ internal sealed class DesktopHotZone : IDisposable
         }
 
         var overRegions = hitTest == Win32.HTCLIENT && CursorOverRegions();
-        if (!overRegions)
+        if (!overRegions || IsBusyCursor())
         {
             _cursorOverRegions = false;
             Win32.SetCursor(ArrowCursor);
