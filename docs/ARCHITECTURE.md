@@ -42,9 +42,10 @@ Windows 桌面
 2. 创建并启动 `NativeHostService`。
 3. 创建桌面覆盖层并显示。
 4. 创建托盘图标。
-5. 注册桌面层切换、覆盖层重建等调试钩子。
+5. 默认隐藏 Windows 桌面图标：给桌面视图 `SHELLDLL_DefView` 发资源管理器自己的命令 `WM_COMMAND 0x7402`，由 shell 同步更新图标可见性与 `HKCU\...\Explorer\Advanced\HideIcons`；完成后通过 `ohmydesk.toast` 消息让页面在右上角弹提示。explorer 刚登录还没就绪时由定时器重试。
+6. 注册桌面层切换、覆盖层重建等调试钩子。
 
-托盘菜单负责打开设置、切换桌面层、显示/隐藏覆盖层和退出。
+托盘菜单负责打开设置、切换桌面层、显示/隐藏覆盖层、显示/隐藏桌面图标和退出。页面订阅 `ohmydesk.toast` 并复用现有 `toast()`，和桌面上的其他通知保持同一套右上角样式。
 
 ### 2.2 窗口与设置
 
@@ -138,6 +139,7 @@ Native Host 仍保留 token 校验，保护 `/api`、`/desktop`、`/plugins`、`
 | SMTC 媒体 | `/media/status`、`/media`、`/media/seek`、`/media/cover` | 读取系统媒体会话，控制播放、暂停、切歌和进度 |
 | 歌词 | `/lyrics` | 本地 LRC、多源匹配、翻译和逐字信息 |
 | 系统信息 | `/sysinfo` | CPU、内存、磁盘、开机时长等 |
+| 当前地区 | `/geo/locate` | 天气组件自动定位：Windows 定位优先，失败后直连 IP 定位（不走代理）；结果缓存 30 分钟 |
 | 剪贴板 | `GET /clipboard`、`POST /clipboard` | 只读读取和受控写入 |
 | 外部链接 | `/open-url` | 只允许 http(s)，交给系统浏览器 |
 | 插件 | `/plugins`、`/plugins/sync`、`/plugins/install` | 注册表、安装、启停、删除和目录读取 |

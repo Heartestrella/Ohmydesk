@@ -66,6 +66,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
     private long _cursorForceUntilTicks;
     private bool _closing;
     private bool _webViewReady;
+    private bool _pageReady;
+    private string? _pendingToast;
     private bool _paused;
     private bool _manualHidden;
 
@@ -111,6 +113,49 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         EvaluatePause();
     }
 
+    /// <summary>
+    /// 让页面弹一条右上角悬浮消息（复用页面的 toast）。页面还没就绪时先存下，
+    /// 等 ohmydesk.ready 再补发，避免启动竞态把消息丢掉。
+    /// </summary>
+    public void ShowToast(string message, string level, int duration)
+    {
+        if (_closing || string.IsNullOrWhiteSpace(message)) return;
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "ohmydesk.toast",
+            message,
+            level = string.IsNullOrEmpty(level) ? "ok" : level,
+            duration
+        });
+
+        if (_core is null || !_pageReady)
+        {
+            _pendingToast = payload;
+            return;
+        }
+        PostToast(payload);
+    }
+
+    private void PostToast(string payload)
+    {
+        try
+        {
+            _core?.PostWebMessageAsJson(payload);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"native toast failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private void FlushPendingToast()
+    {
+        var payload = _pendingToast;
+        if (payload is null || _core is null) return;
+        _pendingToast = null;
+        PostToast(payload);
+    }
+
     public void ToggleForcedVisibility()
     {
         if (_hwnd == IntPtr.Zero) return;
@@ -147,6 +192,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
         try { _controller?.Close(); } catch { }
         _controller = null;
         _core = null;
+        _pageReady = false;
+        _pendingToast = null;
 
         if (_hwnd != IntPtr.Zero)
         {
@@ -546,6 +593,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
                 _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     if (_closing) return;
+                    _pageReady = true;
+                    FlushPendingToast();
                     SendPauseState(_paused, _paused ? _pauseReason : PauseReason.None);
                 });
                 return;
@@ -1038,6 +1087,8 @@ internal sealed class NativeDesktopShell : IDesktopOverlay
             _controller = null;
             _core = null;
             _webViewReady = false;
+            _pageReady = false;
+            _pendingToast = null;
             Show();
             return;
         }
@@ -1096,6 +1147,7 @@ internal interface IDesktopOverlay
 {
     void Show();
     void ToggleForcedVisibility();
+    void ShowToast(string message, string level, int duration);
     void CloseForExit();
     DesktopLayer CurrentLayer { get; }
     event EventHandler? Lost;

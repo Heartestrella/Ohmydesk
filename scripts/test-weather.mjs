@@ -73,14 +73,29 @@ const browser = await chromium.launch({ headless: true, executablePath });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const pageErrors = [];
 const weatherRequests = [];
+let geoRequests = 0;
+const GEO = { success: true, city: '测试城', region: '测试省', latitude: 30.1234, longitude: 120.5678, country: '中国' };
 page.on('pageerror', (err) => pageErrors.push(err.message));
 
 await page.route('https://api.open-meteo.com/**', async (route) => {
   weatherRequests.push(route.request().url());
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
 });
-// 其余外网请求（插件注册表等）直接失败，避免测试依赖网络。
-await page.route('https://**', (route) => route.abort());
+// 其余外网请求（插件注册表等）直接失败，避免测试依赖网络；只放行 IP 定位以便验证自动定位。
+await page.route('https://**', async (route) => {
+  const url = route.request().url();
+  if (url.startsWith('https://ipwho.is/')) {
+    geoRequests += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify(GEO),
+    });
+    return;
+  }
+  await route.abort();
+});
 
 const layout = async () => page.evaluate(() => {
   const rootEl = document.querySelector('.card[data-type="weather"] .weather');
@@ -125,12 +140,20 @@ try {
   await page.waitForSelector('.card[data-type="weather"] .weather', { timeout: 20000 });
   await page.waitForTimeout(300);
 
-  const request = new URL(weatherRequests[0] || 'https://api.open-meteo.com/');
+  const weatherUrl = weatherRequests.find((u) => u.includes('hourly=temperature_2m,weather_code')) || weatherRequests[0] || '';
+  const request = new URL(weatherUrl || 'https://api.open-meteo.com/');
   check(
     request.searchParams.get('hourly') === 'temperature_2m,weather_code,precipitation_probability',
     '请求天气接口时包含逐小时数据字段',
-    weatherRequests[0],
+    weatherUrl,
   );
+  check(
+    geoRequests > 0 && request.searchParams.get('latitude') === '30.1234' && request.searchParams.get('longitude') === '120.5678',
+    '天气默认按当前地区自动定位并请求对应坐标',
+    `geo=${geoRequests} url=${weatherUrl}`,
+  );
+  const weatherDesc = await page.locator('.card[data-type="weather"] .weather-desc').first().textContent();
+  check(String(weatherDesc || '').includes('测试城'), '天气卡片显示自动定位到的地名', String(weatherDesc || ''));
 
   const narrow = await layout();
   console.log(`  窄卡片: weather=${narrow?.width.toFixed(0)}px daily=${narrow?.dailyDisplay} hourly=${narrow?.hourlyDisplay}`);

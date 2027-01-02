@@ -271,6 +271,14 @@
         void handleDroppedShortcutFiles(data);
         return;
       }
+      if (data.type === 'ohmydesk.toast') {
+        const text = String(data.message || '').trim();
+        if (!text) return;
+        const level = data.level === 'err' ? 'err' : 'ok';
+        const duration = Math.max(0, Number(data.duration) || 3200);
+        toast(text, level, duration);
+        return;
+      }
       if (data.type !== 'ohmydesk.pause') return;
       setAutoPaused(Boolean(data.paused), data.reason || '');
     });
@@ -539,14 +547,14 @@
     {
       type: 'weather',
       name: '天气',
-      description: 'Open-Meteo 实况 + 小时/5 日自适应预报 浏览器直连',
+      description: 'Open-Meteo 实况 + 小时/5 日自适应预报 默认自动定位当前地区',
       defaultTitle: '天气',
       defaultSize: 'medium',
       defaultTtl: 900,
       fields: [
-        { key: 'location', label: '显示地名', type: 'text', default: '南平' },
-        { key: 'latitude', label: '纬度', type: 'number', default: 26.64 },
-        { key: 'longitude', label: '经度', type: 'number', default: 118.17 },
+        { key: 'location', label: '显示地名', type: 'text', default: '', placeholder: '留空自动定位', hint: '留空自动定位当前地区' },
+        { key: 'latitude', label: '纬度', type: 'number', default: '', placeholder: '留空自动定位' },
+        { key: 'longitude', label: '经度', type: 'number', default: '', placeholder: '留空自动定位' },
         { key: 'unit', label: '温度单位', type: 'select', default: 'celsius', options: [
           { value: 'celsius', label: '摄氏度 °C' },
           { value: 'fahrenheit', label: '华氏度 °F' },
@@ -554,7 +562,7 @@
         { key: 'fixture', label: '失败兜底 JSON（可选）', type: 'text', hint: '接口不可用时读取本地示例文件', placeholder: './fixtures/weather.json' },
         { key: 'refresh', label: '刷新间隔（秒）', type: 'number', default: 900 },
       ],
-      defaultOptions: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', refresh: 900 },
+      defaultOptions: { location: '', latitude: '', longitude: '', unit: 'celsius', refresh: 900 },
     },
     {
       type: 'custom',
@@ -588,7 +596,7 @@
       defaultSize: 'medium',
       defaultTtl: 60,
       fields: [
-        { key: 'url', label: '接口地址', type: 'text', placeholder: 'https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m' },
+        { key: 'url', label: '接口地址', type: 'text', placeholder: 'https://api.open-meteo.com/v1/forecast?latitude={{lat}}&longitude={{lon}}&hourly=temperature_2m', hint: '{{lat}} / {{lon}} 会替换为当前地区坐标' },
         { key: 'method', label: '请求方法', type: 'select', default: 'GET', options: [
           { value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' },
         ] },
@@ -781,7 +789,7 @@
       },
       {
         id: 'weather', type: 'weather', title: '天气', size: 'medium',
-        options: { location: '南平', latitude: 26.64, longitude: 118.17, unit: 'celsius', fixture: './fixtures/weather.json', refresh: 900 },
+        options: { location: '', latitude: '', longitude: '', unit: 'celsius', fixture: './fixtures/weather.json', refresh: 900 },
       },
       {
         id: 'runtime', type: 'runtime', title: '性能监控', size: 'medium',
@@ -808,7 +816,7 @@
       {
         id: 'trend', type: 'chart', title: '气温趋势', size: 'large',
         options: {
-          url: 'https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m&forecast_days=1',
+          url: 'https://api.open-meteo.com/v1/forecast?latitude={{lat}}&longitude={{lon}}&hourly=temperature_2m&forecast_days=1',
           series: [{ name: '气温', path: 'hourly.temperature_2m' }],
           labelsPath: 'hourly.time',
           kind: 'area',
@@ -833,8 +841,24 @@
     return JSON.parse(JSON.stringify(v));
   }
 
+  const LEGACY_WEATHER_DEFAULTS = { location: '南平', latitude: 26.64, longitude: 118.17 };
+  const LEGACY_TREND_URL = 'https://api.open-meteo.com/v1/forecast?latitude=26.64&longitude=118.17&hourly=temperature_2m&forecast_days=1';
+  const GEO_TREND_URL = 'https://api.open-meteo.com/v1/forecast?latitude={{lat}}&longitude={{lon}}&hourly=temperature_2m&forecast_days=1';
+
+  function isLegacyWeatherDefaults(opts) {
+    if (!opts || typeof opts !== 'object') return false;
+    const lat = Number(opts.latitude);
+    const lon = Number(opts.longitude);
+    const location = String(opts.location ?? '').trim();
+    return Math.abs(lat - LEGACY_WEATHER_DEFAULTS.latitude) < 0.005
+      && Math.abs(lon - LEGACY_WEATHER_DEFAULTS.longitude) < 0.005
+      && (!location || location === LEGACY_WEATHER_DEFAULTS.location);
+  }
+
   function normalizeConfig(cfg) {
     const out = Object.assign(deepClone(DEFAULT_CONFIG), cfg || {});
+    const weatherGeoMigrated = Boolean(cfg && cfg.ui && cfg.ui.weatherGeoMigrated);
+    let weatherGeoChanged = false;
     out.search = Object.assign(deepClone(DEFAULT_CONFIG.search), (cfg && cfg.search) || {});
     if (!['full', 'subtle', 'off'].includes(out.motion)) out.motion = 'full';
     if (!['zcode', 'vercel', 'linear', 'github', 'catppuccin', 'nord'].includes(out.skin)) out.skin = 'zcode';
@@ -848,6 +872,16 @@
           const preset = STATIC_PRESETS.find((p) => p.type === 'runtime');
           next.options = Object.assign({}, preset?.defaultOptions, next.options || {});
           if (!next.options.refresh || Number(next.options.refresh) === 60) next.options.refresh = preset?.defaultOptions?.refresh ?? 2;
+        }
+        // 旧版本把示例城市“南平 / 26.64,118.17”写成了天气和气温趋势的默认值。
+        // 只迁移一次：清空后交给定位解析，之后用户手动填南平也不会再被改掉。
+        if (!weatherGeoMigrated && next.type === 'weather' && isLegacyWeatherDefaults(next.options)) {
+          next.options = Object.assign({}, next.options || {}, { location: '', latitude: '', longitude: '' });
+          weatherGeoChanged = true;
+        }
+        if (!weatherGeoMigrated && next.type === 'chart' && String(next.options?.url || '').trim() === LEGACY_TREND_URL) {
+          next.options = Object.assign({}, next.options || {}, { url: GEO_TREND_URL });
+          weatherGeoChanged = true;
         }
         return next;
       });
@@ -934,6 +968,8 @@
     out.background.dim = clamp(Number.isFinite(Number(out.background.dim)) ? Number(out.background.dim) : 0.28, 0, 0.8);
     out.ui = Object.assign(deepClone(DEFAULT_CONFIG.ui), (cfg && cfg.ui) || {});
     out.ui.sidebarCollapsed = Boolean(out.ui.sidebarCollapsed);
+    out.ui.weatherGeoMigrated = true;
+    if (!weatherGeoMigrated || weatherGeoChanged) state._configMigrated = true;
 
     // 0.4.3：用户明确要求补上“书签/闹钟”组件。只迁移一次，避免每次启动
     // 都往布局里塞卡片；已有同类型组件时不再重复添加。
@@ -1198,7 +1234,22 @@
   }
 
   async function fetchChart(opts = {}) {
-    const result = await fetchJsonWithFallback(opts.url, opts, opts.fixture);
+    let url = String(opts.url || '');
+    let result = null;
+    if (hasGeoPlaceholder(url)) {
+      try {
+        const geo = await resolveUserLocation();
+        url = fillGeoPlaceholders(url, geo);
+      } catch (err) {
+        if (!opts.fixture) throw err;
+        result = {
+          data: await fetchJson(opts.fixture, { method: 'GET' }),
+          fallback: true,
+          warning: `无法获取当前地区：${err.message || err}`,
+        };
+      }
+    }
+    if (!result) result = await fetchJsonWithFallback(url, opts, opts.fixture);
     const data = result.data;
     const list = Array.isArray(opts.series) ? opts.series : [];
     const series = list.map((s, i) => ({
@@ -1235,10 +1286,108 @@
     return WEATHER[Number(code)] || ['未知', '◌'];
   }
 
+  const USER_GEO_TTL = 30 * 60 * 1000;
+  let userGeoCache = null;
+  let userGeoPromise = null;
+
+  function parseCoordinate(value, limit) {
+    if (value === '' || value === null || value === undefined) return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < -limit || n > limit) return null;
+    return n;
+  }
+
+  function geoFromHostPayload(data) {
+    if (!data || data.ok === false) throw new Error((data && data.error) || '无法获取当前地区');
+    const latitude = Number(data.latitude);
+    const longitude = Number(data.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('定位结果缺少经纬度');
+    const location = String(data.location || '').trim() || '当前位置';
+    return {
+      location,
+      latitude,
+      longitude,
+      source: String(data.source || 'windows'),
+      accuracy: Number(data.accuracy) || 0,
+    };
+  }
+
+  async function readUserGeoFromHost() {
+    const endpoint = nativeHostEndpoint('/geo/locate');
+    if (!endpoint) throw new Error('本机定位服务未就绪');
+    const res = await fetch(endpoint, { cache: 'no-store' });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* ignore */ }
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+    return geoFromHostPayload(data);
+  }
+
+  async function readUserGeoFromIp() {
+    const data = await fetchJson('https://ipwho.is/?lang=zh-CN', { method: 'GET' });
+    if (data && data.success === false) throw new Error(data.message || 'IP 定位失败');
+    const latitude = Number(data && data.latitude);
+    const longitude = Number(data && data.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('IP 定位结果缺少经纬度');
+    const location = String((data && (data.city || data.region)) || '').trim() || '当前位置';
+    return { location, latitude, longitude, source: 'ipwho.is', accuracy: 0 };
+  }
+
+  async function resolveUserLocation(force = false) {
+    const now = Date.now();
+    if (!force && userGeoCache && now - userGeoCache.at < USER_GEO_TTL) return userGeoCache;
+    if (!force && userGeoPromise) return userGeoPromise;
+    const task = (async () => {
+      let geo;
+      if (window.__OHMYDESK_NATIVE__?.standalone) {
+        // 桌面宿主内定位由主进程完成（Windows 定位优先，直连 IP 兜底），
+        // 不在 WebView 里直连 ipwho.is：浏览器请求会吃系统代理，识别成代理节点城市。
+        try {
+          geo = await readUserGeoFromHost();
+        } catch (err) {
+          throw new Error(`无法获取当前地区（${err.message || err}），可在组件设置里手动填写地名和经纬度`);
+        }
+      } else {
+        try {
+          geo = await readUserGeoFromIp();
+        } catch (err) {
+          throw new Error(`无法获取当前地区（${err.message || err}），可在组件设置里手动填写地名和经纬度`);
+        }
+      }
+      return { ...geo, at: Date.now() };
+    })();
+    userGeoPromise = task;
+    try {
+      const resolved = await task;
+      userGeoCache = resolved;
+      return resolved;
+    } finally {
+      if (userGeoPromise === task) userGeoPromise = null;
+    }
+  }
+
+  function hasGeoPlaceholder(rawUrl) {
+    return /\{\{\s*(?:lat|latitude|lon|longitude)\s*\}\}/i.test(String(rawUrl || ''));
+  }
+
+  function fillGeoPlaceholders(rawUrl, geo) {
+    return String(rawUrl || '').replace(/\{\{\s*(lat|latitude|lon|longitude)\s*\}\}/gi, (_, key) => {
+      const k = String(key).toLowerCase();
+      return (k === 'lat' || k === 'latitude') ? String(geo.latitude) : String(geo.longitude);
+    });
+  }
+
   async function fetchWeather(opts = {}) {
     const unit = opts.unit === 'fahrenheit' ? 'fahrenheit' : 'celsius';
-    const lat = Number(opts.latitude) || 26.64;
-    const lon = Number(opts.longitude) || 118.17;
+    let lat = parseCoordinate(opts.latitude, 90);
+    let lon = parseCoordinate(opts.longitude, 180);
+    let location = String(opts.location || '').trim();
+    // 地名、经纬度留空即按当前地区自动定位；手动填了经纬度则完全尊重用户配置。
+    if (lat === null || lon === null) {
+      const geo = await resolveUserLocation();
+      if (lat === null) lat = geo.latitude;
+      if (lon === null) lon = geo.longitude;
+      if (!location) location = geo.location;
+    }
     const url = 'https://api.open-meteo.com/v1/forecast'
       + `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`
       + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m'
@@ -1294,7 +1443,7 @@
       windSpeed: cur.wind_speed_10m,
       icon,
       desc,
-      location: opts.location || '本地',
+      location: location || '本地',
       unit: unit === 'fahrenheit' ? '°F' : '°C',
       daily: days,
       hourly: hours,

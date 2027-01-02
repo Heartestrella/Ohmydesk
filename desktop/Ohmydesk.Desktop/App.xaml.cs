@@ -12,6 +12,10 @@ namespace Ohmydesk.Desktop;
 
 public partial class App : System.Windows.Application
 {
+    private const int DesktopIconHideMaxAttempts = 200;
+    private const int DesktopIconsHiddenToastMs = 3600;
+    private const string DesktopIconsHiddenToast = "已自动隐藏桌面图标，可在托盘菜单恢复";
+
     private Mutex? _singleInstance;
     private EventWaitHandle? _showSettingsSignal;
     private Thread? _settingsSignalThread;
@@ -24,6 +28,9 @@ public partial class App : System.Windows.Application
     private bool _overlayReady;
     private DateTime _processStartedAt;
     private DispatcherTimer? _startupPriorityFallback;
+    private DispatcherTimer? _desktopIconHideTimer;
+    private int _desktopIconHideAttempts;
+    private string? _pendingToast;
     private DesktopLayer _desiredLayer = DesktopHost.ResolveLayer();
     private readonly UpdateService _updates = new();
 
@@ -68,6 +75,7 @@ public partial class App : System.Windows.Application
             _overlay.Show();
 
             _tray = new TrayIcon(this);
+            StartDesktopIconAutoHide();
             _ = CheckForUpdatesOnStartupAsync();
 
             // 用户直接双击宿主时打开内置设置窗口；--background
@@ -145,6 +153,79 @@ public partial class App : System.Windows.Application
             return;
         }
         FinishStartup(source);
+        FlushPendingToast();
+    }
+
+    /// <summary>
+    /// 启动时默认隐藏 Windows 桌面图标，并在右上角悬浮消息里告诉用户。
+    /// 登录初期 explorer 可能还没把桌面视图建好，所以用定时器重试直到成功或超时。
+    /// </summary>
+    private void StartDesktopIconAutoHide()
+    {
+        _desktopIconHideAttempts = 0;
+        _desktopIconHideTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(300)
+        };
+        _desktopIconHideTimer.Tick += (_, _) => TryAutoHideDesktopIcons();
+        _desktopIconHideTimer.Start();
+        TryAutoHideDesktopIcons();
+    }
+
+    private void TryAutoHideDesktopIcons()
+    {
+        _desktopIconHideAttempts++;
+        var result = DesktopIconVisibility.HideForStartup(_desktopIconHideAttempts);
+
+        if (result is DesktopIconVisibility.HideResult.ShellNotReady or DesktopIconVisibility.HideResult.Failed)
+        {
+            if (_desktopIconHideAttempts < DesktopIconHideMaxAttempts) return;
+            StopDesktopIconHideTimer();
+            DesktopLog.Write($"startup desktop icons hide gave up after {_desktopIconHideAttempts} attempts ({result})");
+            return;
+        }
+
+        StopDesktopIconHideTimer();
+        DesktopLog.Write($"startup desktop icons {(result == DesktopIconVisibility.HideResult.Hidden ? "hidden" : "already hidden")} attempts={_desktopIconHideAttempts}");
+        ShowToast(DesktopIconsHiddenToast, "ok", DesktopIconsHiddenToastMs);
+    }
+
+    private void StopDesktopIconHideTimer()
+    {
+        _desktopIconHideTimer?.Stop();
+        _desktopIconHideTimer = null;
+    }
+
+    public void ToggleDesktopIcons()
+    {
+        var hidden = DesktopIconVisibility.Toggle();
+        if (hidden is null)
+        {
+            DesktopLog.Write("toggle desktop icons skipped: desktop icon list unavailable or unchanged");
+            return;
+        }
+
+        var message = hidden.Value ? "已隐藏桌面图标" : "已显示桌面图标";
+        DesktopLog.Write($"desktop icons toggled -> {(hidden.Value ? "hidden" : "visible")}");
+        ShowToast(message, "ok", 2200);
+    }
+
+    private void ShowToast(string message, string level, int duration)
+    {
+        if (_overlay is not null)
+        {
+            _overlay.ShowToast(message, level, duration);
+            return;
+        }
+        _pendingToast = message;
+    }
+
+    private void FlushPendingToast()
+    {
+        var message = _pendingToast;
+        if (message is null || _overlay is null) return;
+        _pendingToast = null;
+        _overlay.ShowToast(message, "ok", DesktopIconsHiddenToastMs);
     }
 
     private void FinishStartup(string source)
@@ -424,6 +505,7 @@ public partial class App : System.Windows.Application
     public void ExitApplication()
     {
         _exitRequested = true;
+        StopDesktopIconHideTimer();
         _tray?.Dispose();
         _tray = null;
 
@@ -446,6 +528,7 @@ public partial class App : System.Windows.Application
     {
         _startupPriorityFallback?.Stop();
         _startupPriorityFallback = null;
+        StopDesktopIconHideTimer();
         _tray?.Dispose();
         _host?.Dispose();
         try { _showSettingsSignal?.Dispose(); } catch { }

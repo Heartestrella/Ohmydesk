@@ -28,6 +28,7 @@
     '/plugins': 1,
     '/plugins/stage': 1,
     '/http': 1,
+    '/geo/locate': 1,
     '/lyrics': 1,
     '/arknights': 1,
     '/media': 1,

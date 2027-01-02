@@ -52,6 +52,8 @@ public partial class OverlayWindow : Window, IDesktopOverlay
     private bool _loaded;
     private DateTime _forceVisibleUntil = DateTime.MinValue;
     private bool _webViewReady;
+    private bool _pageReady;
+    private string? _pendingToast;
     private bool _forceHit;
     private DateTime _forceHitAt = DateTime.MinValue;
 
@@ -178,6 +180,17 @@ public partial class OverlayWindow : Window, IDesktopOverlay
                 return;
 
             var messageType = type.GetString();
+            if (messageType == "ohmydesk.ready")
+            {
+                System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_closingForExit) return;
+                    _pageReady = true;
+                    FlushPendingToast();
+                });
+                return;
+            }
+
             if (messageType == "ohmydesk.first-paint")
             {
                 System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
@@ -805,6 +818,49 @@ private void EnsureHotZone()
         return className is "Progman" or "WorkerW" or "SHELLDLL_DefView" or "Shell_TrayWnd";
     }
 
+    /// <summary>
+    /// 让页面弹一条右上角悬浮消息（复用页面的 toast）。页面还没就绪时先存下，
+    /// 等 ohmydesk.ready 再补发，避免启动竞态把消息丢掉。
+    /// </summary>
+    public void ShowToast(string message, string level, int duration)
+    {
+        if (_closingForExit || string.IsNullOrWhiteSpace(message)) return;
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "ohmydesk.toast",
+            message,
+            level = string.IsNullOrEmpty(level) ? "ok" : level,
+            duration
+        });
+
+        if (View.CoreWebView2 is null || !_pageReady)
+        {
+            _pendingToast = payload;
+            return;
+        }
+        PostToast(payload);
+    }
+
+    private void PostToast(string payload)
+    {
+        try
+        {
+            View.CoreWebView2?.PostWebMessageAsJson(payload);
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write($"overlay toast failed: {ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    private void FlushPendingToast()
+    {
+        var payload = _pendingToast;
+        if (payload is null || View.CoreWebView2 is null) return;
+        _pendingToast = null;
+        PostToast(payload);
+    }
+
     public void ToggleForcedVisibility()
     {
         if (_hwnd == IntPtr.Zero) return;
@@ -832,6 +888,8 @@ private void EnsureHotZone()
     public void CloseForExit()
     {
         _closingForExit = true;
+        _pageReady = false;
+        _pendingToast = null;
         _watchdog.Stop();
         try
         {

@@ -279,6 +279,7 @@ public sealed class NativeHostService : IDisposable
 
 
         HttpProxyEndpoint.Map(app, Json);
+        GeoLocationEndpoint.Map(app, Json);
 
         MapMediaEndpoints(app);
         MapConfigEndpoints(app);
@@ -1076,6 +1077,7 @@ public sealed class NativeHostService : IDisposable
     {
         return path.StartsWithSegments("/api") ||
                path.StartsWithSegments("/http") ||
+               path.StartsWithSegments("/geo") ||
                path.StartsWithSegments("/sysinfo") ||
                path.StartsWithSegments("/shortcuts") ||
                path.StartsWithSegments("/media") ||

@@ -16,6 +16,7 @@ public sealed class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _bottomItem;
     private readonly ToolStripMenuItem _desktopItem;
     private readonly ToolStripMenuItem _floatingItem;
+    private readonly ToolStripMenuItem _hideIconsItem;
 
     public TrayIcon(App app)
     {
@@ -27,6 +28,9 @@ public sealed class TrayIcon : IDisposable
 
         var toggle = new ToolStripMenuItem("显示 / 隐藏桌面插件");
         toggle.Click += (_, _) => OnUi(() => _app.ToggleDesktopOverlay());
+
+        _hideIconsItem = new ToolStripMenuItem("隐藏桌面图标");
+        _hideIconsItem.Click += (_, _) => OnUi(() => _app.ToggleDesktopIcons());
 
         _bottomItem = new ToolStripMenuItem("桌面底层 图标之下 卡片可点");
         _bottomItem.Click += (_, _) => OnUi(() => _app.SetDesktopLayer(DesktopLayer.DesktopBottom));
@@ -56,6 +60,7 @@ public sealed class TrayIcon : IDisposable
 
         _menu.Items.Add(open);
         _menu.Items.Add(toggle);
+        _menu.Items.Add(_hideIconsItem);
         _menu.Items.Add(layerMenu);
         _menu.Items.Add(reload);
         _menu.Items.Add(openConfig);
@@ -106,6 +111,7 @@ public sealed class TrayIcon : IDisposable
         _bottomItem.Checked = current == DesktopLayer.DesktopBottom;
         _desktopItem.Checked = current == DesktopLayer.Desktop;
         _floatingItem.Checked = current == DesktopLayer.Floating;
+        _hideIconsItem.Checked = DesktopIconVisibility.TryGetHidden(out var iconsHidden) && iconsHidden;
     }
 
     private static void OnUi(Action action)

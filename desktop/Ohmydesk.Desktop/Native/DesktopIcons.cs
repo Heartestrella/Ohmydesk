@@ -55,6 +55,16 @@ internal static class DesktopIcons
         return true;
     }
 
+    /// <summary>
+    /// 宿主隐藏 / 恢复桌面图标后同步快照：隐藏时立刻换成空快照，命中测试不再把
+    /// 整块桌面当成图标区；恢复后清空快照，让下一轮重读图标矩形。
+    /// </summary>
+    public static void OnVisibilityChanged(bool hidden)
+    {
+        Volatile.Write(ref _snapshot, hidden ? Array.Empty<System.Drawing.Rectangle>() : null);
+        Volatile.Write(ref _nextRefreshAt, 0);
+    }
+
     /// <summary>调试用：当前识别到的图标矩形（屏幕坐标）。</summary>
     public static object DebugSnapshot()
     {
