@@ -18,12 +18,29 @@
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPCOMMENTS" Value="Ohmydesk 桌面组件宿主" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="INSTALLLEVEL" Value="1" />
+
+    <!-- 安装选项默认值：可在安装向导中修改；静默安装时使用这些默认值。
+         DESKTOP_SHORTCUT 不设默认值，因此“创建桌面快捷方式”默认不勾选。 -->
+    <Property Id="STARTUP_TASK" Value="1" Secure="yes" />
+    <Property Id="STARTMENU_SHORTCUT" Value="1" />
+    <Property Id="LAUNCH_APP" Value="1" Secure="yes" />
 
     <Feature Id="MainFeature" Title="Ohmydesk" Level="1">
       <Files Include="$(var.PublishDir)\**" Directory="INSTALLFOLDER" />
-      <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="UninstallShortcut" />
       <ComponentRef Id="ArpDisplayIcon" />
+    </Feature>
+
+    <Feature Id="StartMenuShortcutFeature" Title="开始菜单快捷方式" Level="1">
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <!-- 默认不创建桌面快捷方式：Level 高于 INSTALLLEVEL(1) 表示可选但默认不装，
+         在安装选项页勾选后通过 AddLocal 安装；Level=0 会被 MSI 视为禁用功能。 -->
+    <Feature Id="DesktopShortcutFeature" Title="桌面快捷方式" Level="2">
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -36,6 +53,8 @@
       <Directory Id="ProgramMenuDir" Name="Ohmydesk" />
     </StandardDirectory>
 
+    <StandardDirectory Id="DesktopFolder" />
+
     <Component Id="StartMenuShortcut" Directory="ProgramMenuDir" Guid="*">
       <Shortcut
           Id="StartMenuShortcut"
@@ -43,8 +62,18 @@
           Description="打开 Ohmydesk 设置"
           Target="[INSTALLFOLDER]Ohmydesk.Desktop.exe"
           WorkingDirectory="INSTALLFOLDER" />
-      <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="*">
+      <Shortcut
+          Id="DesktopShortcut"
+          Name="Ohmydesk"
+          Description="打开 Ohmydesk 设置"
+          Target="[INSTALLFOLDER]Ohmydesk.Desktop.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AppIcon.ico" />
+      <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <Component Id="UninstallShortcut" Directory="ProgramMenuDir" Guid="*">
@@ -55,6 +84,7 @@
           Target="[SystemFolder]msiexec.exe"
           Arguments="/x [ProductCode]"
           Icon="AppIcon.ico" />
+      <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Ohmydesk" Name="Uninstall" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
@@ -70,11 +100,17 @@
           KeyPath="yes" />
     </Component>
 
-    <!-- 安装时自动注册登录触发的高优先级计划任务；不依赖用户手动配置启动项。 -->
+    <!-- 安装时按“开机自动启动”选项注册登录触发的高优先级计划任务。 -->
     <CustomAction
         Id="InstallStartupTask"
         Directory="INSTALLFOLDER"
         ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]startup-task.ps1&quot; install -ExePath &quot;[INSTALLFOLDER]Ohmydesk.Desktop.exe&quot;"
+        Execute="deferred"
+        Return="ignore" />
+    <CustomAction
+        Id="DisableStartupTask"
+        Directory="INSTALLFOLDER"
+        ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]startup-task.ps1&quot; uninstall"
         Execute="deferred"
         Return="ignore" />
     <CustomAction
@@ -83,10 +119,103 @@
         ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]startup-task.ps1&quot; uninstall"
         Execute="deferred"
         Return="ignore" />
+    <CustomAction
+        Id="LaunchOhmydesk"
+        Directory="INSTALLFOLDER"
+        ExeCommand="&quot;[INSTALLFOLDER]Ohmydesk.Desktop.exe&quot; --background"
+        Execute="immediate"
+        Return="asyncNoWait" />
 
     <InstallExecuteSequence>
-      <Custom Action="InstallStartupTask" After="InstallFiles" Condition="NOT (REMOVE = &quot;ALL&quot;)" />
+      <Custom Action="InstallStartupTask" After="InstallFiles" Condition="NOT (REMOVE = &quot;ALL&quot;) AND STARTUP_TASK = &quot;1&quot;" />
+      <Custom Action="DisableStartupTask" After="InstallStartupTask" Condition="NOT (REMOVE = &quot;ALL&quot;) AND NOT (STARTUP_TASK = &quot;1&quot;)" />
       <Custom Action="UninstallStartupTask" Before="RemoveFiles" Condition="REMOVE = &quot;ALL&quot;" />
+      <Custom Action="LaunchOhmydesk" After="InstallFinalize" Condition="LAUNCH_APP = &quot;1&quot; AND NOT Installed AND UILevel = 5" />
     </InstallExecuteSequence>
+
+    <UIRef Id="OhmydeskUI" />
   </Package>
+
+  <Fragment>
+    <UI Id="OhmydeskUI">
+      <Dialog Id="OptionsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}安装选项" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Text="选择需要启用的附加选项，然后单击“下一步”继续。" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+
+        <Control Id="StartupTaskCheck" Type="CheckBox" X="25" Y="68" Width="320" Height="18" Text="开机自动启动（登录 Windows 后在后台运行）" Property="STARTUP_TASK" CheckBoxValue="1" />
+        <Control Id="StartMenuCheck" Type="CheckBox" X="25" Y="98" Width="320" Height="18" Text="创建开始菜单快捷方式" Property="STARTMENU_SHORTCUT" CheckBoxValue="1" />
+        <Control Id="DesktopShortcutCheck" Type="CheckBox" X="25" Y="128" Width="320" Height="18" Text="创建桌面快捷方式" Property="DESKTOP_SHORTCUT" CheckBoxValue="1" />
+        <Control Id="LaunchCheck" Type="CheckBox" X="25" Y="158" Width="320" Height="18" Text="安装完成后启动 Ohmydesk" Property="LAUNCH_APP" CheckBoxValue="1" />
+        <Control Id="InstallPathLabel" Type="Text" X="25" Y="195" Width="320" Height="30" Transparent="yes" NoPrefix="yes" Text="安装位置：[INSTALLFOLDER]" />
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <!-- 首次安装：欢迎 -> 选择安装位置 -> 安装选项 -> 确认安装。 -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="CheckTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="OptionsDlg" Order="3" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="OptionsDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="AddLocal" Value="StartMenuShortcutFeature" Order="1" Condition="STARTMENU_SHORTCUT = &quot;1&quot;" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="Remove" Value="StartMenuShortcutFeature" Order="2" Condition="NOT (STARTMENU_SHORTCUT = &quot;1&quot;)" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="AddLocal" Value="DesktopShortcutFeature" Order="3" Condition="DESKTOP_SHORTCUT = &quot;1&quot;" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="Remove" Value="DesktopShortcutFeature" Order="4" Condition="NOT (DESKTOP_SHORTCUT = &quot;1&quot;)" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="100" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="OptionsDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <!-- 维护模式：修复 / 卸载。 -->
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+      <DialogRef Id="InstallDirDlg" />
+      <DialogRef Id="VerifyReadyDlg" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <DialogRef Id="MaintenanceTypeDlg" />
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="InvalidDirDlg" />
+      <DialogRef Id="WaitForCostingDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="OutOfDiskDlg" />
+      <DialogRef Id="OutOfRbDiskDlg" />
+
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
 </Wix>

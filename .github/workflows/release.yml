@@ -77,7 +77,7 @@ jobs:
             - `Ohmydesk-*-x64.msi`：Windows x64 安装包，双击安装；后续可在托盘菜单「检查更新」自动下载新版本 MSI。
             - `SHA256SUMS.txt`：安装包 SHA256 校验值
 
-            安装目录：`%LOCALAPPDATA%\OhmydeskDesktop\app`
+            安装目录：安装向导中可自选安装位置（默认 `%LOCALAPPDATA%\OhmydeskDesktop\app`），并提供开机自动启动、开始菜单快捷方式、桌面快捷方式和安装完成后启动等选项。
             配置目录：`%USERPROFILE%\ohmydesk`（`main.json` 与 `desk1.json`、`desk2.json` …）
             首次运行需要 WebView2 Runtime（Windows 11 已内置，Windows 10 可从微软官网安装）。
           files: |
