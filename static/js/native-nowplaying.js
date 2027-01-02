@@ -274,22 +274,45 @@
   var rollTimer = 0;
   var pendingLines = null;
   var lastLines = { text: '', next: '', trans: '' };
+  var nextEntryTimer = 0;
+  var transTimer = 0;
+  var transGeneration = 0;
 
-  function commitLines(text, next, trans) {
+  function commitLines(text, next, trans, animateNext) {
+    if (currentEl) {
+      if (currentEl.classList.contains('is-rising')) {
+        currentEl.style.transition = 'none';
+        currentEl.classList.remove('is-rising');
+        void currentEl.offsetWidth;
+        currentEl.style.transition = '';
+      }
+    }
     setInner(currentEl, text);
     if (currentEl) currentEl.style.opacity = '';
     if (nextEl) {
+      if (nextEntryTimer) {
+        window.clearTimeout(nextEntryTimer);
+        nextEntryTimer = 0;
+      }
       // 先关掉过渡再摘掉升格类，否则它会自己再滑回去一次
       nextEl.style.transition = 'none';
       nextEl.classList.remove('is-promoting');
       nextEl.style.removeProperty('--p');
       setInner(nextEl, next);
-      nextEl.style.opacity = '0';
       void nextEl.offsetWidth;
       nextEl.style.transition = '';
-      nextEl.style.opacity = '';
+      if (animateNext && next) {
+        nextEl.classList.remove('is-entering');
+        void nextEl.offsetWidth;
+        nextEl.classList.add('is-entering');
+        nextEntryTimer = window.setTimeout(function () {
+          nextEntryTimer = 0;
+          nextEl.classList.remove('is-entering');
+        }, 440);
+      }
     }
     if (transEl) {
+      transEl.classList.remove('is-leaving', 'is-entering');
       setInner(transEl, trans);
       transEl.hidden = !trans;
       transEl.style.opacity = '';
@@ -310,7 +333,7 @@
     var target = pendingLines;
     pendingLines = null;
     if (rollTimer) { window.clearTimeout(rollTimer); rollTimer = 0; }
-    commitLines(target.text, target.next, target.trans);
+    commitLines(target.text, target.next, target.trans, true);
   }
 
   function applyLines(text, next, trans, animate) {
@@ -319,6 +342,13 @@
     trans = String(trans || '');
     if (text === lastLines.text && next === lastLines.next && trans === lastLines.trans) return;
     lastLines = { text: text, next: next, trans: trans };
+
+    var previousTrans = lineText(transEl);
+    var currentTransGeneration = ++transGeneration;
+    if (transTimer) {
+      window.clearTimeout(transTimer);
+      transTimer = 0;
+    }
 
     if (!animate || !text || !currentEl || !nextEl || prefersReducedMotion()) {
       finishRoll();
@@ -335,18 +365,51 @@
       ghostEl.classList.remove('is-leaving');
       ghostEl.classList.add('is-on');
     }
-    currentEl.style.opacity = '0';
+    // 下一行（副歌词）先隐去，新行直接以当前行的字号从它的位置升上来，
+    // 全程不做字号补间，避免过渡中字体忽大忽小。
+    if (nextEl) {
+      nextEl.classList.remove('is-entering');
+      nextEl.classList.add('is-promoting');
+    }
+    if (currentEl) {
+      currentEl.style.opacity = '';
+      // 先关掉过渡瞬间落到副歌词那行，再恢复过渡让它在下一帧滑上去
+      currentEl.style.transition = 'none';
+      currentEl.classList.remove('is-rising');
+      setInner(currentEl, text);
+      void currentEl.offsetWidth;
+      currentEl.classList.add('is-rising');
+      void currentEl.offsetWidth;
+      currentEl.style.transition = '';
+    }
 
-    setInner(nextEl, text);
-    nextEl.classList.remove('is-promoting');
-    void nextEl.offsetWidth;
-    nextEl.classList.add('is-promoting');
-
-    if (transEl) transEl.style.opacity = '0.18';
+    if (transEl) {
+      transEl.classList.remove('is-leaving', 'is-entering');
+      if (trans !== previousTrans) {
+        transEl.hidden = false;
+        if (previousTrans) transEl.classList.add('is-leaving');
+        transTimer = window.setTimeout(function () {
+          if (currentTransGeneration !== transGeneration) return;
+          transTimer = 0;
+          setInner(transEl, trans);
+          transEl.hidden = !trans;
+          transEl.classList.remove('is-leaving');
+          if (trans) {
+            transEl.classList.add('is-entering');
+            window.setTimeout(function () {
+              if (currentTransGeneration === transGeneration) transEl.classList.remove('is-entering');
+            }, 340);
+          }
+        }, previousTrans ? 180 : 0);
+      } else {
+        transEl.style.opacity = '0.18';
+      }
+    }
 
     pendingLines = { text: text, next: next, trans: trans };
     window.requestAnimationFrame(function () {
       if (ghostEl) ghostEl.classList.add('is-leaving');
+      if (currentEl) currentEl.classList.remove('is-rising');
     });
     rollTimer = window.setTimeout(finishRoll, ROLL_MS + 30);
   }
@@ -451,16 +514,10 @@
     var progress = wordProgress(lyrics.lines[index], currentPosition());
     // 只有行级时间轴：整行常亮，不做假擦亮
     var value = progress === null ? '1' : progress.toFixed(4);
-    // 换行滚动期间（pendingLines 还没落定）新行挂在第二格、正在升格，
-    // 第一格那边已经淡出——逐字进度必须画在升格的这一关上。否则这
-    // 460ms 里新行是整行全亮、没有擦亮，滚动结束才突然跳进卡拉OK。
-    if (pendingLines && nextEl) {
-      nextEl.style.setProperty('--p', value);
-      currentEl.style.removeProperty('--p');
-    } else {
-      currentEl.style.setProperty('--p', value);
-      if (nextEl) nextEl.style.removeProperty('--p');
-    }
+    // 换行滚动期间新行直接挂在 currentEl 上（从副歌词位置升上来），
+    // 逐字进度始终画在 currentEl 上，不会等滚完才突然进入卡拉OK。
+    currentEl.style.setProperty('--p', value);
+    if (nextEl) nextEl.style.removeProperty('--p');
   }
 
   function karaokeTick() {
