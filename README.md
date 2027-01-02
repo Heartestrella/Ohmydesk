@@ -23,10 +23,10 @@ OhMyDesk是一款面向Windows的插件类桌面软件 支持自主开发新插�
 ## 运行演示
 
 <p align="center">
-  <img src="演示.webp" width="82%" alt="Ohmydesk 在 Windows 桌面上的运行演示">
+  <img src="preview.webp" width="82%" alt="Ohmydesk 在 Windows 桌面上的运行演示">
 </p>
 
-<p align="center"><sub>桌面图标与任务栏保持原样，组件卡片、时钟和歌词条叠在壁纸之上若动图未自动播放，可<a href="演示.webp">打开原图</a></sub></p>
+<p align="center"><sub>桌面图标与任务栏保持原样，组件卡片、时钟和歌词条叠在壁纸之上若动图未自动播放，可<a href="preview.webp">打开原图</a></sub></p>
 
 ## 下载安装
 
